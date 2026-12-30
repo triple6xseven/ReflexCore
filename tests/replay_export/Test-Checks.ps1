@@ -39,8 +39,10 @@ function New-ExportExample([string]$Name,[string]$Content) {
     } finally { $writer.Dispose() }
     return $path
 }
-function Test-ExportCheck($Reference, $Path, [string]$Expected, $Token=$none) {
-    $result = $check.Invoke($Reference, @($Path.PSObject.BaseObject,$Token)).GetAwaiter().GetResult().ToString()
+function Test-ExportCheck($Reference, $Path, [string]$Expected, $Token=$none, [string]$Detail='') {
+    $outcome = $check.Invoke($Reference, @($Path.PSObject.BaseObject,$Token)).GetAwaiter().GetResult()
+    $result = $outcome.State.ToString()
+    if ([string]$outcome.Detail -cne $Detail) { throw "Unexpected diagnostic for $Expected" }
     if ($result -cne $Expected) { throw "Expected $Expected, received $result" }
     $script:checks++
 }
@@ -52,17 +54,44 @@ try {
     $bad = New-ExportExample 'missing.csv' "id,`"city, state`",part`n2,NY"
     $moved = New-ExportExample 'columns.csv' "id,part,`"city, state`"`n1,Z,Chicago"
     $cut = New-ExportExample 'cut.csv' "id,`"city, state`",part`n2,LA,`"incomplete"
+    $table = New-ExportExample 'next.TSV' "id`tcity, state`tpart`r`n4`t`"New`tCity`"`tD"
+    $short = New-ExportExample 'short.tsv' "id`tcity, state`tpart`n1`t`"secret`nname`"`tC`n2`tNY"
+    $repeat = New-ExportExample 'duplicate.csv' "id,total,total`n1,2,3"
+    $header = New-ExportExample 'header.csv' "id,part`n"
     $empty = New-ExportExample 'empty.csv' ''
-    $csv = $learn.Invoke($null, @($example.PSObject.BaseObject,[Enum]::Parse($mode,'CsvShape'),$none)).GetAwaiter().GetResult()
+    $csv = $learn.Invoke($null, @($example.PSObject.BaseObject,[Enum]::Parse($mode,'Columns'),$none)).GetAwaiter().GetResult()
     Test-ExportCheck $csv $example 'Refused'
     Test-ExportCheck $csv $next 'Confirmed'
-    foreach ($p in @($bad,$moved,$cut)) { Test-ExportCheck $csv $p 'Mismatch' }
+    Test-ExportCheck $csv $table 'Confirmed'
+    $tab = $learn.Invoke($null, @($table.PSObject.BaseObject,[Enum]::Parse($mode,'Columns'),$none)).GetAwaiter().GetResult()
+    Test-ExportCheck $tab $example 'Confirmed'
+    Test-ExportCheck $csv $bad 'Mismatch' -Detail 'Record 2 has 2 fields. Expected 3.'
+    Test-ExportCheck $csv $moved 'Mismatch' -Detail 'Column 2 has a different name or position.'
+    Test-ExportCheck $csv $cut 'Mismatch' -Detail 'Record 2 has an unfinished quote.'
+    Test-ExportCheck $csv $short 'Mismatch' -Detail 'Record 3 has 2 fields. Expected 3.'
+    Test-ExportCheck $csv $repeat 'Mismatch' -Detail 'Header 3 repeats an earlier name.'
+    Test-ExportCheck $csv $header 'Mismatch' -Detail 'A header and at least one data record are required.'
     Test-ExportCheck $csv $empty 'Refused'
     Test-ExportCheck $csv ($next + ':stream') 'Refused'
     Test-ExportCheck $csv ($next + '.bak') 'Refused'
+    $orders = New-ExportExample 'orders.csv' "id,total,notes`r`n001,23,`"One, `"`"two`"`"`"`r`n002,45,"
+    $same = New-ExportExample 'same.tsv' "$([char]0xfeff)id`ttotal`tnotes`n`"001`"`t23`t`"One, `"`"two`"`"`"`n002`t45`t`n"
+    $lost = New-ExportExample 'lost.tsv' ([IO.File]::ReadAllText($same).Replace('001','1'))
+    $price = New-ExportExample 'price.csv' ([IO.File]::ReadAllText($orders).Replace('23','230'))
+    $later = New-ExportExample 'later.tsv' ([IO.File]::ReadAllText($same).Replace('45','46'))
+    $joined = New-ExportExample 'joined.csv' ([IO.File]::ReadAllText($orders).Replace('001,23','0012,3'))
+    $fewer = New-ExportExample 'fewer.csv' "id,total,notes`n002,45,"
+    $reverse = New-ExportExample 'reverse.csv' "id,total,notes`n002,45,`n001,23,`"One, `"`"two`"`"`""
+    $data = $learn.Invoke($null, @($orders.PSObject.BaseObject,[Enum]::Parse($mode,'TableData'),$none)).GetAwaiter().GetResult()
+    Test-ExportCheck $data $same 'Confirmed'
+    foreach ($p in @($lost,$price,$joined,$reverse)) {
+        Test-ExportCheck $data $p 'Mismatch' -Detail 'Values first differ in record 2.'
+    }
+    Test-ExportCheck $data $later 'Mismatch' -Detail 'Values first differ in record 3.'
+    Test-ExportCheck $data $fewer 'Mismatch' -Detail 'Data record count changed from 2 to 1.'
     $exact = $learn.Invoke($null, @($example.PSObject.BaseObject,[Enum]::Parse($mode,'ExactBytes'),$none)).GetAwaiter().GetResult()
     Test-ExportCheck $exact $identical 'Confirmed'
-    Test-ExportCheck $exact $next 'Mismatch'
+    Test-ExportCheck $exact $next 'Mismatch' -Detail 'Contents differ.'
     Test-ExportCheck $exact ($next + '.absent') 'Unknown'
     $handle = [IO.File]::Open($identical,'Open','ReadWrite','None')
     try { Test-ExportCheck $exact $identical 'Unknown' } finally { $handle.Dispose() }
@@ -73,7 +102,7 @@ try {
     $task = $check.Invoke($exact,@($identical.PSObject.BaseObject,$none))
     Start-Sleep -Milliseconds 400
     [IO.File]::WriteAllText($identical,'changed',$utf8)
-    if ($task.GetAwaiter().GetResult().ToString() -cne 'Unknown') { throw 'Unstable result credited.' }
+    if ($task.GetAwaiter().GetResult().State.ToString() -cne 'Unknown') { throw 'Unstable result credited.' }
     $script:checks++
 } finally {
     foreach ($path in $files) { [IO.File]::Delete($path) }

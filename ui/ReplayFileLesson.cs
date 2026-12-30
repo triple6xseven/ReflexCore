@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -11,17 +10,22 @@ using static ReflexCore.Studio.OrdinaryFile;
 
 namespace ReflexCore.Studio;
 
-internal enum ReplayFileLessonMode { ExactBytes, CsvShape }
+internal enum ReplayFileLessonMode { ExactBytes, Columns, TableData }
 internal enum ReplayFileLessonResult { Confirmed, Mismatch, Unknown, Cancelled, Refused }
+
+internal readonly struct ReplayFileCheck
+{
+    public ReplayFileLessonResult State { get; }
+    public string Detail { get; }
+    internal ReplayFileCheck(ReplayFileLessonResult state, string detail = null) { State = state; Detail = detail; }
+}
 
 // An operator-selected reference for a file comparison. No path, contents or
 // permission is transferred to a candidate. The selected mode has one meaning.
 internal sealed class ReplayFileLesson
 {
     const int MaxBytes = 4 * 1024 * 1024, HorizonMs = 5500;
-    const int MaxColumns = 256, MaxRows = 65536, MaxFieldChars = 65536;
     static readonly SemaphoreSlim workers = new(1, 1);
-    static readonly UTF8Encoding Utf8 = new(false, true);
 
     readonly struct FileKey
     {
@@ -34,7 +38,8 @@ internal sealed class ReplayFileLesson
     {
         internal FileKey Folder, File;
         internal long Written;
-        internal byte[] Bytes, Header;
+        internal byte[] Bytes;
+        internal ReplayTableShape Table;
 
         internal bool SameRevision(Sample other) => File.Same(other.File) && Folder.Same(other.Folder) &&
             Written == other.Written && Bytes.SequenceEqual(other.Bytes);
@@ -49,13 +54,15 @@ internal sealed class ReplayFileLesson
 
     readonly FileKey original;
     readonly byte[] pathFingerprint, expected;
+    readonly ReplayTableShape table;
     internal ReplayFileLessonMode Mode { get; }
 
     ReplayFileLesson(ReplayFileLessonMode mode, Sample sample, byte[] pathFingerprint)
     {
         Mode = mode;
         original = sample.File;
-        expected = mode == ReplayFileLessonMode.ExactBytes ? sample.Bytes : sample.Header;
+        expected = mode == ReplayFileLessonMode.ExactBytes ? sample.Bytes : null;
+        table = sample.Table;
         this.pathFingerprint = pathFingerprint;
     }
 
@@ -75,99 +82,21 @@ internal sealed class ReplayFileLesson
 
     static bool Allowed(string path, ReplayFileLessonMode mode)
     {
-        if (mode is not (ReplayFileLessonMode.ExactBytes or ReplayFileLessonMode.CsvShape) ||
+        if (mode is not (ReplayFileLessonMode.ExactBytes or ReplayFileLessonMode.Columns or ReplayFileLessonMode.TableData) ||
             string.IsNullOrEmpty(path) || path.Length < 4 || path.Length > 32767 || !char.IsLetter(path[0]) ||
             path[1] != ':' || path[2] != '\\' || path.IndexOf(':', 2) >= 0 ||
             path != Path.GetFullPath(path) ||
-            (mode == ReplayFileLessonMode.CsvShape && !string.Equals(Path.GetExtension(path), ".csv", StringComparison.OrdinalIgnoreCase)))
+            (mode != ReplayFileLessonMode.ExactBytes && ReplayTableShape.Delimiter(path) == '\0'))
             return false;
         var invalid = Path.GetInvalidFileNameChars();
         return path.Substring(3).Split('\\').All(p => p.Length != 0 && p.Length <= 255 && !p.EndsWith(".") &&
             !p.EndsWith(" ") && p.IndexOfAny(invalid) < 0 && !DeviceName(p));
     }
 
-    static void CheckTime(Stopwatch clock, CancellationToken stop)
+    internal static void CheckTime(Stopwatch clock, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
         if (clock.ElapsedMilliseconds >= HorizonMs) throw new TimeoutException();
-    }
-
-    // Hash the ordered, decoded header names with a length prefix per field.
-    // Parse the entire file: a matching first line does not qualify bad rows.
-    static byte[] CsvHeader(byte[] bytes, Stopwatch clock, CancellationToken stop)
-    {
-        int bom = bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
-        string csv;
-        try { csv = Utf8.GetString(bytes, bom, bytes.Length - bom); }
-        catch (DecoderFallbackException) { return null; }
-
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        using var hash = SHA256.Create();
-        using var sink = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
-        using var header = new BinaryWriter(sink, Utf8, true);
-        int i = 0, rows = 0;
-        while (i < csv.Length)
-        {
-            if (++rows > MaxRows) throw new InvalidDataException();
-            int columns = 0;
-            bool populated = false;
-            while (true)
-            {
-                CheckTime(clock, stop);
-                if (++columns > MaxColumns) throw new InvalidDataException();
-                string name = null;
-                bool quoted = i < csv.Length && csv[i] == '"';
-                if (quoted) i++;
-                int start = i;
-                while (i < csv.Length)
-                {
-                    if (i - start > MaxFieldChars) throw new InvalidDataException();
-                    char ch = csv[i];
-                    if (ch == '"')
-                    {
-                        if (!quoted) return null;
-                        if (i + 1 == csv.Length || csv[i + 1] != '"') break;
-                        i += 2;
-                    }
-                    else if (!quoted && (ch == ',' || ch == '\r' || ch == '\n')) break;
-                    else if (ch == '\r')
-                    {
-                        if (i + 1 == csv.Length || csv[i + 1] != '\n') return null;
-                        i += 2;
-                    }
-                    else
-                    {
-                        if (char.IsControl(ch) && ch != '\n' && ch != '\t') return null;
-                        i++;
-                    }
-                }
-                int length = i - start;
-                if (length > MaxFieldChars) throw new InvalidDataException();
-                if (length > 0) populated = true;
-                if (rows == 1) name = csv.Substring(start, length);
-                if (quoted)
-                {
-                    if (i == csv.Length || csv[i++] != '"') return null;
-                    if (name != null) name = name.Replace("\"\"", "\"");
-                }
-                if (name != null)
-                {
-                    if (string.IsNullOrWhiteSpace(name) || !names.Add(name)) return null;
-                    header.Write(name);
-                }
-                if (i == csv.Length) break;
-                char separator = csv[i++];
-                if (separator == ',') continue;
-                if (separator == '\n') break;
-                if (separator != '\r' || i == csv.Length || csv[i++] != '\n') return null;
-                break;
-            }
-            if (!populated || columns != names.Count) return null;
-        }
-        if (rows < 2) return null;
-        header.Flush();
-        sink.FlushFinalBlock();
-        return hash.Hash;
     }
 
     static Sample Read(string path, ReplayFileLessonMode mode, FileKey? forbidden, Stopwatch clock, CancellationToken stop)
@@ -197,7 +126,9 @@ internal sealed class ReplayFileLesson
                 info.WrittenLow != end.WrittenLow || info.WrittenHigh != end.WrittenHigh) throw new IOException();
             var result = new Sample {
                 Folder = new FileKey(parent), File = id, Written = ((long)end.WrittenHigh << 32) | end.WrittenLow,
-                Bytes = Hash(data), Header = mode == ReplayFileLessonMode.CsvShape ? CsvHeader(data, clock, stop) : null,
+                Bytes = Hash(data),
+                Table = mode == ReplayFileLessonMode.ExactBytes ? null :
+                    ReplayTableShape.Read(data, ReplayTableShape.Delimiter(path), mode == ReplayFileLessonMode.TableData, clock, stop),
             };
             CheckTime(clock, stop);
             return result;
@@ -205,7 +136,7 @@ internal sealed class ReplayFileLesson
     }
 
     static async Task<ReadResult> Pair(string path, ReplayFileLessonMode mode, FileKey? forbidden,
-        byte[] forbiddenPath, CancellationToken stop, Action afterFirst)
+        byte[] forbiddenPath, CancellationToken stop)
     {
         if (stop.IsCancellationRequested) return new(ReplayFileLessonResult.Cancelled);
         var clock = Stopwatch.StartNew();
@@ -217,9 +148,9 @@ internal sealed class ReplayFileLesson
                 if (!Allowed(path, mode) || (forbiddenPath != null &&
                     forbiddenPath.SequenceEqual(Hash(Encoding.Unicode.GetBytes(path.ToUpperInvariant())))))
                     return new ReadResult(ReplayFileLessonResult.Refused);
-                var first = Read(path, mode, forbidden, clock, stop);
+                // The digest and identity establish stability. Only decode the second read.
+                var first = Read(path, ReplayFileLessonMode.ExactBytes, forbidden, clock, stop);
                 long completed = clock.ElapsedTicks;
-                afterFirst?.Invoke();
                 // Wait from the first completed read. A timer waking a little
                 // early must not shorten the required monotonic interval.
                 long settle = (Stopwatch.Frequency * PendingReadback.SettleMs + 999) / 1000;
@@ -258,23 +189,21 @@ internal sealed class ReplayFileLesson
 
     internal static async Task<ReplayFileLesson> LearnAsync(string samplePath, ReplayFileLessonMode mode, CancellationToken stop)
     {
-        var read = await Pair(samplePath, mode, null, null, stop, null).ConfigureAwait(false);
+        var read = await Pair(samplePath, mode, null, null, stop).ConfigureAwait(false);
         stop.ThrowIfCancellationRequested();
-        if (read.Sample == null || (mode == ReplayFileLessonMode.CsvShape && read.Sample.Header == null))
+        if (read.Sample == null || read.Sample.Table?.Error != null)
             throw new IOException("The reference could not be qualified for this lesson.");
         return new ReplayFileLesson(mode, read.Sample, Hash(Encoding.Unicode.GetBytes(samplePath.ToUpperInvariant())));
     }
 
-    internal Task<ReplayFileLessonResult> CheckAsync(string candidatePath, CancellationToken stop) =>
-        CheckCore(candidatePath, stop, null);
-
-    async Task<ReplayFileLessonResult> CheckCore(string candidate, CancellationToken stop, Action afterFirst)
+    internal async Task<ReplayFileCheck> CheckAsync(string candidatePath, CancellationToken stop)
     {
-        var read = await Pair(candidate, Mode, original, pathFingerprint, stop, afterFirst).ConfigureAwait(false);
-        if (stop.IsCancellationRequested) return ReplayFileLessonResult.Cancelled;
-        if (read.Sample == null) return read.State;
-        var actual = Mode == ReplayFileLessonMode.ExactBytes ? read.Sample.Bytes : read.Sample.Header;
-        return actual != null && expected.SequenceEqual(actual) ?
-            ReplayFileLessonResult.Confirmed : ReplayFileLessonResult.Mismatch;
+        var read = await Pair(candidatePath, Mode, original, pathFingerprint, stop).ConfigureAwait(false);
+        if (stop.IsCancellationRequested) return new(ReplayFileLessonResult.Cancelled);
+        if (read.Sample == null) return new(read.State);
+        string error = Mode != ReplayFileLessonMode.ExactBytes
+            ? table.Difference(read.Sample.Table)
+            : expected.SequenceEqual(read.Sample.Bytes) ? null : "Contents differ.";
+        return error == null ? new(ReplayFileLessonResult.Confirmed) : new(ReplayFileLessonResult.Mismatch, error);
     }
 }

@@ -21,9 +21,9 @@ public sealed partial class StudioWindow
         FrameworkElement FilePanel()
         {
             var body = new StackPanel { Margin = new Thickness(12) };
-            fileRule = Picker("What should match?", "Exact file", "CSV columns");
+            fileRule = Picker("What should match?", "Exact file", "CSV / TSV columns", "CSV / TSV data");
             fileRule.SelectedIndex = 0;
-            fileRule.Width = 132;
+            fileRule.Width = 172;
             fileRule.Margin = new Thickness(0, 0, 8, 3);
             readExample = Button("Use example…", () => OpenFiles(true));
             compareFiles = Button("Check exports…", () => OpenFiles(false), true);
@@ -42,12 +42,18 @@ public sealed partial class StudioWindow
             Space(body, Detail("Read only  ·  Local files up to 4 MiB each. Closing Replay clears the example.", 12), 6);
             fileRule.SelectionChanged += (_, _) => ForgetFiles();
             ForgetFiles();
-            var card = new Expander { Header = "Compare exports  ·  Exact file or CSV columns", Content = body };
+            var card = new Expander { Header = "Compare exports  ·  Files, columns or table data", Content = body };
             card.SetResourceReference(ForegroundProperty, "Text");
             return card;
         }
 
-        bool Csv => fileRule.SelectedIndex == 1;
+        ReplayFileLessonMode ComparisonMode => fileRule.SelectedIndex switch
+        {
+            1 => ReplayFileLessonMode.Columns,
+            2 => ReplayFileLessonMode.TableData,
+            _ => ReplayFileLessonMode.ExactBytes
+        };
+        bool Table => ComparisonMode != ReplayFileLessonMode.ExactBytes;
 
         void RefreshFiles()
         {
@@ -64,9 +70,12 @@ public sealed partial class StudioWindow
             reference = null;
             if (fileStatus == null) return;
             fileStatus.Text = "Choose one correct export, then check files from any app.";
-            fileDetails.Text = Csv
-                ? "Match the same ordered column names and row widths. New values are allowed. Use comma-separated UTF-8 with a header and data."
-                : "Compare the complete contents, even if file names differ.";
+            fileDetails.Text = ComparisonMode switch
+            {
+                ReplayFileLessonMode.Columns => "Match names and column order in UTF-8 CSV or TSV. The data can change.",
+                ReplayFileLessonMode.TableData => "Match all columns, values and row order across UTF-8 CSV and TSV files. Keep leading zeros.",
+                _ => "Compare the complete contents, even if file names differ."
+            };
             RefreshFiles();
         }
 
@@ -81,10 +90,15 @@ public sealed partial class StudioWindow
             Refresh();
         }
 
-        string FileVerdict(ReplayFileLessonResult result) => result switch
+        string FileVerdict(ReplayFileCheck result) => result.State switch
         {
-            ReplayFileLessonResult.Confirmed => Csv ? "Columns match" : "Exact match",
-            ReplayFileLessonResult.Mismatch => Csv ? "Different columns or invalid CSV" : "Contents differ",
+            ReplayFileLessonResult.Confirmed => ComparisonMode switch
+            {
+                ReplayFileLessonMode.Columns => "Columns match",
+                ReplayFileLessonMode.TableData => "Columns and data match",
+                _ => "Exact match"
+            },
+            ReplayFileLessonResult.Mismatch => result.Detail,
             ReplayFileLessonResult.Refused => "Choose a separate, valid local file",
             _ => "Could not verify a stable file"
         };
@@ -95,7 +109,7 @@ public sealed partial class StudioWindow
             PausePreview();
             using var job = fileJob = new CancellationTokenSource();
             var local = panel;
-            var mode = Csv ? ReplayFileLessonMode.CsvShape : ReplayFileLessonMode.ExactBytes;
+            var mode = ComparisonMode;
             try
             {
                 Refresh();
@@ -104,7 +118,7 @@ public sealed partial class StudioWindow
                     Title = learn ? "Choose one correct export" : $"Choose up to {FileLimit} other exports",
                     Multiselect = !learn, CheckFileExists = true, CheckPathExists = true,
                     RestoreDirectory = true, DereferenceLinks = false, AddExtension = false,
-                    Filter = Csv ? "CSV files (*.csv)|*.csv" : "All files (*.*)|*.*"
+                    Filter = Table ? "UTF-8 tables (*.csv, *.tsv)|*.csv;*.tsv" : "All files (*.*)|*.*"
                 };
                 if (picker.ShowDialog(local) != true || fileJob != job) return;
                 var files = picker.FileNames;
@@ -117,7 +131,12 @@ public sealed partial class StudioWindow
                     var sample = await ReplayFileLesson.LearnAsync(files[0], mode, job.Token);
                     if (fileJob != job) return;
                     reference = sample;
-                    fileStatus.Text = Csv ? "CSV columns remembered. Row values can change." : "Exact file fingerprint ready.";
+                    fileStatus.Text = mode switch
+                    {
+                        ReplayFileLessonMode.Columns => "Columns remembered. Values can change.",
+                        ReplayFileLessonMode.TableData => "Table fingerprint ready. All values must match.",
+                        _ => "Exact file fingerprint ready."
+                    };
                     fileDetails.Text = "Choose separate files with Check exports. The example stays in this panel.";
                     return;
                 }
@@ -127,8 +146,8 @@ public sealed partial class StudioWindow
                     fileStatus.Text = $"Checking file {i + 1} of {files.Length}…";
                     var result = await reference.CheckAsync(files[i], job.Token);
                     if (fileJob != job) return;
-                    if (result == ReplayFileLessonResult.Confirmed) matches++;
-                    if (result == ReplayFileLessonResult.Mismatch) different++;
+                    if (result.State == ReplayFileLessonResult.Confirmed) matches++;
+                    if (result.State == ReplayFileLessonResult.Mismatch) different++;
                     // Selected names are local display only. Do not retain them in activity, history or the lesson.
                     fileDetails.Text += (i == 0 ? "" : "\n") + Path.GetFileName(files[i]) + "  ·  " + FileVerdict(result);
                 }
@@ -137,7 +156,7 @@ public sealed partial class StudioWindow
             catch (Exception)
             {
                 if (fileJob == job)
-                    fileStatus.Text = (Csv ? "Choose a stable UTF-8 CSV with unique headers and complete rows." : "Choose a stable, nonempty local file.") +
+                    fileStatus.Text = (Table ? "Choose a stable UTF-8 CSV or TSV with unique headers and complete rows." : "Choose a stable, nonempty local file.") +
                         (reference == null ? "" : " Previous example kept.");
             }
             finally
