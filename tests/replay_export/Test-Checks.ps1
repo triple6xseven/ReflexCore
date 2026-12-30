@@ -25,6 +25,7 @@ $lesson = $studio.GetType('ReflexCore.Studio.ReplayFileLesson', $true)
 $mode = $studio.GetType('ReflexCore.Studio.ReplayFileLessonMode', $true)
 $learn = $lesson.GetMethod('LearnAsync', [Reflection.BindingFlags]'Static,NonPublic')
 $check = $lesson.GetMethod('CheckAsync', [Reflection.BindingFlags]'Instance,NonPublic')
+$startBatch = $lesson.GetMethod('StartChecks', [Reflection.BindingFlags]'Instance,NonPublic')
 $files = New-Object 'Collections.Generic.List[string]'
 $utf8 = New-Object Text.UTF8Encoding($false)
 $none = [Threading.CancellationToken]::None
@@ -98,12 +99,46 @@ try {
     $stop = New-Object Threading.CancellationTokenSource
     try { $stop.CancelAfter(35); Test-ExportCheck $exact $identical 'Cancelled' $stop.Token }
     finally { $stop.Dispose() }
-    # Replacing a file between reads must never credit a stable lesson.
-    $task = $check.Invoke($exact,@($identical.PSObject.BaseObject,$none))
-    Start-Sleep -Milliseconds 400
-    [IO.File]::WriteAllText($identical,'changed',$utf8)
-    if ($task.GetAwaiter().GetResult().State.ToString() -cne 'Unknown') { throw 'Unstable result credited.' }
+    # One busy file, a changed revision and the reference must not affect
+    # their neighbours. Output order follows selection, not completion.
+    $changing = New-ExportExample 'changing.csv' ([IO.File]::ReadAllText($example))
+    $locked = New-ExportExample 'locked.csv' 'in use'
+    $large = New-ExportExample 'large.bin' ('A' * 360000)
+    $handle = [IO.File]::Open($locked,'Open','ReadWrite','None')
+    try {
+        [string[]]$pathsToCheck = @($identical,$locked,$large,$changing,$example,$orders,$price,$joined,$lost,$later,$fewer,$reverse)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $jobs = $startBatch.Invoke($exact,@($pathsToCheck,$none))
+        Start-Sleep -Milliseconds 400
+        [IO.File]::WriteAllText($changing,'changed',$utf8)
+        $states = @($jobs | ForEach-Object { $_.GetAwaiter().GetResult().State.ToString() })
+        $expected = @('Confirmed','Unknown','Mismatch','Unknown','Refused') + @('Mismatch') * 7
+        if ($clock.ElapsedMilliseconds -lt 1250 -or ($states -join ',') -cne ($expected -join ',')) {
+            throw "Incorrect mixed file batch: $($states -join ',')."
+        }
+        $script:checks += $states.Count
+    } finally { $handle.Dispose() }
+    $denied = $false
+    try { $null = $startBatch.Invoke($exact,@(([string[]]($pathsToCheck + $next)),$none)) }
+    catch { $denied = $_.Exception.GetBaseException() -is [ArgumentOutOfRangeException] }
+    if (!$denied) { throw 'Accepted more than 12 files.' }
     $script:checks++
+    # Simulate the single reader being occupied. Stop must release all
+    # queued callers without touching that reader or publishing a verdict.
+    $slot = $lesson.GetField('reader', [Reflection.BindingFlags]'Static,NonPublic').GetValue($null)
+    if (!$slot.Wait(2000)) { throw 'Reader was not returned.' }
+    $stop = New-Object Threading.CancellationTokenSource
+    try {
+        [string[]]$queued = @($identical,$large,$next,$orders,$price,$joined,$lost,$later,$fewer,$reverse,$moved,$header)
+        $jobs = $startBatch.Invoke($exact,@($queued,$stop.Token))
+        $stop.CancelAfter(80)
+        foreach ($job in $jobs) {
+            if (!$job.Wait(3000) -or $job.Result.State.ToString() -cne 'Cancelled') { throw 'Queued read ignored Stop.' }
+            $script:checks++
+        }
+        if ($slot.CurrentCount -ne 0) { throw 'Cancellation released another reader.' }
+    } finally { [void]$slot.Release(); $stop.Dispose() }
+    Test-ExportCheck $exact $identical 'Confirmed'
 } finally {
     foreach ($path in $files) { [IO.File]::Delete($path) }
     [IO.Directory]::Delete($paths,$false)

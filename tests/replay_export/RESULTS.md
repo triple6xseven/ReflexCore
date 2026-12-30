@@ -2,6 +2,25 @@
 
 This study asks two different questions. Can a single demonstrated Export survive a layout change and a second app? Does adapting a table of observation choices resolve more uncertain results than learning from the target examples alone?
 
+## Batch comparison
+
+On 30 December 2026, [Measure-FileBatch.ps1](Measure-FileBatch.ps1) ran in two fresh Windows PowerShell 5.1 processes on the same PC, serial first. Each loaded the same 19-byte example before timing the Studio CSV / TSV data check. The eight reports were 18–27 bytes each. All nine file hashes agreed across runs. For each batch the probe checked two matches and six differences, including a leading zero, a reordered header and a short record following a quoted newline. It checked the explanations in selection order too.
+
+| Scheduling | Excluded warmup | Median | p95 | Expected answers | Process CPU, five batches | Peak working set |
+|---|---:|---:|---:|---:|---:|---:|
+| Serial | 10,128.91 ms | 10,082.48 ms | 10,087.74 ms | 40/40 | 250 ms | 85.78 MiB |
+| Overlapping waits | 1,291.32 ms | 1,268.55 ms | 1,288.80 ms | 40/40 | 156.25 ms | 85.77 MiB |
+
+With five timed batches p95 is the slowest batch. The fixed 1.25 s wait between completed reads dominates these tiny files. File reads and parsing stay serial. Windows caching, coarse CPU accounting and the PowerShell host affect the measurements. The stopwatch excludes teaching, the picker and rendering.
+
+A separate stress check used twelve identical 4 MiB files, each with 63 columns and 65,533 records including the header. Serial checks returned 12/12 matches in 19.91 s. Starting every timer together left **two files unresolved** in 5.51 s. Limiting active large files to four returned 12/12 in 8.42 s without extending any file's 5.5 s deadline. These are single diagnostic runs. Small files up to one twelfth of the file size limit release their place after their first read.
+
+SHA-256 of the measured artifacts
+
+- Serial Studio DLL at `652b044b` — `138403D8AA6439F537116C106B3EA2D31285E9B81FBA53DA9594AB99FF12BD30`
+- Studio DLL with overlapping waits — `7B2048F54CEC3DA45D3CA80AF08ACAE80DE11F3E7BF29024B0D45DB6CCB991E1`
+- Timing script, LF — `5382B27D7751A4C180E162BAD146E981D753D77C6024BF66B8A69164D5B7A4A2`
+
 ## What ran
 
 - **Gesture control.** With the unmodified Build 35 Studio assembly, I recorded one Export, remembered the view through Windows Graphics Capture, chose the result with the Windows file picker and previewed the gesture. Preview itself sent nothing. Ordinary playback on the original layout reached Export once. After a button swap the fixture accepted one Preview and zero Exports. Replay reported the missing evidence. On the non-overlap case the correct banner disappeared about 617 ms before file publication. Both indicators still read as matches. A follow-up change to the optional file check now detects this timing failure. See the ordinary playback comparison below.

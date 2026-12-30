@@ -48,6 +48,8 @@ The playback reference lives only in this open panel. **Forget view**, changing 
 2. Select **Use example…** and choose one known-good file. Leave the file in place.
 3. Select **Check exports…** and choose up to 12 other local files. Read the result beside each name. **Stop check** cancels the outstanding work. **Forget** clears the example.
 
+Replay reads one file at a time and uses the wait between reads to check other files. Each file gets its own 5.5-second limit once its check starts. Results stay in selection order. A match for one file says nothing about when the other reports were saved.
+
 | Rule | When to use it | Required match |
 | --- | --- | --- |
 | **Exact file** | Verify a backup copy | File bytes, regardless of the name |

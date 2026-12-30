@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## Comparing eight local reports
+
+On 30 December 2026 the median time to [compare eight small CSV and TSV reports](REFLEXREPLAY.md#compare-exports-from-different-apps) fell from **10.08 s to 1.27 s** on one Windows PC. Replay now overlaps the waits between reads. It still reads one file at a time, checks each twice and preserves the order of the results. Both versions returned the expected verdict and explanation for all 40 measured comparisons. This measures the comparison code with an example already loaded. [Method, timings and a failure on large files](../tests/replay_export/RESULTS.md#batch-comparison)
+
 ## Checking a desktop export
 
 On 29 December 2026 a Windows test app delayed its export by 900 ms. We recorded one click on **Export**, taught [ReflexReplay](REFLEXREPLAY.md#check-a-result-after-playback) the expected three-row result and varied the screen and file independently. The test host supplied the sample path directly to the file reader. Each run below used the Studio **Play + check** control and the app received exactly one export request.

@@ -26,6 +26,8 @@ These last two checks use reflection and ordinary test files. They need no inter
 
 ## Check real exports without granting input
 
+For the optional [batch timing check](RESULTS.md#batch-comparison), run `./tests/replay_export/Measure-FileBatch.ps1 -Assembly $dll -ScratchParent $scratch`. Use a fresh Windows PowerShell process for each assembly. The script creates nine disposable reports, checks each verdict and explanation, and prints timings and SHA-256 digests. It needs no windows or input.
+
 Start the manual exercise below. In **Compare exports**, select a rule before choosing **Use example…**. You can compare your own local reports without choosing a target window. For a small synthetic migration check, create these three files in the new scratch directory.
 
 ```powershell

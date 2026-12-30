@@ -16,7 +16,7 @@ public sealed partial class StudioWindow
         Button readExample, compareFiles, forgetExample, cancelFiles;
         ComboBox fileRule;
         TextBlock fileStatus, fileDetails;
-        const int FileLimit = 12;
+        const int FileLimit = ReplayFileLesson.FileLimit;
 
         FrameworkElement FilePanel()
         {
@@ -140,11 +140,12 @@ public sealed partial class StudioWindow
                     fileDetails.Text = "Choose separate files with Check exports. The example stays in this panel.";
                     return;
                 }
+                var checks = reference.StartChecks(files, job.Token);
                 int matches = 0, different = 0;
                 for (int i = 0; i < files.Length; i++)
                 {
-                    fileStatus.Text = $"Checking file {i + 1} of {files.Length}…";
-                    var result = await reference.CheckAsync(files[i], job.Token);
+                    fileStatus.Text = $"Checking exports  ·  {i} of {files.Length} reviewed…";
+                    var result = await checks[i];
                     if (fileJob != job) return;
                     if (result.State == ReplayFileLessonResult.Confirmed) matches++;
                     if (result.State == ReplayFileLessonResult.Mismatch) different++;

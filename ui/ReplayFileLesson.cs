@@ -24,8 +24,9 @@ internal readonly struct ReplayFileCheck
 // permission is transferred to a candidate. The selected mode has one meaning.
 internal sealed class ReplayFileLesson
 {
+    internal const int FileLimit = 12;
     const int MaxBytes = 4 * 1024 * 1024, HorizonMs = 5500;
-    static readonly SemaphoreSlim workers = new(1, 1);
+    static readonly SemaphoreSlim reader = new(1, 1);
 
     readonly struct FileKey
     {
@@ -37,6 +38,7 @@ internal sealed class ReplayFileLesson
     sealed class Sample
     {
         internal FileKey Folder, File;
+        internal uint Length;
         internal long Written;
         internal byte[] Bytes;
         internal ReplayTableShape Table;
@@ -125,7 +127,7 @@ internal sealed class ReplayFileLesson
             if (!id.Same(new FileKey(end)) || info.SizeLow != end.SizeLow || info.SizeHigh != end.SizeHigh ||
                 info.WrittenLow != end.WrittenLow || info.WrittenHigh != end.WrittenHigh) throw new IOException();
             var result = new Sample {
-                Folder = new FileKey(parent), File = id, Written = ((long)end.WrittenHigh << 32) | end.WrittenLow,
+                Folder = new FileKey(parent), File = id, Length = end.SizeLow, Written = ((long)end.WrittenHigh << 32) | end.WrittenLow,
                 Bytes = Hash(data),
                 Table = mode == ReplayFileLessonMode.ExactBytes ? null :
                     ReplayTableShape.Read(data, ReplayTableShape.Delimiter(path), mode == ReplayFileLessonMode.TableData, clock, stop),
@@ -135,12 +137,22 @@ internal sealed class ReplayFileLesson
         }) ?? throw new IOException();
     }
 
+    // Let each path settle independently. A stalled driver can hold the one
+    // reader but cannot keep queued checks alive past their own deadlines.
+    static async Task<Sample> ReadOne(string path, ReplayFileLessonMode mode, FileKey? forbidden,
+        Stopwatch clock, CancellationToken stop)
+    {
+        int left = (int)Math.Max(0L, HorizonMs - clock.ElapsedMilliseconds);
+        if (left == 0 || !await reader.WaitAsync(left, stop).ConfigureAwait(false)) throw new TimeoutException();
+        try { return Read(path, mode, forbidden, clock, stop); }
+        finally { reader.Release(); }
+    }
+
     static async Task<ReadResult> Pair(string path, ReplayFileLessonMode mode, FileKey? forbidden,
-        byte[] forbiddenPath, CancellationToken stop)
+        byte[] forbiddenPath, CancellationToken stop, TaskCompletionSource<bool> next = null)
     {
         if (stop.IsCancellationRequested) return new(ReplayFileLessonResult.Cancelled);
         var clock = Stopwatch.StartNew();
-        if (!workers.Wait(0)) return new(ReplayFileLessonResult.Unknown);
         var work = Task.Run(async () =>
         {
             try
@@ -149,8 +161,11 @@ internal sealed class ReplayFileLesson
                     forbiddenPath.SequenceEqual(Hash(Encoding.Unicode.GetBytes(path.ToUpperInvariant())))))
                     return new ReadResult(ReplayFileLessonResult.Refused);
                 // The digest and identity establish stability. Only decode the second read.
-                var first = Read(path, ReplayFileLessonMode.ExactBytes, forbidden, clock, stop);
+                var first = await ReadOne(path, ReplayFileLessonMode.ExactBytes, forbidden, clock, stop).ConfigureAwait(false);
                 long completed = clock.ElapsedTicks;
+                // Even a full batch of these small files fits in one file budget.
+                // Only the first digest is kept while the path settles.
+                if (first.Length <= MaxBytes / FileLimit) next?.TrySetResult(true);
                 // Wait from the first completed read. A timer waking a little
                 // early must not shorten the required monotonic interval.
                 long settle = (Stopwatch.Frequency * PendingReadback.SettleMs + 999) / 1000;
@@ -161,7 +176,7 @@ internal sealed class ReplayFileLesson
                     await Task.Delay((int)Math.Max(1L, (left * 1000 + Stopwatch.Frequency - 1) / Stopwatch.Frequency), stop)
                         .ConfigureAwait(false);
                 }
-                var second = Read(path, mode, forbidden, clock, stop);
+                var second = await ReadOne(path, mode, forbidden, clock, stop).ConfigureAwait(false);
                 CheckTime(clock, stop);
                 return first.SameRevision(second) ? new ReadResult(ReplayFileLessonResult.Confirmed, second) :
                     new ReadResult(ReplayFileLessonResult.Unknown);
@@ -170,7 +185,6 @@ internal sealed class ReplayFileLesson
             catch (Exception ex) when (ex is InvalidDataException or ArgumentException or NotSupportedException)
             { return new ReadResult(ReplayFileLessonResult.Refused); }
             catch (Exception) { return new ReadResult(ReplayFileLessonResult.Unknown); }
-            finally { workers.Release(); }
         });
 
         // A filesystem driver may delay a synchronous read. Stop/timeout can
@@ -196,9 +210,33 @@ internal sealed class ReplayFileLesson
         return new ReplayFileLesson(mode, read.Sample, Hash(Encoding.Unicode.GetBytes(samplePath.ToUpperInvariant())));
     }
 
-    internal async Task<ReplayFileCheck> CheckAsync(string candidatePath, CancellationToken stop)
+    internal Task<ReplayFileCheck>[] StartChecks(string[] paths, CancellationToken stop)
     {
-        var read = await Pair(candidatePath, Mode, original, pathFingerprint, stop).ConfigureAwait(false);
+        if (paths == null || paths.Length is < 1 or > FileLimit) throw new ArgumentOutOfRangeException(nameof(paths));
+        // All reads share one worker. Limit the number of large files whose
+        // 5.5 s clocks run together so parsing a full batch cannot eat the last
+        // files' budgets. A small first sample releases its place immediately.
+        var lanes = new Task[4];
+        var checks = new Task<ReplayFileCheck>[paths.Length];
+        for (int i = 0; i < paths.Length; ++i)
+        {
+            int lane = i % lanes.Length;
+            var next = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            checks[i] = CheckNext(paths[i], stop, lanes[lane], next);
+            lanes[lane] = next.Task;
+        }
+        return checks;
+    }
+
+    internal Task<ReplayFileCheck> CheckAsync(string candidatePath, CancellationToken stop) =>
+        CheckNext(candidatePath, stop, null, null);
+
+    async Task<ReplayFileCheck> CheckNext(string candidatePath, CancellationToken stop, Task previous, TaskCompletionSource<bool> next)
+    {
+        if (previous != null) await previous.ConfigureAwait(false);
+        ReadResult read;
+        try { read = await Pair(candidatePath, Mode, original, pathFingerprint, stop, next).ConfigureAwait(false); }
+        finally { next?.TrySetResult(true); }
         if (stop.IsCancellationRequested) return new(ReplayFileLessonResult.Cancelled);
         if (read.Sample == null) return new(read.State);
         string error = Mode != ReplayFileLessonMode.ExactBytes

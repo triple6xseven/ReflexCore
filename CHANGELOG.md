@@ -1,6 +1,6 @@
 ## Unreleased
 
-- **[Compare exports](docs/REFLEXREPLAY.md#compare-exports-from-different-apps)** checks up to 12 local files against one example. Compare exact contents, column layout or all values across UTF-8 CSV and TSV reports. Replay points to a changed column, a malformed record or the first changed row. The example expires when Replay closes.
+- **[Compare exports](docs/REFLEXREPLAY.md#compare-exports-from-different-apps)** checks up to 12 local files against one example. Compare exact contents, column layout or all values across UTF-8 CSV and TSV reports. Replay points to a changed column, a malformed record or the first changed row. It checks other files while waiting for each report to settle. The example expires when Replay closes.
 - **[Play + check](docs/REFLEXREPLAY.md#check-a-result-after-playback)** now watches both the screen and your chosen file for 5.5 seconds. Replay reports when the expected view disappears or the file changes. Stop cancels a pending sample read. Screen readers follow the current button labels.
 - **[Export transfer lab](tests/replay_export/README.md)** uses one demonstrated click and a new preview per layout in two dedicated Windows test apps. The user binds the expected result separately in each window.
 - **[Desktop observation study](docs/SKILL-TRANSFER.md#owned-desktop-study)** adds read-only receipt inspection and a separate test-only comparison of four observation policies on frozen captures.
