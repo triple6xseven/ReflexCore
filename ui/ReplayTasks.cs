@@ -46,7 +46,7 @@ public sealed partial class StudioWindow
             readonly TextBlock status = Heading("What should I find?", 17), detail = Detail("");
             readonly ListBox results = new() { MaxHeight = 178, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
             readonly CheckBox restrict = new() { Content = "Only copy reports that pass my approved rule" };
-            readonly FrameworkElement target;
+            readonly FrameworkElement source, target;
             ReplayFilePlan plan;
             ReplayRequest request;
             string draft;
@@ -70,10 +70,10 @@ public sealed partial class StudioWindow
                 shell.Children.Add(Row(Heading("ReflexReplay", 22), files, recording));
                 work.Visibility = Visibility.Collapsed;
                 Space(shell, work, 12);
-                inputs.Children.Add(Detail("Find, copy or move files. Preview first, then choose what to include."));
+                inputs.Children.Add(Detail("Describe a task in English or Russian. Review the next step before it runs."));
                 preview = desk.Button("Preview", Preview, true);
                 Space(inputs, Row(ask, preview), 8);
-                ask.ToolTip = "Copy .ipa from Downloads to Desktop   ·   Найди .pdf в документах";
+                ask.ToolTip = "Copy .ipa from Downloads to Desktop   ·   Найди мне фото котиков   ·   Draft Reddit Hello world";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
                 ask.TextChanged += (_, _) => { if (!switching) { draft = null; fields.Visibility = Visibility.Collapsed; Invalidate(); } };
                 var examples = new WrapPanel();
@@ -81,6 +81,7 @@ public sealed partial class StudioWindow
                 { ask.Text = text; Preview(); }));
                 Suggest("Find .ipa", "Find .ipa in Downloads");
                 Suggest("Copy reports", "Copy .csv from Downloads to Desktop");
+                Suggest("Cat photos", "Find photos of cats");
                 Suggest("Temp size", "Measure Temp");
                 again = desk.Button("Repeat", () => Open($"{Previous.Intent} {Previous.Extension}", Previous));
                 again.Visibility = Visibility.Collapsed;
@@ -103,7 +104,7 @@ public sealed partial class StudioWindow
                     input.TextChanged += (_, _) =>
                     {
                         input.ToolTip = input.Text;
-                        if (!switching) Invalidate();
+                        if (!switching && request?.Intent != ReplayIntent.Photos) Invalidate();
                         if (!input.IsKeyboardFocused) Tail();
                     };
                     input.LostKeyboardFocus += (_, _) => Tail();
@@ -115,7 +116,8 @@ public sealed partial class StudioWindow
                     line.Children.Insert(0, caption);
                     return line;
                 }
-                fields.Children.Add(Folder("source folder", from));
+                source = Folder("source folder", from);
+                fields.Children.Add(source);
                 target = Folder("destination folder", to);
                 Space(fields, target, 6);
                 restrict.SetResourceReference(ForegroundProperty, "Text");
@@ -132,6 +134,7 @@ public sealed partial class StudioWindow
                 AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
                 card.Children.Add(Row(status, stop));
                 Space(card, detail, 5);
+                Space(card, gallery, 5);
                 results.SetResourceReference(ForegroundProperty, "Text");
                 ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
                 AutomationProperties.SetName(results, "Matching files");
@@ -139,7 +142,7 @@ public sealed partial class StudioWindow
                 results.MouseDoubleClick += (_, _) => Reveal();
                 Space(card, results, 8);
                 var actions = new WrapPanel();
-                apply = desk.Button("Copy", () => Run(true), true);
+                apply = desk.Button("Copy", Confirm, true);
                 show = desk.Button("Show in folder", Reveal);
                 storage = desk.Button("Windows Storage", () =>
                 {
@@ -154,11 +157,12 @@ public sealed partial class StudioWindow
 
             void Reveal()
             {
-                if (desk.DoingTask || results.SelectedItem is not ReplayFilePlan.Entry file) return;
+                var path = (results.SelectedItem as ReplayFilePlan.Entry)?.Path ?? lastPhoto;
+                if (desk.DoingTask || path == null) return;
                 try
                 {
                     string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-                    using var app = Process.Start(new ProcessStartInfo(exe, "/select,\"" + file.Path + "\"") { UseShellExecute = false });
+                    using var app = Process.Start(new ProcessStartInfo(exe, "/select,\"" + path + "\"") { UseShellExecute = false });
                 }
                 catch (Exception) { detail.Text = "Could not show this file. Preview again to update the list."; }
             }
@@ -201,6 +205,9 @@ public sealed partial class StudioWindow
             void Invalidate()
             {
                 plan = null;
+                lastPhoto = null;
+                ClearGallery();
+                apply.IsEnabled = true;
                 results.ItemsSource = null;
                 results.Visibility = apply.Visibility = storage.Visibility = show.Visibility = Visibility.Collapsed;
                 status.Text = "Ready to preview";
@@ -218,8 +225,9 @@ public sealed partial class StudioWindow
                     request = next;
                     from.Text = next.Source;
                     to.Text = next.Destination;
-                    fields.Visibility = Visibility.Visible;
-                    target.Visibility = next.Writes ? Visibility.Visible : Visibility.Collapsed;
+                    fields.Visibility = next.Intent == ReplayIntent.RedditDraft ? Visibility.Collapsed : Visibility.Visible;
+                    source.Visibility = next.Intent == ReplayIntent.Photos ? Visibility.Collapsed : Visibility.Visible;
+                    target.Visibility = next.Writes || next.Intent == ReplayIntent.Photos ? Visibility.Visible : Visibility.Collapsed;
                     UpdateRule();
                 }
                 finally { switching = false; }
@@ -232,12 +240,13 @@ public sealed partial class StudioWindow
                 if (draft != ask.Text)
                 {
                     var parsed = ReplayRequest.Parse(ask.Text, Previous);
-                    if (parsed == null) { Invalidate(); status.Text = "Try a file type and a folder"; return; }
+                    if (parsed == null) { Invalidate(); status.Text = "I couldn’t match this task"; return; }
                     Open(ask.Text, parsed);
                     return;
                 }
                 Invalidate();
                 if (request == null) return;
+                if (PreviewWeb()) return;
                 if (string.IsNullOrWhiteSpace(from.Text) || request.Writes && string.IsNullOrWhiteSpace(to.Text))
                 {
                     status.Text = "Choose " + (string.IsNullOrWhiteSpace(from.Text) ? "a source" : "a destination");
@@ -255,22 +264,37 @@ public sealed partial class StudioWindow
                 stop.IsEnabled = false;
             }
 
+            bool Current(CancellationTokenSource job) => desk.taskPanel == this && !desk.disposed && desk.taskJob == job;
+
+            CancellationTokenSource StartJob()
+            {
+                var job = desk.taskJob = new CancellationTokenSource();
+                inputs.IsEnabled = results.IsEnabled = gallery.IsEnabled = false;
+                apply.Visibility = storage.Visibility = show.Visibility = Visibility.Collapsed;
+                stop.Visibility = Visibility.Visible;
+                stop.IsEnabled = true;
+                desk.Refresh();
+                return job;
+            }
+
+            void EndJob(CancellationTokenSource job)
+            {
+                if (desk.taskJob == job) desk.taskJob = null;
+                inputs.IsEnabled = results.IsEnabled = gallery.IsEnabled = true;
+                stop.Visibility = Visibility.Collapsed;
+                desk.Refresh();
+            }
+
             async void Run(bool write)
             {
                 if (!desk.CanSwitch || request == null || write && (plan == null ||
                     plan.ApprovedRule != null && !ReferenceEquals(plan.ApprovedRule, desk.reference))) return;
-                using var job = desk.taskJob = new CancellationTokenSource();
-                bool Current() => desk.taskPanel == this && !desk.disposed && desk.taskJob == job;
-                var progress = new Progress<string>(text => { if (Current() && !job.IsCancellationRequested) status.Text = text; });
+                using var job = StartJob();
+                var progress = new Progress<string>(text => { if (Current(job) && !job.IsCancellationRequested) status.Text = text; });
                 var task = new ReplayRequest(request.Intent, request.Extension, from.Text, to.Text);
                 var rule = restrict.IsChecked == true ? desk.reference : null;
-                inputs.IsEnabled = results.IsEnabled = false;
-                apply.Visibility = storage.Visibility = show.Visibility = Visibility.Collapsed;
-                stop.Visibility = Visibility.Visible;
-                stop.IsEnabled = true;
                 status.Text = write ? "Verifying files…" : "Scanning local files…";
                 detail.Text = write ? "Stop keeps completed files." : "No files changed.";
-                desk.Refresh();
                 try
                 {
                     if (write) await Task.Run(() => plan.Apply(progress, job.Token));
@@ -279,10 +303,10 @@ public sealed partial class StudioWindow
                         var scan = await Task.Run(() => ReplayFilePlan.Preview(task, progress, job.Token));
                         if (rule != null) await scan.RestrictAsync(rule, job.Token);
                         job.Token.ThrowIfCancellationRequested();
-                        if (!Current()) return;
+                        if (!Current(job)) return;
                         plan = scan;
                     }
-                    if (!Current()) return;
+                    if (!Current(job)) return;
                     Render(write);
                     if ((write && plan.Verified > 0 && plan.Failed == 0 && !plan.Stopped ||
                          !write && !task.Writes && plan.Files.Count > 0) && !plan.Partial && plan.ApprovedRule == null)
@@ -295,20 +319,14 @@ public sealed partial class StudioWindow
                 }
                 catch (Exception e)
                 {
-                    if (!Current()) return;
+                    if (!Current(job)) return;
                     Invalidate();
                     status.Text = e is OperationCanceledException ? "Stopped" : "Could not finish";
                     detail.Text = write ? "Check both folders before trying again." :
                         rule != null ? "Choose an accessible folder with up to 12 reports and a different destination." :
                         "Choose existing local folders on fixed drives. The source and destination must differ.";
                 }
-                finally
-                {
-                    if (desk.taskJob == job) desk.taskJob = null;
-                    inputs.IsEnabled = results.IsEnabled = true;
-                    stop.Visibility = Visibility.Collapsed;
-                    desk.Refresh();
-                }
+                finally { EndJob(job); }
             }
 
             void Render(bool written)

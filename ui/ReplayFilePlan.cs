@@ -55,7 +55,7 @@ internal sealed class ReplayFilePlan
         return $"{n:0.##} {units[i]}";
     }
 
-    static string Folder(string raw)
+    internal static string Folder(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw) || raw.Length < 3 || raw[1] != ':' || raw[2] != '\\' ||
             raw.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || raw.IndexOf(':', 2) >= 0 ||

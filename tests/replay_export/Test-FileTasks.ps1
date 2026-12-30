@@ -49,6 +49,30 @@ try {
     $again=Read-Request 'теперь для .pdf' $ru
     Assert-Task ((Read-Value $again Extension) -ceq '.pdf' -and (Read-Value $again Destination) -ceq (Read-Value $ru Destination)) 'Follow-up lost the destination.'
     Assert-Task ($null -eq (Read-Request 'same for .ipa')) 'Invented a previous task.'
+    $photo = Read-Request 'найди мне фото котиков и скачай на рабочий стол'
+    Assert-Task ((Read-Value $photo Query) -ceq 'cat' -and (Read-Value $photo Destination) -ceq
+        [Environment]::GetFolderPath('DesktopDirectory')) 'A photo search must preview the exact destination and query.'
+    Assert-Task ($null -eq (Read-Request 'найди фото котиков и затем открой адрес') -and
+        $null -eq (Read-Request 'find photos of https://example.com/') -and
+        $null -eq (Read-Request 'same for .ipa' $photo)) 'Unexpected external task.'
+    Assert-Task ((Read-Value (Read-Request 'напиши на реддите hello world') Query) -ceq 'hello world') 'Draft changed the title.'
+    Assert-Task ((Read-Value (Read-Request 'проанализируй сколько занимает сейчас кеш шейдеров и почисти его') Intent).ToString() -ceq 'Measure') 'Cleanup wording skipped the measurement step.'
+    $photos = $dll.GetType('ReflexCore.Studio.StudioWindow+ReplayPhoto',$true)
+    $row = @{id=[guid]::NewGuid().ToString('D');license='cc0';category='photograph';source='flickr';
+        url='https://live.staticflickr.com/1/9876_abcdef1234_b.jpg';mature=$false;unstable__sensitivity=@();
+        license_url='https://creativecommons.org/publicdomain/zero/1.0/';filetype='jpg';width=1024;height=768}
+    $data = @($row,$row)
+    foreach($invalid in @(@{license='by'},@{url='https://127.0.0.1/not-local.jpg'},@{width=99999},
+                           @{mature=$true},@{unstable__sensitivity=@('flag')},@{filetype='png'})) {
+        $copy = $row.Clone()
+        $copy.id = [guid]::NewGuid().ToString('D')
+        $copy.url = 'https://live.staticflickr.com/1/9876_abcdef1235_b.jpg'
+        foreach($key in $invalid.Keys) { $copy[$key] = $invalid[$key] }
+        $data += $copy
+    }
+    $sample = @{results=$data}|ConvertTo-Json -Compress -Depth 6
+    $matches = $photos.GetMethod('ReadResults',$s).Invoke($null,@([string]$sample))
+    Assert-Task ($matches.Length -eq 1 -and (Get-PlanField $matches[0] Url) -ceq $row.url) 'Openverse response filter failed.'
     $a=Join-Path $nested 'A.IPA'
     $b=Join-Path $from 'b.ipa'
     $d=Join-Path $dest 'A.IPA'
@@ -118,7 +142,7 @@ try {
         !(Test-Path -LiteralPath "$dest\invalid.csv") -and !(Test-Path -LiteralPath "$dest\changed.csv")) 'Reused stale approval.'
     1..29 | ForEach-Object { [IO.File]::WriteAllBytes("$nested\item-$_",[byte[]]::new($_)) }
     $size = Read-Request 'measure temp'
-    $custom = $request.GetConstructors($i)[0].Invoke(@($request.GetProperty('Intent',$i).GetValue($size,$null),'',[string]$nested,''))
+    $custom = $request.GetConstructors($i)[0].Invoke(@($request.GetProperty('Intent',$i).GetValue($size,$null),'',[string]$nested,'',''))
     $measured = $plan.GetMethod('Preview',$s).Invoke($null,@($custom,$null,$none))
     $items = Get-PlanField $measured Files
     $all = Get-ChildItem -LiteralPath $nested -File

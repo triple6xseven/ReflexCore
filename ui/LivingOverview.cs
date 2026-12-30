@@ -187,7 +187,7 @@ public sealed partial class StudioWindow
         if (actions != null)
         {
             var replayButton = LivingButton("ReflexReplay", ShowReplay);
-            replayButton.ToolTip = "Use Tasks to find or collect files. Record & check replays one window with a shortcut.";
+            replayButton.ToolTip = "Ask for files, photos or a cache check here. ReflexReplay also records and verifies actions in one window.";
             replayButton.Margin = new Thickness(8, 0, 0, 3);
             samples.Children.Add(replayButton);
         }

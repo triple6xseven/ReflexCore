@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace ReflexCore.Studio;
 
-internal enum ReplayIntent { Find, Copy, Move, Measure }
+internal enum ReplayIntent { Find, Copy, Move, Measure, Photos, RedditDraft }
 
 // Parsing describes a preview. Neither a request nor a previous success can
 // authorize a write. Unrecognized phrases fall through to Studio's task router.
@@ -17,8 +17,14 @@ internal sealed class ReplayRequest
         @"(?: (?:me|мне))?(?: (?:all|все))?(?: (?:файлы|files))? (?<explicit>\*?\.|формата )?(?<ext>[a-z0-9]{1,12})(?: (?:files|файлы))?" +
         @"(?: (?:(?:from|in|из|на|в) )?(?<from>" + Place + @"))?(?: (?:to|into|в|на) (?<to>" + Place + @"))?\z";
     static readonly Regex Files = new(Pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-    static readonly Regex Measure = new(@"\A(?:(?:how much space does|check|measure|проверь|оцени|проанализируй|сколько занимает|сколько места занимает) )?(?<kind>temp|temporary files|temp folder|shader cache|directx shader cache|временные файлы|папку temp|к[эе]ш шейдеров|к[эе]ш directx)(?: size| take| windows)?[?]?\z",
+    const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    static readonly Regex Measure = new(@"\A(?:(?:how much space does|check|measure|проверь|оцени|проанализируй|сколько занимает|сколько места занимает|проанализируй сколько (?:места )?занимает) )?(?:сейчас )?(?<kind>temp|temporary files|temp folder|shader cache|directx shader cache|временные файлы|папку temp|к[эе]ш temp|к[эе]ш шейдеров(?: directx)?|к[эе]ш directx)(?: size| take| windows)?(?: и (?:по|о)?чисти(?: его)?| and clean it)?[?]?\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    static readonly Regex Photos = new(@"\A(?:find|search for|найди|поищи|скачай)(?: (?:me|мне))? (?:photos? of|pictures? of|фото|фотографии|фотки) " +
+        @"(?<q>[\p{L}0-9][\p{L}\p{M} 0-9-]{0,62}?)(?: (?:и (?:скачай|сохрани)(?: их)? на рабочий стол|and (?:save|download)(?: them)? to desktop))?\z",
+        Options, TimeSpan.FromMilliseconds(100));
+    static readonly Regex Draft = new(@"\A(?:draft (?:on |for )?reddit|write on reddit|напиши (?:на |в )(?:reddit|реддит[е]?)|черновик (?:для )?(?:reddit|реддита))\s*[:—]?[ \t]+(?<title>[^\p{C}]{1,180})\z",
+        Options, TimeSpan.FromMilliseconds(100));
 
     [DllImport("shell32.dll")]
     static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr user, out IntPtr path);
@@ -53,32 +59,55 @@ internal sealed class ReplayRequest
     internal string Extension { get; }
     internal string Source { get; }
     internal string Destination { get; }
+    internal string Query { get; }
     internal bool Writes => Intent == ReplayIntent.Copy || Intent == ReplayIntent.Move;
 
-    internal ReplayRequest(ReplayIntent intent, string extension, string source, string destination = "")
+    internal ReplayRequest(ReplayIntent intent, string extension, string source, string destination = "", string query = "")
     {
         Intent = intent;
         Extension = extension;
         Source = source;
         Destination = destination;
+        Query = query;
     }
 
     internal static ReplayRequest Parse(string text, ReplayRequest prior = null)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 720) return null;
         text = text.Trim();
-        if (prior != null && prior.Intent != ReplayIntent.Measure)
+        if (prior != null && (prior.Writes || prior.Intent == ReplayIntent.Find))
         {
             var again = Regex.Match(text, @"\A(?:same for|again for|так же для|теперь для|повтори для) \.?([a-z0-9]{1,12})\z",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (again.Success)
                 return new(prior.Intent, "." + again.Groups[1].Value.ToLowerInvariant(), prior.Source, prior.Destination);
         }
+        var photo = Photos.Match(text);
+        if (photo.Success)
+        {
+            string term = photo.Groups["q"].Value.Trim().ToLowerInvariant();
+            if (Regex.IsMatch(term, @"\b(?:и|затем|сохрани|скачай|на рабочий стол|and|then|save|download|to desktop)\b"))
+                return null;
+            string query = term switch
+            {
+                "котики" or "котиков" or "котов" or "кота" or "кошек" or "кошки" or "cats" => "cat",
+                "котят" or "котёнка" or "котенка" or "kittens" => "kitten",
+                "собак" or "собачек" or "собаки" or "dogs" => "dog",
+                "гор" => "mountains",
+                "заката" or "закатов" => "sunset",
+                _ => term
+            };
+            return new(ReplayIntent.Photos, "", "", Desktop, query);
+        }
+        var draft = Draft.Match(text);
+        if (draft.Success && draft.Groups["title"].Value.Trim().Length != 0)
+            return new(ReplayIntent.RedditDraft, "", "", query: draft.Groups["title"].Value.Trim());
         var size = Measure.Match(text);
         if (size.Success)
         {
             var name = size.Groups["kind"].Value.ToLowerInvariant();
-            return new(ReplayIntent.Measure, "", name.Contains("shader") || name.StartsWith("к") ? Shaders : Path.GetTempPath());
+            return new(ReplayIntent.Measure, "", name.Contains("shader") || name.Contains("шейдер") ||
+                name.Contains("directx") ? Shaders : Path.GetTempPath());
         }
         var file = Files.Match(text);
         if (!file.Success) return null;
