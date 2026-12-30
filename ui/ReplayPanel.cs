@@ -19,7 +19,7 @@ public sealed partial class StudioWindow
         TextBox name;
         Button record, play, stop, undo, worked, missed, remember, compare, forget, fileCheck;
         System.Threading.CancellationTokenSource sampleJob;
-        bool choosingOutput => sampleJob != null;
+        bool choosingOutput => sampleJob != null || taskPanel?.InPicker == true;
         TextBlock checkHint;
         ReplayTrace trace;
         FrameworkElement setup, keysPanel;

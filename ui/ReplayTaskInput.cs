@@ -1,0 +1,163 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    sealed partial class ReplayDesk
+    {
+        sealed partial class TaskPanel
+        {
+            const string TaskFilter = "ReflexReplay task (*.txt)|*.txt";
+            internal bool InPicker { get; private set; }
+
+            static string Title(ReplayRequest task) => task.Intent == ReplayIntent.Measure
+                ? "Measure folder size" : $"{task.Intent} {task.Extension}";
+
+            bool PickDialog(Func<bool> choose)
+            {
+                if (!desk.CanSwitch) return false;
+                InPicker = true;
+                try { return choose() && !desk.disposed && desk.taskPanel == this; }
+                finally { InPicker = false; }
+            }
+
+            void AcceptDrop(TextBox input, Action<string> accept, string hint)
+            {
+                input.AllowDrop = true;
+                input.PreviewDragOver += (_, e) =>
+                {
+                    if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+                    e.Effects = e.AllowedEffects & DragDropEffects.Copy;
+                    e.Handled = true;
+                };
+                input.PreviewDrop += (_, e) =>
+                {
+                    if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+                    e.Handled = true;
+                    e.Effects = DragDropEffects.None;
+                    if (!desk.CanSwitch || (e.AllowedEffects & DragDropEffects.Copy) == 0) return;
+                    try
+                    {
+                        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] paths && paths.Length == 1)
+                        {
+                            accept(paths[0]);
+                            e.Effects = DragDropEffects.Copy;
+                            return;
+                        }
+                    }
+                    catch (Exception) { }
+                    Invalidate();
+                    status.Text = hint;
+                };
+            }
+
+            void OpenTaskFile(string path)
+            {
+                if (!desk.CanSwitch) return;
+                try
+                {
+                    if (path == null)
+                    {
+                        var dialog = new Microsoft.Win32.OpenFileDialog
+                        {
+                            Title = "Review a saved task", Filter = TaskFilter, CheckFileExists = true,
+                            Multiselect = false, RestoreDirectory = true, DereferenceLinks = false
+                        };
+                        if (!PickDialog(() => dialog.ShowDialog(desk.panel) == true)) return;
+                        path = dialog.FileName;
+                    }
+                    var task = ReplayTaskFile.Read(path);
+                    Open(Title(task), task, true);
+                }
+                catch (Exception)
+                {
+                    Invalidate();
+                    status.Text = "Could not read this task";
+                    detail.Text = "Choose a plain .txt task saved from a completed Find or Copy.";
+                }
+            }
+
+            void SaveTaskFile()
+            {
+                if (!desk.CanSwitch || Previous == null || plan == null || plan.ApprovedRule != null) return;
+                try
+                {
+                    var dialog = new Microsoft.Win32.SaveFileDialog
+                    {
+                        Title = "Save file task without personal paths or selections",
+                        Filter = TaskFilter, DefaultExt = ".txt", AddExtension = true, OverwritePrompt = false,
+                        FileName = $"Replay {Previous.Intent} {Previous.Extension.TrimStart('.')}.txt",
+                        RestoreDirectory = true, DereferenceLinks = false
+                    };
+                    if (!PickDialog(() => dialog.ShowDialog(desk.panel) == true)) return;
+                    ReplayTaskFile.Save(dialog.FileName, Previous);
+                    detail.Text = "Saved task. Open it on another PC to choose folders and preview new matches.";
+                    saveTask.Visibility = Visibility.Collapsed;
+                }
+                catch (Exception) { detail.Text = "Task not saved. Choose a new .txt name in a local folder."; }
+            }
+
+            FrameworkElement Folder(string label, TextBox input)
+            {
+                void Pick(string folder)
+                {
+                    if (folder == null || !desk.CanSwitch) return;
+                    input.Text = folder;
+                    if (request?.Intent != ReplayIntent.Photos) Preview();
+                }
+                var browse = desk.Button("Browse…", () =>
+                    Pick(ChooseFolder(label, input == to)));
+                AutomationProperties.SetName(browse, "Browse " + label);
+                AutomationProperties.SetHelpText(input, "Enter a local path or drop one folder here.");
+                AcceptDrop(input, path =>
+                {
+                    string local = ReplayFilePlan.Folder(path);
+                    if (local.Length > input.MaxLength || OrdinaryFile.WithFolder(local, false, _ => local) == null)
+                        throw new InvalidDataException();
+                    Pick(local);
+                }, "Drop one local folder here.");
+                input.PreviewKeyDown += (_, e) =>
+                {
+                    if (e.Key != Key.Enter) return;
+                    e.Handled = true;
+                    if (request?.Intent != ReplayIntent.Photos) Preview();
+                };
+                void Tail() => input.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (!input.IsKeyboardFocused) input.ScrollToHorizontalOffset(input.ExtentWidth);
+                }));
+                input.TextChanged += (_, _) =>
+                {
+                    input.ToolTip = input.Text;
+                    if (!switching && request?.Intent != ReplayIntent.Photos)
+                    {
+                        Invalidate();
+                        detail.Text = "Press Enter to check the selected folders before continuing.";
+                    }
+                    if (!input.IsKeyboardFocused) Tail();
+                };
+                input.LostKeyboardFocus += (_, _) => Tail();
+                var caption = Detail(input == to ? "To" : "From");
+                caption.VerticalAlignment = VerticalAlignment.Center;
+                caption.Width = 48;
+                var line = Row(input, browse);
+                DockPanel.SetDock(caption, Dock.Left);
+                line.Children.Insert(0, caption);
+                return line;
+            }
+
+            string ChooseFolder(string label, bool create)
+            {
+                using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = label, ShowNewFolderButton = create };
+                return PickDialog(() => dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) ? dialog.SelectedPath : null;
+            }
+        }
+    }
+}

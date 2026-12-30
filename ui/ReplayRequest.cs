@@ -23,8 +23,10 @@ internal sealed class ReplayRequest
         @"(?: (?:to|into|в|на) (?<to>" + Place + @")| (?:сюда|here))\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Measure = new(@"\A(?:(?:how much space does|check|measure|проверь|оцени|проанализируй|сколько занимает|сколько места занимает|проанализируй сколько (?:места )?занимает) )?(?:сейчас )?(?<kind>temp|temporary files|temp folder|shader cache|directx shader cache|временные файлы|папку temp|к[эе]ш temp|к[эе]ш шейдеров(?: directx)?|к[эе]ш directx)(?: size| take| windows)?(?: и (?:по|о)?чисти(?: его)?| and clean it)?[?]?\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-    static readonly Regex Photos = new(@"\A(?:find|search for|найди|поищи|скачай)(?: (?:me|мне))? (?:photos? of|pictures? of|фото|фотографии|фотки) " +
-        @"(?<q>[\p{L}0-9][\p{L}\p{M} 0-9-]{0,62}?)(?: (?:и (?:скачай|сохрани)(?: их)? на рабочий стол|and (?:save|download)(?: them)? to desktop))?\z",
+    const string Term = @"(?<q>[\p{L}0-9][\p{L}\p{M} 0-9-]{0,62}?)";
+    static readonly Regex Photos = new(@"\A(?:find|search for|download|найди|поищи|скачай)(?: (?:me|мне))? " +
+        @"(?:(?:photos? of|pictures? of|фото|фотографии|фотки) " + Term + "|" + Term + @" (?:photos?|pictures?))" +
+        @"(?:,? (?:(?:и (?:скачай|сохрани)(?: их)?(?: мне)? )?на рабочий стол|(?:and (?:save|download)(?: them)? )?to (?:my )?desktop))?\z",
         Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Draft = new(@"\A(?:draft (?:on |for )?reddit|write on reddit|напиши (?:на |в )(?:reddit|реддит[е]?)|черновик (?:для )?(?:reddit|реддита))\s*[:—]?[ \t]+(?<title>[^\p{C}]{1,180})\z",
         Options, TimeSpan.FromMilliseconds(100));
@@ -46,7 +48,7 @@ internal sealed class ReplayRequest
     internal static string Desktop => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     internal static string Shaders => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "D3DSCache");
 
-    static string Resolve(string s) => s.ToLowerInvariant() switch
+    internal static string Resolve(string s) => s.ToLowerInvariant() switch
     {
         "" => "",
         "desktop" or "рабочий стол" or "рабочем столе" or "рабочего стола" => Desktop,

@@ -1,0 +1,89 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using static ReflexCore.Studio.OrdinaryFile;
+
+namespace ReflexCore.Studio;
+
+// Portable, intentionally narrower than the task composer. Files describe a
+// new preview, never a click sequence, absolute location or prior approval.
+internal static class ReplayTaskFile
+{
+    const string Heading = "ReflexReplay 1";
+    const string Role = "(Desktop|Downloads|Documents|Pictures|Choose)";
+    static readonly Regex Format = new(@"\A" + Heading + @"\r?\n(?:Find (\.[a-z0-9]{1,12}) in " +
+        Role + @"|Copy (\.[a-z0-9]{1,12}) from " + Role + " to " + Role + @")(\r?\n)?\z",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    static readonly UTF8Encoding Utf8 = new(false, true);
+
+    static string Name(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return "Choose";
+        foreach (var role in new[] { "Desktop", "Downloads", "Documents", "Pictures" })
+            if (string.Equals(path.TrimEnd('\\'), ReplayRequest.Resolve(role).TrimEnd('\\'),
+                StringComparison.OrdinalIgnoreCase)) return role;
+        return "Choose";
+    }
+
+    static string Local(string role) => role == "Choose" ? "" : ReplayRequest.Resolve(role);
+
+    internal static string Describe(ReplayRequest request)
+    {
+        string command = request.Intent switch
+        {
+            ReplayIntent.Find => $"Find {request.Extension} in {Name(request.Source)}",
+            ReplayIntent.Copy => $"Copy {request.Extension} from {Name(request.Source)} to {Name(request.Destination)}",
+            _ => throw new InvalidDataException()
+        };
+        if (!Format.IsMatch(Heading + "\n" + command)) throw new InvalidDataException();
+        return command;
+    }
+
+    static T InFolder<T>(string file, Func<string, T> action) where T : class
+    {
+        var path = ReplayFilePlan.Folder(file);
+        if (ReplayFileLesson.DeviceName(Path.GetFileName(path)) ||
+            !string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        return WithFolder(Path.GetDirectoryName(path), false, _ => action(path)) ?? throw new DirectoryNotFoundException();
+    }
+
+    internal static ReplayRequest Read(string path) => InFolder(path, file =>
+    {
+        using var handle = CreateFile(file, 0x80000000u, 1, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
+        Validate(handle, false);
+        using var stream = new FileStream(handle, FileAccess.Read);
+        if (stream.Length is < 1 or > 160) throw new InvalidDataException();
+        using var reader = new BinaryReader(stream, Utf8, true);
+        var bytes = reader.ReadBytes((int)stream.Length);
+        if (bytes.LongLength != stream.Length) throw new IOException();
+        var text = Utf8.GetString(bytes);
+        var match = Format.Match(text.Length > 0 && text[0] == '\ufeff' ? text.Substring(1) : text);
+        if (!match.Success) throw new InvalidDataException();
+        var g = match.Groups;
+        return g[1].Success
+            ? new ReplayRequest(ReplayIntent.Find, g[1].Value, Local(g[2].Value))
+            : new ReplayRequest(ReplayIntent.Copy, g[3].Value, Local(g[4].Value), Local(g[5].Value));
+    });
+
+    internal static void Save(string path, ReplayRequest request) => InFolder(path, file =>
+    {
+        byte[] bytes = Utf8.GetBytes(Heading + "\r\n" + Describe(request) + "\r\n");
+        using var handle = CreateFile(file, 0xc0010000u, 0, IntPtr.Zero, 1, OpenLink, IntPtr.Zero);
+        Validate(handle, false);
+        using var stream = new FileStream(handle, FileAccess.ReadWrite);
+        try
+        {
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush(true);
+            stream.Position = 0;
+            using var reader = new BinaryReader(stream, Utf8, true);
+            if (stream.Length != bytes.Length || !reader.ReadBytes(bytes.Length).SequenceEqual(bytes))
+                throw new IOException();
+        }
+        catch { FilePublication.Remove(handle); throw; }
+        return file;
+    });
+}

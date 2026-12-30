@@ -130,7 +130,7 @@ internal sealed class ReplayFileLesson
         return sha.ComputeHash(bytes);
     }
 
-    static bool DeviceName(string name)
+    internal static bool DeviceName(string name)
     {
         var stem = name.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
         return stem is "CON" or "NUL" or "AUX" or "PRN" or "CONIN$" or "CONOUT$" or "CLOCK$" ||

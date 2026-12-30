@@ -28,11 +28,15 @@ internal sealed partial class ReplayFilePlan
         }
         public string Path { get; }
         public string Name => System.IO.Path.GetFileName(Path);
+        public string OutputName { get; internal set; }
+        public string Location { get; internal set; }
+        public string DisplayPath => Location ?? Path;
         public string Note { get; internal set; }
         public long Bytes => ((long)Version.SizeHigh << 32) + Version.SizeLow;
         public bool Available => Note == "";
         public bool Selected { get; set; }
-        public string Summary => $"{Name}   ·   {Size(Bytes)}" + (Available ? "" : "   ·   " + Note);
+        public string Summary => Name + (OutputName != null && OutputName != Name ? $"   →   {OutputName}" : "") +
+            $"   ·   {Size(Bytes)}" + (Available ? "" : "   ·   " + Note);
     }
 
     internal const int Limit = 5000;
@@ -107,21 +111,6 @@ internal sealed partial class ReplayFilePlan
         if (request.Writes && (roots.Any(r => Same(r, dest)) || !InFolder(dest, h => plan.destination = h)))
             throw new InvalidDataException();
         if (request.Writes) plan.Free = new DriveInfo(Path.GetPathRoot(dest)).AvailableFreeSpace;
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Entry Describe(string path, HandleInfo info)
-        {
-            string note = "";
-            if (request.Writes)
-            {
-                string name = Path.GetFileName(path);
-                if ((info.Attributes & FileAttributes.ReadOnly) != 0) note = "Read-only file";
-                else if (request.Intent == ReplayIntent.Move && plan.destination.Volume != info.Volume)
-                    note = "Different drive · use Copy";
-                else if (Exists(Path.Combine(dest, name))) note = "Name already in use";
-                else if (!names.Add(name)) note = "Same name in this list";
-            }
-            return new Entry(path, info, note) { Selected = request.Writes && note == "" };
-        }
         // “Copy them” means these results only. Never widen the scope by
         // rescanning or approving a file that arrived after the search.
         if (found != null)
@@ -129,10 +118,11 @@ internal sealed partial class ReplayFilePlan
             foreach (var old in found.Files)
             {
                 stop.ThrowIfCancellationRequested();
-                plan.Files.Add(Describe(old.Path, old.Version));
+                plan.Files.Add(new Entry(old.Path, old.Version, ""));
                 plan.Found++;
                 plan.Bytes += old.Bytes;
             }
+            plan.AssignOutputs(stop);
             return plan;
         }
         var queue = new Stack<string>(roots);
@@ -168,7 +158,7 @@ internal sealed partial class ReplayFilePlan
                             if (!measure && !Same(item.Extension, request.Extension)) continue;
                             using var handle = CreateFile(item.FullName, 0x80, 7, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
                             var info = Validate(handle, false);
-                            var entry = Describe(item.FullName, info);
+                            var entry = new Entry(item.FullName, info, "");
                             plan.Found++;
                             plan.Bytes += entry.Bytes;
                             // Include every accessible file in cache totals, retaining only the largest rows.
@@ -192,8 +182,42 @@ internal sealed partial class ReplayFilePlan
             }
             catch (Exception ex) when (CannotRead(ex) && (!top || roots.Length > 1)) { plan.Skipped++; }
         }
+        if (request.Writes) plan.AssignOutputs(stop);
         plan.Files.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
         return plan;
+    }
+
+    // Number colliding source names in path order, reserving names such as
+    // "app (2).ipa" that are already real inputs. An occupied output is never
+    // a reason to increment the suffix on Repeat or to replace a file.
+    void AssignOutputs(CancellationToken stop)
+    {
+        var names = new HashSet<string>(Files.Select(f => f.Name), StringComparer.OrdinalIgnoreCase);
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in Files.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            stop.ThrowIfCancellationRequested();
+            f.OutputName = f.Name;
+            if (counts.TryGetValue(f.Name, out int number))
+            {
+                if (Request.Intent == ReplayIntent.Move) f.Note = "Same name in this list";
+                else
+                {
+                    do
+                    {
+                        f.OutputName = Path.GetFileNameWithoutExtension(f.Name) + " (" + (++number).ToString(
+                            System.Globalization.CultureInfo.InvariantCulture) + ")" + Path.GetExtension(f.Name);
+                    } while (!names.Add(f.OutputName));
+                }
+            }
+            counts[f.Name] = Math.Max(1, number);
+            if ((f.Version.Attributes & FileAttributes.ReadOnly) != 0) f.Note = "Read-only file";
+            else if (Request.Intent == ReplayIntent.Move && destination.Volume != f.Version.Volume)
+                f.Note = "Different drive · use Copy";
+            else if (f.OutputName.Length > 255) f.Note = "Name too long";
+            else if (Exists(Path.Combine(Request.Destination, f.OutputName))) f.Note = "Name already in use";
+            f.Selected = f.Available;
+        }
     }
 
     // CopyFileEx keeps alternate streams, including the zone of downloaded
@@ -329,8 +353,10 @@ internal sealed partial class ReplayFilePlan
                         Failed++;
                         continue;
                     }
-                    if (!InFolder(Path.GetDirectoryName(f.Path), _ => Transfer(f, Path.Combine(Request.Destination, f.Name),
+                    string output = Path.Combine(Request.Destination, f.OutputName);
+                    if (!InFolder(Path.GetDirectoryName(f.Path), _ => Transfer(f, output,
                         Request.Intent == ReplayIntent.Move, stop))) throw new IOException();
+                    f.Location = output;
                     f.Note = Request.Intent == ReplayIntent.Move ? "Move verified" : "Copy verified";
                     Verified++;
                 }

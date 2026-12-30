@@ -58,6 +58,10 @@ try {
     $here=Read-Request 'скопируй сюда все файлы ipa, которые найдешь везде'
     Assert-Task ((Read-Value $here Source) -ceq 'All local drives' -and (Read-Value $here Destination) -ceq '') 'Guessed a destination for here.'
     $photo = Read-Request 'найди мне фото котиков и скачай на рабочий стол'
+    foreach($phrase in 'найди мне фото котиков и скачай мне на рабочий стол','скачай фото котиков на рабочий стол',
+        'find me cat photos','download pictures of cats to my desktop') {
+        Assert-Task ((Read-Value (Read-Request $phrase) Query) -ceq 'cat') 'Photo destination was sent as the search term.'
+    }
     Assert-Task ((Read-Value $photo Query) -ceq 'cat' -and (Read-Value $photo Destination) -ceq
         [Environment]::GetFolderPath('DesktopDirectory')) 'A photo search must preview the exact destination and query.'
     Assert-Task ($null -eq (Read-Request 'найди фото котиков и затем открой адрес') -and
@@ -89,6 +93,31 @@ try {
     [IO.File]::WriteAllText("$from\ignored.ipa.exe",'unrelated')
     [IO.File]::WriteAllText("$dest\b.ipa",'keep')
     $cmd = 'copy .ipa from "'+$from+'" to "'+$dest+'"'
+    $portable=$dll.GetType('ReflexCore.Studio.ReplayTaskFile',$true)
+    $taskFile=Join-Path $dir 'task.txt'
+    $saveTask=$portable.GetMethod('Save',$s)
+    $loadTask=$portable.GetMethod('Read',$s)
+    $null=$saveTask.Invoke($null,@([string]$taskFile,$ru))
+    $readback=$loadTask.Invoke($null,@([string]$taskFile))
+    Assert-Task ([IO.File]::ReadAllText($taskFile).Trim() -ceq ("ReflexReplay 1"+[Environment]::NewLine+"Copy .ipa from Downloads to Desktop") -and
+        (Read-Value $readback Source) -ceq (Read-Value $ru Source) -and (Read-Value $readback Destination) -ceq (Read-Value $ru Destination)) 'Known folder transfer failed.'
+    try { $null=$saveTask.Invoke($null,@([string]$taskFile,(Read-Request $cmd)));throw 'Replaced existing task.' }
+    catch {if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException] -and $_.Exception.GetBaseException() -isnot [IO.IOException]) {throw}}
+    Assert-Task ([IO.File]::ReadAllText($taskFile).Contains('Downloads to Desktop')) 'Overwrote task template.'
+    $privateFile=Join-Path $dir 'private.txt'
+    $null=$saveTask.Invoke($null,@([string]$privateFile,(Read-Request $cmd)))
+    $customTask=$loadTask.Invoke($null,@([string]$privateFile))
+    Assert-Task ([IO.File]::ReadAllText($privateFile).Trim() -ceq ("ReflexReplay 1"+[Environment]::NewLine+"Copy .ipa from Choose to Choose") -and
+        (Read-Value $customTask Source) -ceq '' -and (Read-Value $customTask Destination) -ceq '') 'Custom paths were not removed.'
+    foreach($bad in 'Move .ipa from Downloads to Desktop','Copy .ipa from .. to Desktop','Find .ipa in Everywhere',
+        'Open Reddit Hello World',('Copy .ipa from Choose to Desktop'+[Environment]::NewLine+'Find .json in Downloads'),
+        'Find .exe in \\test\share','Delete .tmp in Temp','Measure Temp','Copy *.ipa from Downloads to Desktop') {
+        [IO.File]::WriteAllText($privateFile,'ReflexReplay 1'+[Environment]::NewLine+$bad)
+        try { $null=$loadTask.Invoke($null,@([string]$privateFile)); throw 'Untrusted operation enabled.' }
+        catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+        $count++
+    }
+    Assert-Task (!(Test-Path -LiteralPath $d)) 'Opening a task triggered a file action.'
     $initial=Read-Plan ('find .ipa in "' + $from + '"')
     $arrived=Join-Path $from 'late.ipa'
     [IO.File]::WriteAllText($arrived,'late item')
@@ -133,6 +162,20 @@ try {
     Invoke-Plan $s6
     Assert-Task ((Get-PlanField $s6 Verified) -eq 1 -and !(Test-Path -LiteralPath $a) -and
         [IO.File]::ReadAllText($d) -ceq 'report') 'Move was not verified.'
+    [IO.File]::WriteAllText("$from\app.zip",'first')
+    [IO.File]::WriteAllText("$from\app (2).zip",'reserved')
+    [IO.File]::WriteAllText("$nested\app.zip",'second')
+    $zips=$cmd.Replace('.ipa','.zip')
+    $z=Read-Plan $zips
+    $pairs=Get-PlanField $z Files
+    Assert-Task ($pairs.Count -eq 3 -and $pairs.OutputName -contains 'app (3).zip' -and
+        $pairs.OutputName -contains 'app (2).zip') 'Same-name sources lost or occupied a reserved name.'
+    Invoke-Plan $z
+    Assert-Task ((Get-PlanField $z Verified) -eq 3 -and [IO.File]::ReadAllText("$dest\app.zip") -ceq 'first' -and
+        [IO.File]::ReadAllText("$dest\app (2).zip") -ceq 'reserved' -and
+        [IO.File]::ReadAllText("$dest\app (3).zip") -ceq 'second') 'Unexpected duplicate copy.'
+    $againZips=Get-PlanField (Read-Plan $zips) Files
+    Assert-Task (@($againZips|Where-Object Selected).Count -eq 0) 'Repeating a copy created another numbered version.'
     $paths = [string[]]@(1..3 | ForEach-Object {
         $path = Join-Path $dir ("report-$_" + '.csv')
         [IO.File]::WriteAllText($path,"sku,price" + [Environment]::NewLine + "001,$_" + [Environment]::NewLine)

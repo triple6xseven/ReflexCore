@@ -10,7 +10,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace ReflexCore.Studio;
 
@@ -42,7 +41,9 @@ public sealed partial class StudioWindow
             readonly ReplayDesk desk;
             readonly StackPanel recordPane, work = new(), inputs = new(), fields = new();
             readonly TextBox ask = Input("Task"), from = Input("Source folder"), to = Input("Destination folder");
-            readonly Button files, recording, preview, apply, stop, again, storage, show, review, collect;
+            readonly Button files, recording, preview, apply, stop, again, storage, show, review, collect, toggleSelection;
+            readonly WrapPanel suggestions = new();
+            readonly Button saveTask;
             readonly TextBlock status = Heading("What should I find?", 17), detail = Detail("");
             readonly ListBox results = new() { MaxHeight = 178, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
             readonly CheckBox restrict = new() { Content = "Only copy reports that pass my approved rule" };
@@ -51,6 +52,7 @@ public sealed partial class StudioWindow
             ReplayRequest request;
             string draft;
             bool switching, cleanup;
+            double recorderHeight;
             internal ReplayRequest Previous { get; private set; }
 
             static TextBox Input(string caption)
@@ -70,53 +72,36 @@ public sealed partial class StudioWindow
                 shell.Children.Add(Row(Heading("ReflexReplay", 22), files, recording));
                 work.Visibility = Visibility.Collapsed;
                 Space(shell, work, 12);
-                inputs.Children.Add(Detail("Describe a task in English or Russian. Review the next step before it runs."));
+                inputs.Children.Add(Detail("Ask in English or Russian. Press Enter to preview."));
                 preview = desk.Button("Preview", Preview, true);
                 Space(inputs, Row(ask, preview), 8);
                 ask.ToolTip = "Copy .ipa from Downloads to Desktop   ·   Найди мне фото котиков   ·   Draft Reddit Hello world";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
-                ask.TextChanged += (_, _) => { if (!switching) { draft = null; fields.Visibility = Visibility.Collapsed; Invalidate(); } };
+                ask.TextChanged += (_, _) =>
+                {
+                    if (switching) return;
+                    draft = null;
+                    suggestions.Visibility = Visibility.Visible;
+                    fields.Visibility = Visibility.Collapsed;
+                    Invalidate();
+                };
                 var examples = new WrapPanel();
-                void Suggest(string label, string text) => examples.Children.Add(desk.Button(label, () =>
+                examples.Children.Add(suggestions);
+                void Suggest(string label, string text) => suggestions.Children.Add(desk.Button(label, () =>
                 { ask.Text = text; Preview(); }));
                 Suggest("Find .ipa", "Find .ipa in Downloads");
                 Suggest("Copy reports", "Copy .csv from Downloads to Desktop");
                 Suggest("Cat photos", "Find photos of cats");
                 Suggest("Temp size", "Measure Temp");
-                again = desk.Button("Repeat", () => Open($"{Previous.Intent} {Previous.Extension}", Previous));
+                var openTask = desk.Button("Open task…", () => OpenTaskFile(null));
+                openTask.ToolTip = "Review a task saved as a .txt file. You can also drop the file on the task box.";
+                examples.Children.Add(openTask);
+                AcceptDrop(ask, OpenTaskFile, "Drop one ReflexReplay .txt task here.");
+                again = desk.Button("Repeat", () => Open(Title(Previous), Previous));
                 again.Visibility = Visibility.Collapsed;
                 examples.Children.Add(again);
                 Space(inputs, examples, 8);
                 fields.Visibility = Visibility.Collapsed;
-                FrameworkElement Folder(string label, TextBox input)
-                {
-                    var browse = desk.Button("Browse…", () =>
-                    {
-                        var folder = ChooseFolder(label, input == to);
-                        if (folder == null) return;
-                        input.Text = folder;
-                        if (request?.Intent != ReplayIntent.Photos) Preview();
-                    });
-                    AutomationProperties.SetName(browse, "Browse " + label);
-                    void Tail() => input.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
-                    {
-                        if (!input.IsKeyboardFocused) input.ScrollToHorizontalOffset(input.ExtentWidth);
-                    }));
-                    input.TextChanged += (_, _) =>
-                    {
-                        input.ToolTip = input.Text;
-                        if (!switching && request?.Intent != ReplayIntent.Photos) Invalidate();
-                        if (!input.IsKeyboardFocused) Tail();
-                    };
-                    input.LostKeyboardFocus += (_, _) => Tail();
-                    var caption = Detail(input == to ? "To" : "From");
-                    caption.VerticalAlignment = VerticalAlignment.Center;
-                    caption.Width = 48;
-                    var line = Row(input, browse);
-                    DockPanel.SetDock(caption, Dock.Left);
-                    line.Children.Insert(0, caption);
-                    return line;
-                }
                 source = Folder("source folder", from);
                 fields.Children.Add(source);
                 target = Folder("destination folder", to);
@@ -133,7 +118,15 @@ public sealed partial class StudioWindow
                 status.TextWrapping = TextWrapping.Wrap;
                 status.SetResourceReference(ForegroundProperty, "Text");
                 AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-                card.Children.Add(Row(status, stop));
+                toggleSelection = desk.Button("Clear selection", () =>
+                {
+                    if (cleanup || desk.DoingTask || plan == null) return;
+                    bool select = !plan.Files.Any(f => f.Available && f.Selected);
+                    foreach (var f in plan.Files) f.Selected = f.Available && select;
+                    results.Items.Refresh();
+                    UpdateSelection();
+                });
+                card.Children.Add(Row(status, toggleSelection, stop));
                 Space(card, detail, 5);
                 Space(card, gallery, 5);
                 results.SetResourceReference(ForegroundProperty, "Text");
@@ -166,21 +159,16 @@ public sealed partial class StudioWindow
                     try { using var app = Process.Start(new ProcessStartInfo("ms-settings:storagesense") { UseShellExecute = true }); }
                     catch (Exception) { detail.Text = "Open Settings → System → Storage to review temporary files."; }
                 });
-                foreach (var b in new[] { apply, review, collect, show, storage }) actions.Children.Add(b);
+                saveTask = desk.Button("Save task…", SaveTaskFile);
+                foreach (var b in new[] { apply, review, collect, show, storage, saveTask }) actions.Children.Add(b);
                 Space(card, actions, 8);
                 Space(work, desk.studio.LivingCard(card), 14);
                 Invalidate();
             }
 
-            static string ChooseFolder(string label, bool create)
-            {
-                using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = label, ShowNewFolderButton = create };
-                return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.SelectedPath : null;
-            }
-
             void Reveal()
             {
-                var path = (results.SelectedItem as ReplayFilePlan.Entry)?.Path ?? lastPhoto;
+                var path = (results.SelectedItem as ReplayFilePlan.Entry)?.DisplayPath ?? lastPhoto;
                 if (desk.DoingTask || path == null) return;
                 try
                 {
@@ -202,8 +190,23 @@ public sealed partial class StudioWindow
 
             void ShowMode(bool tasks)
             {
+                if (tasks == (work.Visibility == Visibility.Visible)) return;
+                var window = desk.panel;
                 recordPane.Visibility = tasks ? Visibility.Collapsed : Visibility.Visible;
                 work.Visibility = tasks ? Visibility.Visible : Visibility.Collapsed;
+                if (window.WindowState != WindowState.Normal) return;
+                if (tasks)
+                {
+                    recorderHeight = window.Height;
+                    window.MaxHeight = Math.Max(window.MinHeight, SystemParameters.WorkArea.Height - 24);
+                    window.SizeToContent = SizeToContent.Height;
+                }
+                else
+                {
+                    window.SizeToContent = SizeToContent.Manual;
+                    window.MaxHeight = double.PositiveInfinity;
+                    if (recorderHeight > 0) window.Height = recorderHeight;
+                }
             }
 
             internal void Switch(bool tasks)
@@ -231,7 +234,7 @@ public sealed partial class StudioWindow
                 plan = null;
                 cleanup = false;
                 lastPhoto = null;
-                collect.Visibility = Visibility.Collapsed;
+                saveTask.Visibility = toggleSelection.Visibility = collect.Visibility = Visibility.Collapsed;
                 ClearGallery();
                 apply.IsEnabled = true;
                 results.ItemsSource = null;
@@ -240,7 +243,7 @@ public sealed partial class StudioWindow
                 detail.Text = "Try “Copy .ipa from Downloads to Desktop” or “Найди .pdf в документах”.";
             }
 
-            internal void Open(string text, ReplayRequest next)
+            internal void Open(string text, ReplayRequest next, bool imported = false)
             {
                 Switch(true);
                 Invalidate();
@@ -248,6 +251,7 @@ public sealed partial class StudioWindow
                 try
                 {
                     ask.Text = draft = text;
+                    suggestions.Visibility = Visibility.Collapsed;
                     request = next;
                     if (!next.FromSearch)
                     {
@@ -264,6 +268,12 @@ public sealed partial class StudioWindow
                     UpdateRule();
                 }
                 finally { switching = false; }
+                if (imported)
+                {
+                    status.Text = "Review imported task";
+                    detail.Text = "Check folders on this PC. Preview builds a fresh list before you choose any files.";
+                    return;
+                }
                 Preview();
             }
 
@@ -303,7 +313,7 @@ public sealed partial class StudioWindow
             {
                 var job = desk.taskJob = new CancellationTokenSource();
                 inputs.IsEnabled = results.IsEnabled = gallery.IsEnabled = false;
-                collect.Visibility = Visibility.Collapsed;
+                saveTask.Visibility = toggleSelection.Visibility = collect.Visibility = Visibility.Collapsed;
                 apply.Visibility = storage.Visibility = show.Visibility = review.Visibility = Visibility.Collapsed;
                 stop.Visibility = Visibility.Visible;
                 stop.IsEnabled = true;
@@ -354,9 +364,14 @@ public sealed partial class StudioWindow
                             lastSearch = plan;
                             collect.Visibility = Visibility.Visible;
                         }
-                        again.Content = $"Repeat {task.Intent} {task.Extension}".TrimEnd();
+                        again.Content = task.Intent == ReplayIntent.Measure ? "Measure again" : $"Repeat {task.Intent} {task.Extension}";
                         again.ToolTip = "Preview again with fresh files. Type “same for .pdf” to change the file type.";
                         again.Visibility = Visibility.Visible;
+                        if (task.Intent is ReplayIntent.Copy or ReplayIntent.Find)
+                        {
+                            saveTask.ToolTip = "Save a reusable file task. Custom folders must be chosen again. File names and selections stay on this PC.";
+                            saveTask.Visibility = Visibility.Visible;
+                        }
                     }
                 }
                 catch (Exception e)
@@ -395,7 +410,7 @@ public sealed partial class StudioWindow
                 results.ItemsSource = null;
                 var row = new FrameworkElementFactory(selectable ? typeof(CheckBox) : typeof(TextBlock));
                 row.SetBinding(selectable ? ContentControl.ContentProperty : TextBlock.TextProperty, new Binding("Summary"));
-                row.SetBinding(ToolTipProperty, new Binding("Path"));
+                row.SetBinding(ToolTipProperty, new Binding("DisplayPath"));
                 row.SetResourceReference(ForegroundProperty, "Text");
                 if (selectable)
                 {
@@ -408,7 +423,12 @@ public sealed partial class StudioWindow
                 var displayed = cleanup ? plan.Stale : plan.Files;
                 results.ItemsSource = displayed;
                 results.Visibility = displayed.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-                if (selectable) { apply.Visibility = Visibility.Visible; UpdateSelection(); }
+                if (selectable)
+                {
+                    apply.Visibility = Visibility.Visible;
+                    if (!cleanup && plan.Files.Count(f => f.Available) > 1) toggleSelection.Visibility = Visibility.Visible;
+                    UpdateSelection();
+                }
                 else if (plan.Request.Intent == ReplayIntent.Measure)
                 {
                     if (!cleanup && plan.Stale.Count > 0)
@@ -418,7 +438,11 @@ public sealed partial class StudioWindow
                     }
                     storage.Visibility = Visibility.Visible;
                 }
-                else if (!written && plan.Files.Count > 0) { show.Visibility = Visibility.Visible; results.SelectedIndex = 0; }
+                else if (plan.Files.Count > 0)
+                {
+                    show.Visibility = Visibility.Visible;
+                    results.SelectedItem = plan.Files.FirstOrDefault(f => f.Location != null) ?? plan.Files[0];
+                }
             }
 
             void UpdateSelection()
@@ -426,6 +450,7 @@ public sealed partial class StudioWindow
                 var chosen = (cleanup ? plan.Stale : plan.Files).Where(f => f.Available && f.Selected).ToArray();
                 long total = chosen.Sum(f => f.Bytes);
                 bool enough = plan.Request.Intent != ReplayIntent.Copy || total <= plan.Free;
+                toggleSelection.Content = chosen.Length == 0 ? "Select all" : "Clear selection";
                 apply.Content = enough ? $"{plan.Request.Intent} {chosen.Length:N0}   ·   {ReplayFilePlan.Size(total)}" :
                     $"Need {ReplayFilePlan.Size(total)}   ·   {ReplayFilePlan.Size(plan.Free)} free";
                 apply.IsEnabled = chosen.Length > 0 && enough;
