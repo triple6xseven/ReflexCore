@@ -281,6 +281,30 @@ try {
     Assert-Task ((Get-PlanField $fresh Verified) -eq 1 -and (Read-Value (Read-Value $fresh Template) RequiredColumns) -ceq $roles -and
         [IO.File]::ReadAllText("$dest\good.csv") -ceq [IO.File]::ReadAllText("$from\good.csv") -and
         !(Test-Path -LiteralPath "$dest\lost.csv")) 'The transferred check failed.'
+    # A follow-up changes just one input. Read the next app's TSV exports
+    # against the same approved CSV check, with a new, empty selection.
+    $asTsv=Read-Request 'теперь для .tsv' (Read-Value $fresh Template)
+    $otherApp=Read-Request ('теперь из "'+$nested+'"') $asTsv
+    Assert-Task ((Read-Value $otherApp Source) -ceq $nested -and (Read-Value $otherApp Destination) -ceq $dest -and
+        (Read-Value $otherApp Extension) -ceq '.tsv' -and (Read-Value $otherApp RequiredColumns) -ceq $roles -and
+        !(Read-Value $otherApp FromSearch)) 'The second export lost its required comparison.'
+    [IO.File]::WriteAllText("$nested\next.tsv","code`tcount`n010`t35.5`n011`t20")
+    [IO.File]::WriteAllText("$nested\wrong.tsv","code`tcount`n010`t35.5`n11`t20")
+    $retry=$plan.GetMethod('Preview',$s).Invoke($null,@($otherApp,$null,$none))
+    try { Invoke-Plan $retry;throw 'The previous copy authorized a new one.' }
+    catch {if($_.Exception.GetBaseException() -isnot [InvalidOperationException]){throw}}
+    $restrict.Invoke($retry,@($rebound,$none)).GetAwaiter().GetResult() | Out-Null
+    $eligible=@((Get-PlanField $retry Files) | Where-Object Selected)
+    Assert-Task ($eligible.Count -eq 1 -and $eligible[0].Name -ceq 'next.tsv' -and
+        !(Test-Path -LiteralPath "$dest\next.tsv")) 'TSV transfer skipped the review.'
+    Invoke-Plan $retry
+    Assert-Task ((Get-PlanField $retry Verified) -eq 1 -and !(Test-Path -LiteralPath "$dest\wrong.tsv") -and
+        [IO.File]::ReadAllText("$dest\next.tsv") -ceq [IO.File]::ReadAllText("$nested\next.tsv")) 'TSV check transfer failed.'
+    $otherOutput=Read-Request ('now to "'+$dir+'\Out"') $otherApp
+    Assert-Task ((Read-Value $otherOutput Destination) -ceq "$dir\Out" -and
+        (Read-Value $otherOutput RequiredColumns) -ceq $roles -and !(Read-Request 'same for .xlsx' $otherOutput) -and
+        !(Read-Request 'now to everywhere' $otherOutput) -and !(Read-Request 'now from Downloads and delete' $otherOutput) -and
+        !(Read-Request 'теперь из загрузок')) 'An unsupported continuation widened a check.'
     # Teach an ordering from a verified subset. No names or prior folder bindings travel.
     $box="$dir\In";$target="$dir\Out";$when=[datetime]::UtcNow.AddDays(-2)
     function Add-Version([string]$name,[int]$bytes,[int]$hours) {
@@ -305,6 +329,9 @@ try {
     $next=(Read-Request 'теперь для .zip' $picked)
     Assert-Task ((Read-Value (Read-Value $next Selection) Code) -ceq 'newest 2') 'Changing extension widened the selection.'
     $limited=$request.GetMethod('WithFolders',$i).Invoke($picked,@([string]$box,[string]$target))
+    $changed=Read-Request ('теперь в "'+$dest+'"') $limited
+    Assert-Task ((Read-Value $changed Destination) -ceq $dest -and (Read-Value $changed Source) -ceq $box -and
+        (Read-Value (Read-Value $changed Selection) Code) -ceq 'newest 2') 'Changing folders dropped the selection limit.'
     $oldFound=Read-Plan ('find .ipa in "'+$box+'"')
     $prior=Get-PlanField $oldFound Request
     $newest=Read-Request ('скопируй 2 самых новых из них в "'+$target+'"') $prior

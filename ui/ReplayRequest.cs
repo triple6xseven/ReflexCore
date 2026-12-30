@@ -26,6 +26,8 @@ internal sealed class ReplayRequest
         Quantity + " " + Rank + "|" + Rank + "(?: " + Quantity + @")?)(?: файл(?:а|ов)?| files?)? (?<rest>.+)\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Follow = new(@"\A(?:(?:теперь|now) )?(?:(?<copy>скопируй|copy)|перемести|перенеси|move) (?:их|именно их|them|these)" +
         @"(?: (?:to|into|в|на) (?<to>" + Place + @")| (?:сюда|here))\z", Options, TimeSpan.FromMilliseconds(100));
+    static readonly Regex ChangeFolder = new(@"\A(?:same|again|now|теперь|так же|повтори) " +
+        @"(?:(?<source>from|из)|to|into|в|на) (?<path>" + Place + @")\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Measure = new(@"\A(?:(?:how much space does|check|measure|проверь|оцени|проанализируй|сколько занимает|сколько места занимает|проанализируй сколько (?:места )?занимает) )?(?:сейчас )?(?<kind>temp|temporary files|temp folder|shader cache|directx shader cache|временные файлы|папку temp|к[эе]ш temp|к[эе]ш шейдеров(?: directx)?|к[эе]ш directx)(?: size| take| windows)?(?: и (?:по|о)?чисти(?: его)?| and clean it)?[?]?\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     const string Term = @"(?<q>[\p{L}0-9][\p{L}\p{M} 0-9-]{0,62}?)";
@@ -126,7 +128,7 @@ internal sealed class ReplayRequest
 
     static ReplayRequest ParseCore(string text, ReplayRequest prior)
     {
-        if (prior != null && prior.RequiredColumns == null && (prior.Writes || prior.Intent == ReplayIntent.Find))
+        if (prior != null && (prior.Writes || prior.Intent == ReplayIntent.Find))
         {
             var follow = Follow.Match(text);
             if (prior.Intent == ReplayIntent.Find && follow.Success)
@@ -139,8 +141,24 @@ internal sealed class ReplayRequest
             var again = Regex.Match(text, @"\A(?:same for|again for|так же для|теперь для|повтори для) \.?([a-z0-9]{1,12})\z",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (again.Success)
-                return new(prior.Intent, "." + again.Groups[1].Value.ToLowerInvariant(), prior.Source, prior.Destination)
-                    { Selection = prior.Selection };
+            {
+                string extension = "." + again.Groups[1].Value.ToLowerInvariant();
+                if (prior.RequiredColumns != null && extension is not (".csv" or ".tsv")) return null;
+                return new(prior.Intent, extension, prior.Source, prior.Destination)
+                    { Selection = prior.Selection, RequiredColumns = prior.RequiredColumns };
+            }
+            // A new folder means a fresh scan. "Copy them" above is the only
+            // refinement that binds a copy to an existing search result.
+            var change = ChangeFolder.Match(text);
+            if (change.Success && prior.Intent is ReplayIntent.Copy or ReplayIntent.Find)
+            {
+                var path = Resolve(change.Groups["path"].Value);
+                if (path.Length == 0) return null;
+                if (change.Groups["source"].Success) return prior.WithFolders(path, prior.Destination);
+                if (prior.Intent == ReplayIntent.Copy && path != Everywhere)
+                    return prior.WithFolders(prior.Source, path);
+                return null;
+            }
         }
         var photo = Photos.Match(text);
         if (photo.Success)

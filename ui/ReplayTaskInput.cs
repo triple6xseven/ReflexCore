@@ -148,8 +148,10 @@ public sealed partial class StudioWindow
                     };
                     if (!PickDialog(() => dialog.ShowDialog(desk.panel) == true)) return;
                     ReplayTaskFile.Save(dialog.FileName, task);
+                    if (withSelection) Remember(task, plan.ApprovedRule);
                     detail.Text = (task.Selection == null ? "Task saved. " : $"Saved the {task.Selection.Code} {task.Selection.Explanation}. ") +
-                        (task.RequiredColumns == null ? "Reopen the file to preview fresh matches." :
+                        (withSelection ? "Repeat and follow-ups now use this limit." :
+                        task.RequiredColumns == null ? "Reopen the file to preview fresh matches." :
                         "Choose one correct report when you reopen it. No report data was saved.");
                     (withSelection ? saveSelection : saveTask).Visibility = Visibility.Collapsed;
                 }

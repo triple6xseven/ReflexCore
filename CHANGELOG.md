@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **[Continue a Replay task](docs/REFLEXREPLAY.md#continue-in-the-same-session)** keeps a saved selection limit and an approved report check when you change folders or switch between CSV and TSV. Every copy still starts with a preview.
 - **[Reuse a file selection](docs/REFLEXREPLAY.md#save-a-task-for-another-pc)** offers a newest or largest rule when exactly one explains a verified choice. Open a saved task beside local `In` and `Out` folders to preview fresh matches. Checked copies can pick up one reference in the same step.
 - **[Reuse a report check](docs/REFLEXREPLAY.md#reuse-a-report-check-with-one-new-example)** lets Replay learn from three CSV or TSV examples directly in Tasks. Save a verified copy with its column checks, then open it in a new session with one local reference. You review the rule and the selected files before copying.
 

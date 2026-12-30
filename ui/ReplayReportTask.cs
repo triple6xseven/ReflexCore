@@ -24,6 +24,20 @@ public sealed partial class StudioWindow
             ReplayFileLesson ActiveRule => reports != null ? reports.Approved :
                 restrict.IsChecked == true ? desk.reference : null;
 
+            internal void ForgetCheck(ReplayFileLesson check)
+            {
+                if (check == null) return;
+                if (previousCheck == check) ClearRepeat();
+                if (draft == null || ActiveRule != check) return;
+                // Forgetting a recorder lesson also revokes any preview that
+                // borrowed it. Do not silently turn it into an unchecked copy.
+                request = request.RequireColumns(check.Columns);
+                reports = new ReportReview();
+                Invalidate();
+                UpdateRule();
+                NeedReports();
+            }
+
             void NeedReports()
             {
                 status.Text = "A report check is required";
@@ -56,6 +70,7 @@ public sealed partial class StudioWindow
                     request.Extension is not (".csv" or ".tsv") || draft == null) return;
                 string columns = request.RequiredColumns;
                 Invalidate();
+                ClearRepeat();
                 // Once a check is requested a failed read must never fall back
                 // to an unfiltered copy. A new task explicitly clears the check.
                 reports = new ReportReview();

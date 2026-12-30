@@ -68,6 +68,26 @@ public sealed partial class StudioWindow
             bool switching, cleanup;
             double recorderHeight;
             internal ReplayRequest Previous { get; private set; }
+            ReplayFileLesson previousCheck;
+
+            void ClearRepeat()
+            {
+                Previous = null;
+                previousCheck = null;
+                again.Visibility = Visibility.Collapsed;
+            }
+
+            void Remember(ReplayRequest task, ReplayFileLesson check)
+            {
+                Previous = task;
+                previousCheck = check;
+                again.Content = task.Intent == ReplayIntent.Measure ? "Measure again" :
+                    check != null ? $"Repeat {Title(task)} · checked" : $"Repeat {Title(task)}";
+                again.ToolTip = check == null ?
+                    "Preview fresh files. Try “same for .pdf” or “now from Downloads”." :
+                    "Check fresh files against the same reference. Try “same for .tsv” or “now from Downloads”.";
+                again.Visibility = Visibility.Visible;
+            }
 
             static TextBox Input(string caption)
             {
@@ -291,13 +311,17 @@ public sealed partial class StudioWindow
                     ask.Text = draft = text;
                     suggestions.Visibility = Visibility.Collapsed;
                     request = next;
-                    reports = next.RequiredColumns == null ? null : new ReportReview();
+                    // Only a continuation of this session can reuse its approved
+                    // reference. Opening even an identical recipe starts unbound.
+                    reports = next.RequiredColumns == null ? null : new ReportReview
+                    {
+                        Approved = !imported && previousCheck?.Columns == next.RequiredColumns ? previousCheck : null
+                    };
                     restrict.IsChecked = false;
                     if (!next.FromSearch)
                     {
                         lastSearch = null;
-                        Previous = null;
-                        again.Visibility = Visibility.Collapsed;
+                        ClearRepeat();
                     }
                     from.Text = next.Source;
                     source.IsEnabled = !next.FromSearch;
@@ -406,17 +430,14 @@ public sealed partial class StudioWindow
                     if (!Current(job)) return;
                     Render(write);
                     if (!cleanup && (write && plan.Verified > 0 && plan.Failed == 0 && !plan.Stopped ||
-                         !write && !task.Writes && plan.Files.Count > 0) && !plan.Partial && plan.ApprovedRule == null)
+                         !write && !task.Writes && plan.Files.Count > 0) && !plan.Partial)
                     {
-                        Previous = task;
+                        Remember(task, plan.ApprovedRule);
                         if (task.Intent == ReplayIntent.Find)
                         {
                             lastSearch = plan;
                             collect.Visibility = Visibility.Visible;
                         }
-                        again.Content = task.Intent == ReplayIntent.Measure ? "Measure again" : $"Repeat {Title(task)}";
-                        again.ToolTip = "Preview again with fresh files. Type “same for .pdf” to change the file type.";
-                        again.Visibility = Visibility.Visible;
                     }
                     if (plan.Template != null)
                     {

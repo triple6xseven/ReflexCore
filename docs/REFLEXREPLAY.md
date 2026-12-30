@@ -11,6 +11,7 @@
 | `Найди все .ipa в загрузках` | Select a match to show its folder. Choose **Copy to…** or type `скопируй их на рабочий стол`. Only the files shown by that search are eligible. |
 | `Copy .ipa from Downloads to Desktop` | Review files and total size. Deselect anything you want to keep out. Confirm **Copy**. After a successful run, try `same for .pdf` or `теперь для .pdf`. |
 | `Скопируй 2 последних файла .ipa из загрузок на рабочий стол` | Preview the two most recently modified matches. After a search, `скопируй 2 самых больших из них на рабочий стол` picks from just those results. |
+| `теперь из документов` or `now from Documents` | Change the source of a completed search or copy. Change only the copy destination with `теперь на рабочий стол` or `now to Desktop`. Review the fresh scan before copying. |
 | `Перемести .zip из загрузок в документы` | Review the list. Moves rename files on the same volume and check their new identity. A cross-volume move requires a separate copy. |
 | `Measure Temp` or `сколько занимает кэш шейдеров` | Inspect total logical file size and the largest 20 files. If old candidates exist, choose **Review**. All start unchecked. |
 | `Найди мне фото котиков` | Check the search phrase and destination. **Search Openverse** loads up to three CC0 photo previews. Choose pictures and **Save** to download the originals from Flickr using Media Hunter. |
@@ -54,6 +55,12 @@ Check columns fixed number-dot
 The new report supplies the headers, row count and exact values of fixed columns. Check the column order before approving. The template knows positions only. It cannot tell whether an amount represents a price or a quantity. A second application can supply a TSV reference for CSV copies.
 
 Each column uses one of `fixed`, `number-dot`, `number-comma` or `nonblank`. At least one fixed column needs a value in every row. At least one column must be allowed to change. Numbers are checked for format only. A missing, unreadable or incompatible reference blocks that task. No unfiltered copy is substituted.
+
+### Continue in the same session
+
+After a verified CSV copy, type `теперь для .tsv` or `same for .tsv`. Replay checks the TSV files against the same approved reference. You can point it at another folder with `now from Downloads`. A checked task can switch between CSV and TSV only. To change the expected rows or column names, choose **Change reference** and review a new example.
+
+**Repeat** scans again. A limit you accepted with **Save newest 2…** or **Save largest 2…** also applies to Repeat and follow-ups. A suggestion by itself never changes the next task. Each preview needs its own confirmation. Opening a saved task starts a separate review, even in the same session.
 
 ### Transfer an export check to a copy
 
@@ -194,6 +201,7 @@ When you choose to [share Studio activity](MCP.md#read-current-studio-activity),
 
 ## Implementation
 
+- The [request parser](../ui/ReplayRequest.cs) describes the change to a task. The [task panel](../ui/ReplayTasks.cs) keeps the last approved reference in memory. The [file plan](../ui/ReplayFilePlan.cs) verifies the new inputs and destination before copying. A [saved task](../ui/ReplayTaskFile.cs) never contains the local reference.
 - [Replay transport](../ui/ReflexReplay.cs) owns the shortcut registrations, elapsed clock, cancellation and one playback at a time.
 - [Windows target](../ui/ReplayTarget.cs) verifies the foreground client and control class. It releases a pending button on exit.
 - [Visual check](../ui/ReplayCheckpoint.cs) applies a bounded [pending-effect policy](SKILL-TRANSFER.md#desktop-result-checks) to fresh window frames. The optional [output check](../ui/ReplayOutput.cs) reads only the operator-selected file.

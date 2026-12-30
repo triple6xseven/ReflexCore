@@ -112,6 +112,7 @@ public sealed partial class StudioWindow
             CancelFiles();
             showingPlaybackFile = false;
             playbackExamples = new();
+            taskPanel?.ForgetCheck(reference);
             reference = null;
             fileProposal = null;
             if (fileStatus == null) return;
@@ -214,6 +215,7 @@ public sealed partial class StudioWindow
                 if (learn && FromExamples)
                 {
                     playbackExamples = new();
+                    taskPanel?.ForgetCheck(reference);
                     reference = null;
                     fileProposal = null;
                     fileDetails.Text = "";
