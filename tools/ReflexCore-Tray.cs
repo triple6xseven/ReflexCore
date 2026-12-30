@@ -407,6 +407,8 @@ namespace ReflexCore.Bridge
         private bool exiting, exitAfterWorker;
         private DateTime shutdownUntil, lastEmergencyStopUtc;
         private SupervisorEndpoint.Target closingStudio;
+        private readonly Stopwatch openingStudio = new Stopwatch();
+        private SupervisorCommand openingPage;
         private bool shutdownRestart;
         internal bool RestartRequested {get;private set;}
         private string currentState;
@@ -458,19 +460,8 @@ namespace ReflexCore.Bridge
             hudMenu=new ToolStripMenuItem("Hide Classic widget");
             hudMenu.Click += delegate { ToggleHud(); };
             menu.Items.Add(hudMenu);
-            menu.Items.Add("Open Studio", null, delegate(object s, EventArgs e) {
-                string native = Path.Combine(root, "ui", "bin", "Release", "net48", "ReflexCore.StudioHost.exe");
-                if (File.Exists(native))
-                {
-                    using (Process.Start(new ProcessStartInfo(native, "\"" + root.TrimEnd(Path.DirectorySeparatorChar) + "\"")
-                        { WorkingDirectory=root, UseShellExecute=false })) { }
-                    return;
-                }
-                string center = Path.Combine(root, "tools", "ReflexCore-ControlCenter.ps1");
-                string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-                Process.Start(new ProcessStartInfo { FileName=ps, Arguments="-NoProfile -ExecutionPolicy Bypass -File \"" + center + "\"",WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true });
-            });
-            menu.Items.Add("Open Shelf", null, delegate { OpenShelf(); });
+            menu.Items.Add("Open Studio", null, delegate { OpenStudio(SupervisorCommand.Overview); });
+            menu.Items.Add("Open Shelf", null, delegate { OpenStudio(SupervisorCommand.Shelf); });
             if(!isolated)
             {
                 hud.ConfigureClassicWidget();
@@ -556,28 +547,9 @@ namespace ReflexCore.Bridge
             icon.Visible = !isolated;
             string dragonIcon = Path.Combine(root,"assets","reflexcore.ico");
             if(File.Exists(dragonIcon)) { try { icon.Icon = new Icon(dragonIcon); } catch(Exception) {} }
-            icon.MouseDoubleClick += delegate(object s, MouseEventArgs e) {
-                string center = Path.Combine(root, "tools", "ReflexCore-ControlCenter.ps1");
-                string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-                Process.Start(new ProcessStartInfo {
-                    FileName = ps,
-                    Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + center + "\"",
-                    WorkingDirectory = root,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-            };
-icon.MouseClick += delegate(object s, MouseEventArgs e) {
-                if (e.Button != MouseButtons.Left) return;
-                string center = Path.Combine(root, "tools", "ReflexCore-ControlCenter.ps1");
-                string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-                Process.Start(new ProcessStartInfo {
-                    FileName = ps,
-                    Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + center + "\"",
-                    WorkingDirectory = root,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
+            // The first click of a double-click has already requested Overview.
+            icon.MouseClick += delegate(object s, MouseEventArgs e) {
+                if (e.Button == MouseButtons.Left) OpenStudio(SupervisorCommand.Overview);
             };
 
             // Force creation of a Win32 handle to receive WM_HOTKEY while hidden.
@@ -596,28 +568,48 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             if (!hotkeyRegistered) Notify("Ctrl+Alt+P unavailable; use tray Stop");
         }
 
-        private void OpenShelf()
+        private void OpenStudio(SupervisorCommand page)
         {
+            if (exiting || closingStudio != null) return;
             try
             {
                 var owner = SupervisorEndpoint.Resolve(root, SupervisorRole.Studio);
                 if (owner != null)
                 {
-                    if (!owner.Request(SupervisorCommand.Shelf)) Notify("Reopen Studio to use Shelf");
+                    openingStudio.Reset();
+                    if (!owner.Request(page)) Notify("Studio is closing. Try again.");
                     return;
                 }
+                if (isolated || (openingStudio.IsRunning && openingPage == page &&
+                    openingStudio.ElapsedMilliseconds < SupervisorEndpoint.StudioStartupMs)) return;
                 string native = Path.Combine(root, "ui", "bin", "Release", "net48", "ReflexCore.StudioHost.exe");
-                if (!isolated && File.Exists(native))
+                ProcessStartInfo start;
+                if (File.Exists(native))
                 {
-                    using (Process.Start(new ProcessStartInfo(native, "\"" + root.TrimEnd(Path.DirectorySeparatorChar) + "\" Shelf")
-                        { WorkingDirectory=root, UseShellExecute=false })) { }
+                    start = new ProcessStartInfo(native, "\"" + root.TrimEnd(Path.DirectorySeparatorChar) + "\" " + page);
+                }
+                else if (page == SupervisorCommand.Overview)
+                {
+                    string center = Path.Combine(root, "tools", "ReflexCore-ControlCenter.ps1");
+                    string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+                    start = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -File \"" + center + "\"") { CreateNoWindow=true };
+                }
+                else
+                {
+                    Notify("Shelf needs the installed Studio host");
                     return;
                 }
+                start.WorkingDirectory = root;
+                start.UseShellExecute = false;
+                using (Process.Start(start)) { }
+                openingPage = page;
+                openingStudio.Restart();
+                return;
             }
             catch (System.ComponentModel.Win32Exception) { }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-            Notify("Shelf needs the installed Studio host");
+            Notify("Could not start Studio. Check the installation.");
         }
 
         protected override void SetVisibleCore(bool value)

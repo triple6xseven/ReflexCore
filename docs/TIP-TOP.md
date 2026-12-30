@@ -14,7 +14,7 @@ Tip-Top is the recommended entry point for ReflexCore development in Codex. It r
 
 ## Continuing work across Codex sessions
 
-After more than two weeks of hands-on use, the ReflexCore operator reports faster first useful responses, less context spent reconstructing earlier decisions and better continuity with the original goal. The operator also reports successful resumptions after switching Codex accounts on the same development PC. This is one person's experience. No account identifiers were collected for this report.
+After more than two weeks with Tip-Top, I spent less time restating earlier decisions and got useful responses sooner. I found it easier to stay on the original goal and could resume a task after switching Codex accounts on my development PC. This is my experience on one PC; no account identifiers were collected.
 
 The durable reference is the verified local task and its evidence. For example, after a pull request merges, a continuation can identify the exact revision and the next outstanding check. That gives the next session a concrete place to start. Account changes do not transfer chat history, credentials, permissions or checkpoints to another computer.
 

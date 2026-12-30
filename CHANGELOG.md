@@ -6,6 +6,7 @@
 - **[Play + check](docs/REFLEXREPLAY.md#check-a-result-after-playback)** now watches the screen for 5.5 seconds even without a file. Replay shows the frame age and time left, then reports whether the view still matches. Stop cancels a pending sample read. Screen readers follow the current button labels.
 - **[Export transfer lab](tests/replay_export/README.md)** uses one demonstrated click and a new preview per layout in two dedicated Windows test apps. The user binds the expected result separately in each window. Both apps now announce the file revision they published so a matching copy from a different writer cannot complete the check.
 - **[Desktop observation study](docs/SKILL-TRANSFER.md#owned-desktop-study)** compares learned and fixed reading orders on the same recorded screen and file events. The CLI inspects receipts. Only the opt-in test fits a table.
+- **Tray** opens Studio once on a double-click. A second launcher now allows the first Studio time to publish its window controls.
 
 ## 0.7.1 Beta 1 Build 35
 

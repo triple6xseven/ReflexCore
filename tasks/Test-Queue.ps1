@@ -122,6 +122,18 @@ exit 9
     $peerStudio=[ReflexCore.Bridge.SupervisorEndpoint]::new($fixture,'Studio')
     try {
         $menu=$type.GetField('menu',$binding).GetValue($tray)
+        $studioMenu=@($menu.Items|Where-Object Text -ceq 'Open Studio')
+        Assert-Queue ($studioMenu.Count -eq 1) 'Studio menu missing or duplicated'
+        $studioMenu[0].PerformClick()
+        Assert-Queue ($peerStudio.Consume('Overview')) 'Studio menu did not activate its own endpoint'
+        $icon=$type.GetField('icon',$binding).GetValue($tray)
+        $click=$icon.GetType().GetMethod('OnMouseClick',$binding)
+        $double=$icon.GetType().GetMethod('OnMouseDoubleClick',$binding)
+        [void]$click.Invoke($icon,@([Windows.Forms.MouseEventArgs]::new('Left',1,0,0,0)))
+        Assert-Queue ($peerStudio.Consume('Overview')) 'Left click did not activate Studio'
+        [void]$double.Invoke($icon,@([Windows.Forms.MouseEventArgs]::new('Left',2,0,0,0)))
+        [void]$click.Invoke($icon,@([Windows.Forms.MouseEventArgs]::new('Right',1,0,0,0)))
+        Assert-Queue (!$peerStudio.Consume('Overview')) 'Double-click or context menu repeated the activation'
         $shelf=@($menu.Items|Where-Object Text -ceq 'Open Shelf')
         Assert-Queue ($shelf.Count -eq 1) 'Shelf menu missing or duplicated'
         $shelf[0].PerformClick()

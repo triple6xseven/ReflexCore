@@ -44,7 +44,16 @@ try{
         if($deadline.Elapsed.TotalSeconds -gt 12){throw 'Missing fixture exit'}
         Start-Sleep -Milliseconds 25
     }
-    [IO.File]::WriteAllText((Join-Path $Runtime 'exit-ack.txt'),'exit')
+    # Simulate the interval between taking the Studio mutex and publishing its endpoint.
+    Start-Sleep -Milliseconds 250
+    $opening=[ReflexCore.Bridge.SupervisorEndpoint]::new($Runtime,'Studio')
+    try {
+        while(!$opening.Consume('Overview')){
+            if($deadline.Elapsed.TotalSeconds -gt 12){throw 'Missing launch activation'}
+            Start-Sleep -Milliseconds 25
+        }
+        [IO.File]::WriteAllText((Join-Path $Runtime 'exit-ack.txt'),'exit')
+    } finally { $opening.Dispose() }
 } finally{$owner.Dispose()}
 '@ | Set-Content -LiteralPath $hostScript -Encoding UTF8
     $arguments='-NoProfile -File "'+$hostScript+'" -Runtime "'+$b+'"'
@@ -55,9 +64,11 @@ try{
         if(!$foreign){Start-Sleep -Milliseconds 25}
     }until($foreign -or $child.HasExited -or $deadline.Elapsed.TotalSeconds -gt 8)
     Require ($foreign -and $foreign.Request('Exit')) 'Separate fixture process owner was unavailable'
+    $late=[ReflexCore.Bridge.SupervisorEndpoint]::ResolveStartingStudio($b)
+    Require ($late -and $late.Request('Overview') -and !$studio.Consume('Overview')) 'Launch lost or misrouted the activation during startup'
     Require ($child.WaitForExit(8000) -and $child.ExitCode -eq 0 -and
              (Test-Path -LiteralPath (Join-Path $b 'exit-ack.txt'))) 'Separate fixture process did not acknowledge the owned command'
-    Require (!$foreign.IsLive() -and !$foreign.Request('Stop')) 'Dead supervisor accepted a command'
+    Require (!$foreign.IsLive() -and !$foreign.Request('Stop') -and !$late.IsLive()) 'Dead supervisor accepted a command'
     Require (!$oldTray.Consume('Exit')) 'A command to the other runtime reached this tray'
     $fields=$record.Split(' ')
     $fields[2]=([long]$fields[2]-1).ToString([Globalization.CultureInfo]::InvariantCulture)

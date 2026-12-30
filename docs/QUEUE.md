@@ -4,7 +4,7 @@ From the Agent page, submit a Rust UI Automation demo, a new-file Notepad task o
 
 ## Ownership and recovery
 
-**Tray → Open Shelf** targets the matching Studio generation. With Studio closed it opens the installed host directly on Shelf. This command carries no file paths, task keys or approvals.
+Click the tray icon or select **Open Studio** for Overview. **Open Shelf** goes directly to Shelf. Both activate the matching Studio if it is already running. A double-click has a single handler. Repeated requests for the same page are coalesced during startup for up to two seconds. A concurrent launcher waits up to two seconds for the matching endpoint while the first Studio starts. This wait never applies to Stop or Exit. These commands carry no file paths, task keys or approvals.
 
 The optional fields in the local `reflexcore.bridge.v1` status record distinguish the task result from tray health. Studio checks the live tray generation against `owner`. A missing queue count is `null`. The tray publishes a complete file on a status change, backs off after repeated write failures and retries with the current task result. Busy readers and rendering problems cannot cancel a worker. The last interrupted check and last publication delay are separate observations. **Logs → Tray** can surface them after recovery, subject to the logging preference. Only the latest interruption of each kind is retained in this report. A process that exits before a successful write can leave a gap.
 
