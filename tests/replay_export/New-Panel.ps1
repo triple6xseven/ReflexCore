@@ -70,10 +70,10 @@ foreach ($group in $sizes.Keys) {
             $scenario = $fields[2]
         }
         $cases.Add([ordered]@{
-            id = ('run2-{0}-{1:d2}' -f $group, ($i + 1)); group = $group
+            id = ('run3-{0}-{1:d2}' -f $group, ($i + 1)); group = $group
             layout = $layout; effect = $effect; scenario = $scenario
-            # Disjoint from every seed allocated before interruption recovery.
-            seed = 3402 + 367 * $cases.Count
+            # Disjoint from the two interrupted allocations and qualification.
+            seed = 3404 + 367 * $cases.Count
         })
     }
 }
