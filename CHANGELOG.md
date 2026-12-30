@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Replay Tasks](docs/REFLEXREPLAY.md#tasks-preview)** accepts English and Russian requests in Overview, Agent and Replay. Search for files, act on the exact results, or filter incoming reports with a rule you approved. Check Temp and DirectX cache sizes, then review individual old files. Photo searches use Openverse and Media Hunter. A Reddit title opens in the browser for manual review and posting.
+
 - **[Teach from a playback file](docs/REFLEXREPLAY.md#teach-from-a-file-you-just-exported)** lets you mark three different reports as correct, review a proposed column rule and check later exports against it. The rule stays in the open Replay panel.
 
 - **[Compare exports](docs/REFLEXREPLAY.md#compare-exports-from-different-apps)** checks up to 12 local files. Compare exact contents, column layout or all CSV and TSV values against one example. With **Stable columns**, review a rule inferred from three correct reports. A price list can keep product IDs and names in order while allowing new amounts. Replay explains differences by column or record, overlaps file waits and forgets the examples when you close the panel.

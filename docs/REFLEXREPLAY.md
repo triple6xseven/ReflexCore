@@ -2,6 +2,34 @@
 
 **[Windows Build 35](WINDOWS-DOWNLOADS.md)** includes recording, playback and optional result checks. Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**. [Comparing exports](#compare-exports-from-different-apps) and [teaching Export](#teach-export-in-two-test-apps) require a build from this branch.
 
+## Tasks (preview)
+
+**Available in the draft branch, separate from Build 35.** Type a request in **Overview** or **Agent** and press **Enter**. In the isolated preview, use **ReflexReplay → Tasks**. It opens first if there are no recordings. Switch to **Record & check** for the recorder and export rules.
+
+| Try this | What you can do next |
+|---|---|
+| `Найди все .ipa в загрузках` | Select a match to show its folder. Choose **Copy to…** or type `скопируй их на рабочий стол`. Only the files shown by that search are eligible. |
+| `Copy .ipa from Downloads to Desktop` | Review files and total size. Deselect anything you want to keep out. Confirm **Copy**. After a successful run, try `same for .pdf` or `теперь для .pdf`. |
+| `Перемести .zip из загрузок в документы` | Review the list. Moves rename files on the same volume and check their new identity. A cross-volume move requires a separate copy. |
+| `Measure Temp` or `сколько занимает кэш шейдеров` | Inspect total logical file size and the largest 20 files. If old candidates exist, choose **Review**. All start unchecked. |
+| `Найди мне фото котиков` | Check the search phrase and destination. **Search Openverse** loads up to three CC0 photo previews. Choose pictures and **Save** to download the originals from Flickr using Media Hunter. |
+| `Draft Reddit Hello world` | Review the title locally. The separate browser button places the title in a Reddit URL, which can enter browser history. Verify the signed-in account, community and title in your browser. You submit the post yourself. |
+
+### Transfer an export check to a copy
+
+1. In **Record & check → Compare exports**, teach **Stable columns** using three accepted examples. Review the proposed rule and choose **Use rule**.
+2. Switch to **Tasks** and try `Copy .csv from Downloads to Desktop`. Choose a source with up to 12 reports. Turn on **Only copy reports that pass my approved rule**.
+3. Review the new list. For example, a changed price can pass while a missing leading zero in an identifier blocks that row's file. Confirm the selected copies. If a checked report changes after review, its old approval cannot publish the new bytes.
+
+The check can move between applications through their CSV or TSV output. The panel retains the rule, examples and last completed file request only during the session. A repeat builds a fresh list. A follow-up referring to “them” uses the previous search result instead. No task grants permission to repeat a write automatically.
+
+### What a task can change
+
+- File commands use a small set of phrases. Use Downloads, Desktop, Documents, Pictures, Temp, a double-quoted absolute local folder or explicit `everywhere` / `везде` to search fixed local drives. If a folder is missing, choose **Browse**. The word `сюда` asks for a destination.
+- Searches include subfolders. Inaccessible items, links and cloud-only placeholders may be skipped. Results stop at 5,000 matches and label the partial scan. Copies and moves use one destination folder. Existing names stay in place. Copies compare SHA-256 digests. Stop leaves completed actions in place.
+- Cleanup offers up to 100 of the largest eligible files with creation, modification and access timestamps older than 14 days. Candidates are top-level `.tmp` files in the current Temp directory or `.dxcache` files under the DirectX shader cache. An arbitrary folder can be measured. **Delete permanently** removes only checked, unchanged files it can lock exclusively. This bypasses the Recycle Bin. Storage settings are available for other cleanup. File size does not establish freed disk space.
+- Photo search sends the displayed phrase and requests thumbnails from Openverse after an explicit click. Saving uses the public Flickr image URLs selected in the preview. Service availability, license metadata, image size and format can limit results. Review source rights for your intended use. The task never signs in or posts to Reddit.
+
 ## Make your first recording
 
 For a safe first target, open the [offline exercise](diagrams/reflex-replay.html). On GitHub choose **Download raw file**, save the HTML file and open it locally in a separate browser window. Try **Clicks** first. After recording the three clicks, save in Studio and use **Reset** on the page. A successful replay shows **Matched** and the elapsed time. The page checks the result independently and has no access to the Studio library.

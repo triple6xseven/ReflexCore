@@ -2,6 +2,10 @@
 
 See the [Windows results](RESULTS.md) for the button swap, timing counterexample, independently checked exports, failed transfer criterion and run identities.
 
+The interactive host now opens [Tasks](../../docs/REFLEXREPLAY.md#tasks-preview) with an empty library. Choose **Record & check** before demonstrating Export. A disposable preset library only isolates the recordings. Task confirmations act on the selected real folders. Use dedicated scratch folders for tests.
+
+To check the file task path on a Windows build, run `./tests/replay_export/Test-FileTasks.ps1 -Assembly ./ui/bin/Release/net48/ReflexCore.Studio.dll -ScratchParent (Join-Path $env:LOCALAPPDATA 'Temp')` with Windows PowerShell. It creates its own fixtures. It uses synthetic Openverse metadata and a process-local Temp directory. It does not make network requests, post anything, or remove personal files.
+
 This source-only exercise loads the real [ReflexReplay panel](../../docs/REFLEXREPLAY.md) with a disposable preset library. The normal recorder still follows gestures. The separate lab command re-identifies one specific Export action on report 042. A new layout needs a new result reference. The second app does **not** need another demonstration of the click.
 
 The lab now keeps watching for 5.5 seconds after dispatch, even if a success message appears early. It checks which file revision the selected app announced on its own window. Try the external writer case in **Qualify**. Matching bytes alone should leave the file result unconfirmed. This convention requires a cooperating fixture and does not apply to ordinary playback.
