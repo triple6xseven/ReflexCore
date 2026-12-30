@@ -4,13 +4,15 @@ This study asks two different questions. Can a single demonstrated Export surviv
 
 ## Learning from selections
 
-On 30 December 2026 three [Windows exercises](README.md#try-a-choice-in-a-fresh-process) each used two separate processes on one PC with learning enabled and a shared test memory. The table identifies the tested draft assemblies by SHA-256 prefix. All examples used synthetic files and an operator controlled the actual panel.
+On 30 December 2026 five [Windows exercises](README.md#try-a-choice-in-a-fresh-process) each used two separate processes on one PC with learning enabled and a shared test memory. The table identifies the tested draft assemblies by SHA-256 prefix. All examples used synthetic files and an operator controlled the actual panel.
 
 | First task | Later task | Independent disk check | Assembly |
 |---|---|---|---|
 | Kept two of three IPA files in a copy preview | Applied the suggestion to five APK files, where the newest two were the smallest | Both destinations held precisely the two expected copies with matching hashes | `1c123dbb2222` |
 | Compared three CSV originals with two matching files copied outside Replay | Applied the rule to a TSV search, then asked to copy those results after a newer file arrived | Only the two displayed files were copied. Both hashes matched. The later arrival stayed out | `b73b567dcf82` |
 | Checked a fourth price list against three examples in Record & check | Reused the fixed and numeric roles with one new city and orders reference in Tasks | Only one of three TSV files was copied. Its hash matched. A changed city and a nonnumeric count were excluded | `7d531397129f` |
+| Picked the oldest and largest ZIP of three with **Choose originals…** | Suggested the largest of five GZip files, despite a newer alternative | Only the intended archive was copied. Its hash matched and all eight originals were unchanged | `98226901002c` |
+| Marked the newest and largest CSV in a list of three, then the newer, smaller file in a second set of three | Withheld a guess after the first example. Suggested the newest of five TSV files after the second, even though it was the smallest | One matching copy. All eleven originals and the two-example memory were unchanged after use | `c6114340ff6b` |
 
 Using each suggestion left the encrypted memory digest unchanged. The results show transfer of specific rules between tasks. The folder exercise did not observe a person using Explorer. It compared the resulting files. The [file task checks](Test-FileTasks.ps1) also cover varying folder counts, ambiguity, conflicts, ties, an interrupted comparison and clearing memory. These exercises do not estimate how often a suggestion will match a person's intent.
 

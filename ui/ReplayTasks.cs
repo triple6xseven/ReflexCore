@@ -187,7 +187,7 @@ public sealed partial class StudioWindow
                 ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
                 AutomationProperties.SetName(results, "Matching files");
                 results.SelectionChanged += (_, _) => show.IsEnabled = results.SelectedItem != null;
-                results.MouseDoubleClick += (_, _) => Reveal();
+                results.MouseDoubleClick += (_, _) => { if (results.SelectionMode == SelectionMode.Single) Reveal(); };
                 Space(card, results, 8);
                 var actions = new WrapPanel();
                 apply = desk.Button("Copy", Confirm, true);
@@ -450,6 +450,7 @@ public sealed partial class StudioWindow
                         if (task.Intent == ReplayIntent.Find)
                         {
                             lastSearch = plan;
+                            collect.Content = $"Copy {plan.Files.Count} to…";
                             collect.Visibility = Visibility.Visible;
                         }
                     }
@@ -462,10 +463,10 @@ public sealed partial class StudioWindow
                         saveTask.Visibility = Visibility.Visible;
                         if (plan.SuggestedSelection is ReplaySelection suggestion)
                         {
-                            saveSelection.Content = $"Save {suggestion.Code}…";
+                            saveSelection.Content = $"Save {suggestion.Label}…";
                             saveSelection.ToolTip = "Apply this limit to fresh results " + suggestion.Explanation + ". No file names are saved.";
                             saveSelection.Visibility = Visibility.Visible;
-                            detail.Text = $"Your selection matches the {suggestion.Code} {suggestion.Explanation}. Save this rule for the next preview?";
+                            detail.Text = $"Your selection matches the {suggestion.Label}. Save this rule for the next preview?";
                         }
                     }
                     if (write && !cleanup && !job.IsCancellationRequested) LearnChoice();
@@ -516,6 +517,8 @@ public sealed partial class StudioWindow
                 var row = new FrameworkElementFactory(selectable ? typeof(CheckBox) : typeof(TextBlock));
                 row.SetBinding(selectable ? ContentControl.ContentProperty : TextBlock.TextProperty, new Binding("Summary"));
                 row.SetBinding(ToolTipProperty, new Binding("Hint"));
+                if (studyCopies.Visibility == Visibility.Visible)
+                    row.SetValue(ToolTipService.InitialShowDelayProperty, 1200);
                 row.SetResourceReference(ForegroundProperty, "Text");
                 if (selectable)
                 {

@@ -17,6 +17,7 @@ internal sealed class ReplaySelection : IComparer<Entry>
     internal bool PerFolder { get; }
     internal string Code => (Newest ? "newest " : "largest ") +
         (PerFolder ? "per folder" : Count.ToString(CultureInfo.InvariantCulture));
+    internal string Label => PerFolder || Count > 1 ? Code : Newest ? "newest file" : "largest file";
     internal string Explanation => (Newest ? "by last modification time" : "by file size") +
         (PerFolder ? " in each folder" : "");
 

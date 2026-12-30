@@ -22,15 +22,19 @@
 
 Turn on **Learn from my choices** in **Tasks** to keep examples on this PC. It starts off. You can teach Replay with work you have already done, even if the recorder was closed.
 
-1. Find the originals, for example `Find .csv in Downloads`. Choose **Learn from copies…** and point to a separate folder where you kept some of those files. You can also drop that folder onto the button. Replay compares names and contents without writing to either folder.
+1. Find the originals, for example `Find .csv in Downloads`. Choose **Teach selection…**, click the rows you would keep, then click **Teach 2** if you selected two files. You can also use **Choose originals…** or drop those files on **Teach selection…**. Replay checks the versions of all the results and compares file sizes and modification times. The files stay in place.
 2. Try a new search, such as `Find .tsv in Documents`. If your previous selection uniquely matched the two most recently modified reports, **Use newest 2** appears alongside the reason. Inspect the selection or choose **Undo suggestion**.
 3. Ask to `copy them to Desktop`. Only the displayed selection is carried over. Confirm the copy separately. **Repeat** scans again.
 
-You can also teach directly in a copy preview. Uncheck the files you would leave out, then confirm **Copy**. Replay learns from a fully verified selection. Accepting a suggestion unchanged adds no new evidence. A manual correction can pause the old suggestion. Replay compares the last two independent examples per group. If both size and date could explain the choice, try another batch where the largest files are older.
+If the newest file was also the largest, Replay keeps both explanations open. On a fresh set where those rules would select different files, Replay can ask you to show which one to keep. Choose the newer, smaller file to teach **Use newest file**. A conflicting choice pauses the suggestion. Replay compares the last two independent examples per group.
+
+You can also teach in a copy preview. Uncheck the files you would leave out, then confirm **Copy**. Replay learns from a fully verified selection. Accepting a suggestion unchanged adds no new evidence.
 
 The rule can travel between related formats such as IPA and APK. A group with no examples can borrow a rule only when at least two other groups agree and none conflict. Checked reports are separate. A match describes your past selections, not why you made them.
 
-For **Learn from copies…**, use a complete unranked search with 3–500 uniquely named originals and a selection of 1–100 files totalling at most 512 MiB. Keep the names and contents unchanged. Replay can verify the match but cannot identify which app made the copies.
+Use a complete unranked search with 3–500 originals. Pick 1–100 files and leave at least one out. Selecting rows works even when two folders contain the same filename.
+
+Already made your copies? Under **Teach selection…**, enter their folder and choose **Learn**, or drop the folder on the button. This option needs unique original filenames and a separate folder of unchanged copies totalling at most 512 MiB. Replay checks names and contents without writing to either folder. It cannot tell which app made the copies.
 
 **Reuse check…** transfers the last column roles you taught locally after a verified report copy or a successful check of separate exports in **Record & check**. Start a CSV or TSV copy, supply one correct reference for the new task and review the column order. See [what a column rule can verify](#reuse-a-report-check-with-one-new-example).
 

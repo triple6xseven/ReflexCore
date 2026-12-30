@@ -63,7 +63,7 @@ internal sealed class ReplayChoiceMemory
                 x.Batch?.Length != 44 || Convert.FromBase64String(x.Batch).Length != 32 ||
                 x.Count is < 1 or > 100 || (x.Reasons & ~Match.All) != 0 ||
                 x.Count < 2 && (x.Reasons & Match.Each) != 0) ||
-            Examples.Select(x => x.Batch).Distinct().Count() != Examples.Count ||
+            Examples.Select(x => (x.Batch, x.Kind == Family.CheckedReport)).Distinct().Count() != Examples.Count ||
             Examples.GroupBy(x => x.Kind).Any(g => g.Count() > 2))
             throw new InvalidDataException();
         if (ReportColumns != null) ReplayColumnRule.ParseColumns(ReportColumns);
@@ -139,12 +139,22 @@ internal sealed class ReplayChoiceMemory
         return Record(plan, reasons, plan.Verified);
     }
 
-    internal bool CanStudy(ReplayFilePlan plan) => Enabled && Role(plan) != Family.Unknown && plan.CanCompareCopies;
+    internal bool CanStudy(ReplayFilePlan plan) => Enabled && Role(plan) != Family.Unknown && plan.CanDemonstrate;
 
     internal (ReplayChoiceMemory Learned, int Count) Study(ReplayFilePlan plan, string folder, CancellationToken stop)
     {
+        if (!CanStudy(plan) || !plan.CanCompareCopies) throw new InvalidOperationException();
+        return Teach(plan, plan.CompareCopies(folder, stop), stop);
+    }
+
+    internal (ReplayChoiceMemory Learned, int Count) StudyOriginals(ReplayFilePlan plan, string[] paths, CancellationToken stop)
+    {
         if (!CanStudy(plan)) throw new InvalidOperationException();
-        var matches = plan.CompareCopies(folder, stop);
+        return Teach(plan, plan.PickOriginals(paths, stop), stop);
+    }
+
+    (ReplayChoiceMemory Learned, int Count) Teach(ReplayFilePlan plan, Entry[] matches, CancellationToken stop)
+    {
         stop.ThrowIfCancellationRequested();
         return (Record(plan, ReplaySelection.Explain(plan.Files, matches), matches.Length), matches.Length);
     }
@@ -153,10 +163,14 @@ internal sealed class ReplayChoiceMemory
     {
         var kind = Role(plan);
         string key = Batch(plan);
-        var previous = Examples.FirstOrDefault(e => e.Batch == key);
+        // A checked table and an ordinary file search can use the same
+        // sources for different purposes. Keep their feedback independent.
+        // Renaming an unchecked batch must still never supply a second vote.
+        var previous = Examples.FirstOrDefault(e => e.Batch == key &&
+            (e.Kind == Family.CheckedReport) == (kind == Family.CheckedReport));
         if (previous != null && previous.Kind == kind && previous.Count == count && previous.Reasons == reasons)
             return null;
-        var other = Examples.Where(e => e.Batch != key).ToList();
+        var other = Examples.Where(e => e != previous).ToList();
         var last = other.FirstOrDefault(e => e.Kind == kind);
         var next = new ReplayChoiceMemory { Enabled = true, Salt = Salt, ReportColumns = ReportColumns };
         next.Examples.Add(new Example { Kind = kind, Batch = key, Count = count, Reasons = reasons });
@@ -166,7 +180,7 @@ internal sealed class ReplayChoiceMemory
 
     // An ambiguous example can support both hypotheses. Only their intersection
     // with an independent choice can resolve it. A conflict withholds the hint.
-    static ReplaySelection Resolve(IEnumerable<Example> group)
+    static (Match Reasons, int Count) Common(IEnumerable<Example> group)
     {
         int count = 0;
         Match reasons = Match.All;
@@ -176,16 +190,52 @@ internal sealed class ReplayChoiceMemory
             count = e.Count;
             reasons &= e.Reasons;
         }
-        return count == 0 ? null : ReplaySelection.Unique(reasons, count);
+        return (count == 0 ? Match.Neither : reasons, count);
+    }
+
+    static ReplaySelection Resolve(IEnumerable<Example> group)
+    {
+        var (reasons, count) = Common(group);
+        return ReplaySelection.Unique(reasons, count);
     }
 
     internal ReplaySelection LocalRule(ReplayFilePlan plan) => Resolve(Examples.Where(e => e.Kind == Role(plan)));
+
+    internal string NextExample(ReplayFilePlan plan) => Common(Examples.Where(e => e.Kind == Role(plan))).Reasons switch
+    {
+        Match.Both => "Both date and size fit. Try another set where the largest files are older.",
+        Match.Neither => "No consistent pattern yet. Suggestions for similar files are paused.",
+        _ => "Several rules fit. Try a different number of folders or a different mix of dates and sizes."
+    };
+
+    // Ask for another example only on a fresh set where two interpretations
+    // make different predictions. Never learn from the predictions themselves.
+    internal string Clarify(ReplayFilePlan plan)
+    {
+        if (!CanStudy(plan) || Examples.Count == 0) return null;
+        var kind = Role(plan);
+        var (mask, count) = Common(Examples.Where(e => e.Kind == kind));
+        if (mask == Match.Neither || ReplaySelection.Unique(mask, count) != null) return null;
+        string batch = Batch(plan);
+        if (Examples.Any(e => e.Batch == batch)) return null;
+        ReplayChoiceOffer first = null;
+        foreach (var guess in new[] { Match.Newest, Match.Largest, Match.NewestEach, Match.LargestEach })
+        {
+            if ((guess & mask) == 0) continue;
+            var candidate = Predict(plan, ReplaySelection.Unique(guess, count), null);
+            if (candidate == null) continue;
+            if (first == null) first = candidate;
+            else if (plan.Files.Any(f => first.Includes(f) != candidate.Includes(f)))
+                return $"Both {first.Rule.Label} and {candidate.Rule.Label} fit before. They differ here. Teach selection to clarify.";
+        }
+        return null;
+    }
 
     internal string Summary()
     {
         var lines = Examples.GroupBy(e => e.Kind).OrderBy(g => g.Key)
             .Select(g => "\n" + (g.Key == Family.CheckedReport ? "Checked report" : g.Key.ToString()) +
-                "   ·   " + (Resolve(g)?.Code ?? "waiting for a clearer example"));
+                "   ·   " + (Resolve(g)?.Label ?? "waiting for a clearer example"));
         return string.Concat(lines) + (ReportColumns == null ? "" : "\nReport check   ·   " + ReportColumns);
     }
 
@@ -200,7 +250,7 @@ internal sealed class ReplayChoiceMemory
         if (same.Length != 0)
         {
             rule = Resolve(same);
-            evidence = same.Length == 1 ? "One verified choice for similar files" : "Two verified choices for similar files";
+            evidence = same.Length == 1 ? "One example for similar files" : "Two examples for similar files";
         }
         else
         {
@@ -211,6 +261,11 @@ internal sealed class ReplayChoiceMemory
             rule = Resolve(groups.SelectMany(g => g));
             evidence = $"Matching choices across {groups.Length} file types";
         }
+        return Predict(plan, rule, evidence);
+    }
+
+    static ReplayChoiceOffer Predict(ReplayFilePlan plan, ReplaySelection rule, string evidence)
+    {
         if (rule == null || rule.Count >= plan.Files.Count) return null;
         var candidates = new List<Entry>(plan.Files);
         try { rule.Apply(candidates, false); }

@@ -10,10 +10,37 @@ namespace ReflexCore.Studio;
 
 internal sealed partial class ReplayFilePlan
 {
-    // A user can demonstrate a choice in Explorer before starting Replay.
-    // Read only the names already present in an unfiltered Find preview.
-    internal bool CanCompareCopies => Request.Intent == ReplayIntent.Find && CanRank &&
-        Files.Count <= 500 && Files.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() == Files.Count;
+    internal bool CanDemonstrate => Request.Intent == ReplayIntent.Find && CanRank && Files.Count <= 500 &&
+        Files.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() == Files.Count;
+
+    // A flat folder of copies needs unique names. An explicit selection
+    // can still distinguish identically named originals in different folders.
+    internal bool CanCompareCopies => CanDemonstrate &&
+        Files.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() == Files.Count;
+
+    internal Entry[] PickOriginals(string[] paths, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        if (!CanDemonstrate || paths == null || paths.Length is < 1 or > 100 || paths.Length >= Files.Count)
+            throw new ReplaySelection.Unclear("Choose 1–100 original files and leave at least one out.");
+        var picked = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+        var matches = Files.Where(f => picked.Contains(f.Path)).ToArray();
+        if (matches.Length != paths.Length)
+            throw new ReplaySelection.Unclear("Choose original files from this search, each only once.");
+
+        // Never open a dropped path. Check both winners and alternatives
+        // against the versions we displayed. Ranking needs no file contents.
+        foreach (var f in Files)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (!InFolder(f.Parent, _ =>
+            {
+                using var original = CreateFile(f.Path, 0x80, 7, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
+                if (!ReplayOutput.SameFileVersion(f.Version, Validate(original, false))) throw DifferentCopy();
+            })) throw DifferentCopy();
+        }
+        return matches;
+    }
 
     internal Entry[] CompareCopies(string folder, CancellationToken stop)
     {

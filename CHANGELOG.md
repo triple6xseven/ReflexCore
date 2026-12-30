@@ -1,6 +1,6 @@
 ## Unreleased
 
-- **[ReflexReplay can learn from your file choices](docs/REFLEXREPLAY.md#learn-from-your-choices)** in the Windows draft. With learning enabled, show Replay a folder of existing copies or confirm a selection in Tasks. It can suggest the newest or largest files in a different batch, including one per folder. A verified report check can travel from the recorder to a new table with one fresh reference. Review or undo the selection before copying. [Windows results](tests/replay_export/RESULTS.md#learning-from-selections).
+- **[ReflexReplay can learn from your file choices](docs/REFLEXREPLAY.md#learn-from-your-choices)** in the Windows draft. With learning enabled, mark results in Tasks, show Replay a folder of existing copies or confirm a copy. If date and size both fit, Replay can ask for another example when the choices differ. It can suggest the newest or largest files in a different batch, including one per folder. A verified report check can travel from the recorder to a new table with one fresh reference. Review or undo the selection before copying. [Windows results](tests/replay_export/RESULTS.md#learning-from-selections).
 
 - **[Find the newest or largest files](docs/REFLEXREPLAY.md#tasks-preview)** ranks matches across a folder and its subfolders, even beyond the first 5,000 results. A follow-up copy uses just the list displayed. Searches with skipped items no longer teach a selection rule.
 

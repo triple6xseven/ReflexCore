@@ -20,7 +20,11 @@ public sealed partial class StudioWindow
             readonly TextBlock whyChoice = Detail("");
             readonly TextBox copiesFolder = Input("Folder of existing copies");
             readonly StackPanel compareCopies = new() { Visibility = Visibility.Collapsed };
+            readonly TextBlock lessonHint = Detail("");
+            readonly StackPanel folderOption = new();
             Button forget, useChoice, studyCopies;
+            Button originals, teachMarked;
+            const string TeachSelection = "Teach selection…";
             readonly Button reuseCheck;
             ReplayChoiceStore choiceStore;
             ReplayChoiceMemory memory = new();
@@ -29,11 +33,23 @@ public sealed partial class StudioWindow
 
             void AddChoiceControls(StackPanel parent)
             {
-                studyCopies = desk.Button("Learn from copies…", ToggleStudy);
-                studyCopies.ToolTip = "Choose or drop the folder where you copied some of these files. " +
-                    "Replay compares matching names and contents without writing to either folder.";
+                studyCopies = desk.Button(TeachSelection, ToggleStudy);
+                studyCopies.ToolTip = "Drop the originals you would keep, or the folder containing your copies. No files change.";
                 studyCopies.Visibility = Visibility.Collapsed;
-                AcceptDrop(studyCopies, StudyCopies, "Drop one folder containing your selection.");
+                AcceptFiles(studyCopies, paths =>
+                {
+                    if (paths.Length == 1 && plan?.CanCompareCopies == true &&
+                        !plan.Files.Any(f => string.Equals(f.Path, paths[0], StringComparison.OrdinalIgnoreCase)))
+                        StudyCopies(paths[0]);
+                    else StudyOriginals(paths);
+                }, "Drop original files from this search or a folder of copies.");
+                originals = desk.Button("Choose originals…", ChooseOriginals);
+                AcceptFiles(originals, StudyOriginals, "Drop the originals you would keep from this search.");
+                teachMarked = desk.Button("Teach", () =>
+                    StudyOriginals(results.SelectedItems.Cast<ReplayFilePlan.Entry>().Select(f => f.Path).ToArray()), true);
+                results.SelectionChanged += (_, _) => UpdateLessonSize();
+                teachMarked.ToolTip = "Replay compares the modification times and sizes of your choices with the other results.";
+                compareCopies.Children.Add(Row(lessonHint, teachMarked, originals));
                 var browse = desk.Button("Browse…", () =>
                 {
                     if (!desk.CanSwitch) return;
@@ -41,8 +57,9 @@ public sealed partial class StudioWindow
                     if (folder != null) copiesFolder.Text = folder;
                 });
                 AutomationProperties.SetName(browse, "Browse for existing copies");
-                compareCopies.Children.Add(Detail("Choose your folder of copies. Only files with original names and matching contents count."));
-                Space(compareCopies, Row(copiesFolder, browse, desk.Button("Learn", () => StudyCopies(copiesFolder.Text), true)), 5);
+                folderOption.Children.Add(Detail("Or show a folder of existing copies. Names and contents must match."));
+                Space(folderOption, Row(copiesFolder, browse, desk.Button("Learn", () => StudyCopies(copiesFolder.Text))), 5);
+                Space(compareCopies, folderOption, 5);
                 AcceptDrop(copiesFolder, folder => copiesFolder.Text = folder, "Drop one folder containing your selection.");
                 copiesFolder.PreviewKeyDown += (_, e) =>
                 {
@@ -73,7 +90,7 @@ public sealed partial class StudioWindow
                 learn.Content = "Learn from my choices" + (count > 0 ? "   ·   " + ReplayTake.Count(count, "example") : "") +
                     (memory.ReportColumns == null ? "" : "   ·   1 report check");
                 forget.Visibility = count > 0 || memory.ReportColumns != null ? Visibility.Visible : Visibility.Collapsed;
-                learn.ToolTip = "Learn selections and column roles from verified copies and checked exports. " +
+                learn.ToolTip = "Learn from selected originals, verified copies and checked exports. " +
                     "Only groups, private batch tags, counts and rules stay on this PC. Switch off to forget." +
                     memory.Summary();
                 AutomationProperties.SetHelpText(learn, (string)learn.ToolTip);
@@ -122,7 +139,7 @@ public sealed partial class StudioWindow
                 }
                 detail.Text = clearing ? (enabled ? "Examples cleared." : "Learning off. Examples cleared.") +
                     " The current task and selection are unchanged." :
-                    "Copy a selection, or use Find and choose Learn from copies to show an existing selection.";
+                    "Copy a selection, or use Find and choose Teach selection to show which files to keep.";
             }
 
             internal string LearnExports(params ReplayFileCheck[] results)
@@ -171,8 +188,15 @@ public sealed partial class StudioWindow
                 }
                 if (plan.Request.Intent == ReplayIntent.Copy && plan.Files.Any(f => !f.Selected)) return;
                 offer = memory.Suggest(plan);
+                if (offer == null && memory.Clarify(plan) is string prompt)
+                {
+                    useChoice.Visibility = Visibility.Collapsed;
+                    whyChoice.Text = prompt;
+                    choiceRow.Visibility = Visibility.Visible;
+                }
                 if (offer == null) return;
-                useChoice.Content = "Use " + offer.Rule.Code;
+                useChoice.Visibility = Visibility.Visible;
+                useChoice.Content = "Use " + offer.Rule.Label;
                 useChoice.ToolTip = $"Select {offer.Rule.Explanation} in this list. Review before copying.";
                 whyChoice.Text = offer.Evidence + "   ·   " + ReplayTake.Count(offer.Count, "file");
                 choiceRow.Visibility = Visibility.Visible;
@@ -184,8 +208,8 @@ public sealed partial class StudioWindow
                 bool search = plan.Request.Intent == ReplayIntent.Find;
                 if (offer.Owner != plan && !(showingChoice && search && plan == lastSearch)) return;
                 showingChoice = !showingChoice;
-                useChoice.Content = showingChoice ? "Undo suggestion" : "Use " + offer.Rule.Code;
-                whyChoice.Text = showingChoice ? search ? "Copy them and Save task use only this selection." :
+                useChoice.Content = showingChoice ? "Undo suggestion" : "Use " + offer.Rule.Label;
+                whyChoice.Text = showingChoice ? search ? "Copy and Save task use this selection." :
                     $"Selected {offer.Rule.Explanation}. Confirm Copy to proceed." :
                     offer.Evidence + "   ·   " + ReplayTake.Count(offer.Count, "file");
                 if (search)
@@ -197,7 +221,8 @@ public sealed partial class StudioWindow
                     results.SelectedItem = plan.Files[0];
                     status.Text = $"{plan.Files.Count} of {plan.Found} files   ·   {ReplayFilePlan.Size(plan.Files.Sum(f => f.Bytes))}";
                     studyCopies.Visibility = memory.CanStudy(plan) ? Visibility.Visible : Visibility.Collapsed;
-                    saveTask.Content = showingChoice ? $"Save {offer.Rule.Code}…" : "Save task…";
+                    collect.Content = $"Copy {plan.Files.Count} to…";
+                    saveTask.Content = showingChoice ? $"Save {offer.Rule.Label}…" : "Save task…";
                     saveTask.Visibility = Visibility.Visible;
                     return;
                 }
@@ -209,9 +234,29 @@ public sealed partial class StudioWindow
 
             void CloseStudy()
             {
+                if (results.SelectionMode == SelectionMode.Multiple)
+                {
+                    results.UnselectAll();
+                    results.SelectionMode = SelectionMode.Single;
+                    if (results.Items.Count != 0) results.SelectedIndex = 0;
+                    detail.Visibility = Visibility.Visible;
+                    collect.Visibility = saveTask.Visibility = show.Visibility = Visibility.Visible;
+                    choiceRow.IsEnabled = true;
+                }
                 copiesFolder.Clear();
                 compareCopies.Visibility = Visibility.Collapsed;
-                studyCopies.Content = "Learn from copies…";
+                studyCopies.Content = TeachSelection;
+            }
+
+            void UpdateLessonSize()
+            {
+                if (results.SelectionMode != SelectionMode.Multiple) return;
+                int count = results.SelectedItems.Count;
+                teachMarked.Content = count == 0 ? "Teach" : "Teach " + count;
+                teachMarked.IsEnabled = count is > 0 and <= 100 && count < results.Items.Count;
+                lessonHint.Text = count == 0 ? "Select files below. Nothing will be copied." :
+                    count > 100 ? "Pick at most 100 files." : count == results.Items.Count ?
+                    "Leave at least one file out for comparison." : $"Teach from {count} of {results.Items.Count} results. No copies.";
             }
 
             void ToggleStudy()
@@ -219,38 +264,74 @@ public sealed partial class StudioWindow
                 if (!desk.CanSwitch || plan == null || !memory.CanStudy(plan)) return;
                 if (compareCopies.Visibility == Visibility.Visible) { CloseStudy(); return; }
                 studyCopies.Content = "Cancel lesson";
+                detail.Visibility = Visibility.Collapsed;
+                collect.Visibility = saveTask.Visibility = show.Visibility = Visibility.Collapsed;
+                choiceRow.IsEnabled = false;
+                results.UnselectAll();
+                results.SelectionMode = SelectionMode.Multiple;
+                UpdateLessonSize();
+                folderOption.Visibility = plan.CanCompareCopies ? Visibility.Visible : Visibility.Collapsed;
                 compareCopies.Visibility = Visibility.Visible;
                 copiesFolder.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
                 {
-                    if (copiesFolder.IsVisible && desk.panel?.IsActive == true && desk.CanSwitch) copiesFolder.Focus();
+                    if (originals.IsVisible && desk.panel?.IsActive == true && desk.CanSwitch)
+                    {
+                        if (copiesFolder.IsVisible) copiesFolder.Focus();
+                        else originals.Focus();
+                    }
                 }));
             }
 
-            async void StudyCopies(string folder)
+            void ChooseOriginals()
             {
                 if (!desk.CanSwitch || plan == null || !memory.CanStudy(plan)) return;
-                if (string.IsNullOrWhiteSpace(folder)) { copiesFolder.Focus(); return; }
+                var picker = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Teach Replay which original files to keep",
+                    InitialDirectory = plan.Files[0].Parent, Multiselect = true,
+                    Filter = $"Search results (*{plan.Request.Extension})|*{plan.Request.Extension}",
+                    CheckFileExists = true, RestoreDirectory = true, DereferenceLinks = false
+                };
+                try
+                {
+                    if (PickDialog(() => picker.ShowDialog(desk.panel) == true)) StudyOriginals(picker.FileNames);
+                }
+                catch (Exception) { detail.Text = "Drop the original files on Teach selection instead."; }
+            }
+
+            void StudyOriginals(string[] paths) => StudySelection(paths, null);
+            void StudyCopies(string folder) => StudySelection(null, folder);
+
+            async void StudySelection(string[] paths, string folder)
+            {
+                if (!desk.CanSwitch || plan == null || !memory.CanStudy(plan)) return;
+                bool direct = paths != null;
+                if (!direct && string.IsNullOrWhiteSpace(folder)) { copiesFolder.Focus(); return; }
                 var source = plan;
                 var previous = memory;
                 using var job = StartJob();
-                status.Text = "Comparing your copies…";
-                detail.Text = "Checking names and file contents. Neither folder will change.";
+                status.Text = direct ? "Checking your selection…" : "Comparing your copies…";
+                detail.Text = direct ? "Checking the original file versions. No files will be copied." :
+                    "Checking names and file contents. Neither folder will change.";
                 try
                 {
-                    var lesson = await Task.Run(() => previous.Study(source, folder, job.Token), job.Token);
+                    var lesson = await Task.Run(() => direct ? previous.StudyOriginals(source, paths, job.Token) :
+                        previous.Study(source, folder, job.Token), job.Token);
                     if (!Current(job) || source != plan || memory != previous) return;
                     job.Token.ThrowIfCancellationRequested();
                     if (lesson.Learned != null && !SaveMemory(lesson.Learned)) return;
                     var rule = memory.LocalRule(plan);
-                    detail.Text = $"{lesson.Count} matching copies. " + (rule == null ?
-                        "No single rule fits yet. Show another example from a different set." :
-                        $"The pattern is {rule.Code}. Try another folder or file type.");
+                    detail.Text = (direct ? $"You showed {lesson.Count} of {source.Files.Count}. " :
+                        lesson.Count == 1 ? "One matching copy. " : $"{lesson.Count} matching copies. ") +
+                        (rule == null ? memory.NextExample(plan) :
+                        $"Learned {rule.Label}. The full list is still shown.");
                 }
                 catch (Exception e)
                 {
                     if (!Current(job) || source != plan) return;
                     detail.Text = job.IsCancellationRequested ? "Stopped. No new example saved." :
-                        e is ReplaySelection.Unclear ? e.Message :
+                        e is ReplaySelection.Unclear ? e.Message : direct ?
+                        "Could not verify the displayed files. Run your search again before teaching." :
                         "Could not verify the selection. Check that the originals and copies match, then preview again.";
                 }
                 finally
@@ -276,7 +357,7 @@ public sealed partial class StudioWindow
                 if ((check != null || next != null) && !SaveMemory(next ?? check)) return;
                 if (plan.AppliedSelection != null)
                 {
-                    detail.Text = $"Verified the {plan.AppliedSelection.Code}. Repeat will preview the same limit on fresh files.";
+                    detail.Text = $"Verified the {plan.AppliedSelection.Label}. Repeat will preview the same rule on fresh files.";
                     return;
                 }
                 if (next == null)
@@ -286,10 +367,8 @@ public sealed partial class StudioWindow
                     return;
                 }
                 var rule = next.LocalRule(plan);
-                detail.Text = rule != null ? $"Learned {rule.Code} for similar files. You still confirm every copy." :
-                    plan.Demonstration == ReplaySelection.Match.Both ?
-                        "Both newest and largest fit. Another example can distinguish them." :
-                        "No consistent pattern yet. Suggestions for similar files are paused.";
+                detail.Text = rule != null ? $"Learned {rule.Label} for similar files. You still confirm every copy." :
+                    next.NextExample(plan);
             }
         }
     }

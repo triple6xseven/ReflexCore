@@ -84,7 +84,7 @@ In the draft [Replay Tasks workflow](REFLEXREPLAY.md#reuse-a-report-check-with-o
 
 ## Learning from file choices
 
-The Windows draft can [learn a selection](REFLEXREPLAY.md#learn-from-your-choices) from a verified copy or from an existing folder of matching copies. It compares possible explanations across independent examples, including picking one file per folder even when the folder count changes. The [local store](../ui/ReplayChoiceMemory.cs) retains two examples per group and a separate report rule. Disagreement pauses suggestions. A confirmed task can also reuse the column roles learned in the recorder with a new reference. The user reviews each application. These are explicit rules, separate from the offline fitting experiment above. [Windows observations and limits](../tests/replay_export/RESULTS.md#learning-from-selections).
+The Windows draft can [learn a selection](REFLEXREPLAY.md#learn-from-your-choices) from marked search results, a verified copy or a folder of matching copies. When several explanations fit, Replay uses a fresh batch to ask for a choice that distinguishes them. It can reuse a rule such as one file per folder even when the folder count changes. The [local store](../ui/ReplayChoiceMemory.cs) retains two examples per group. Checked reports have a separate history, even on the same files. A confirmed task can also reuse the column roles learned in the recorder with a new reference. The user reviews each application. These are explicit rules, separate from the offline fitting experiment above. [Windows observations and limits](../tests/replay_export/RESULTS.md#learning-from-selections).
 
 ## Owned desktop study
 

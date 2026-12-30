@@ -46,6 +46,8 @@ Start-ChoiceExample
 
 In the first panel, enable **Learn from my choices**. Preview copying three synthetic IPA files with different modification times. Make the oldest file the largest. Uncheck just that file and confirm the two copies. In the next panel, preview copying five different APK files to another empty directory. Make the newest two the smallest. Check that the suggestion selects those two and offers an undo before copying. The files need only have the specified extension. Compare output names and SHA-256 digests with the expected two sources.
 
+To test learning without copying, enable learning in a fresh session and find three different CSV files. Make one the newest and largest. Choose **Teach selection…**, click its row and press **Teach 1**. Search a second set where the largest is older. Check that the panel asks which file to keep. Teach it the newest one. In a new process, find five TSV files with the newest file smallest. **Use newest file** should select just that file. Check that neither original folder changed and no additional lesson was recorded for accepting the suggestion.
+
 The `--interactive-choices` host shares only the optional choice memory in the sibling `choices` directory under the same scratch parent. Preset stores stay separate. Use a fresh scratch parent to repeat the experiment independently. The original `--interactive` mode keeps both stores inside the individual session.
 
 ## Check real exports without granting input

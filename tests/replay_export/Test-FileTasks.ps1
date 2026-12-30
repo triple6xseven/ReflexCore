@@ -481,6 +481,83 @@ try {
     try { $null=$study.Invoke($off,@($finder,[string]$box,$none));throw 'Original folder was learned.' }
     catch {if($_.Exception.GetBaseException().GetType().Name -ne 'Unclear'){throw}}
     $count+=2
+    # Explicit teaching uses the current search snapshot. It needs no copy,
+    # and looking at the same files twice is still just one example.
+    $pick=$off.GetType().GetMethod('StudyOriginals',$i)
+    $picked=[string[]]@("$box\late.pdf","$box\next.pdf")
+    $lessonOnly=$pick.Invoke($off,@($finder,$picked,$none))
+    Assert-Task ($lessonOnly.Item2 -eq 2 -and (Choice $lessonOnly.Item1 Suggest $docs) -and
+        !$pick.Invoke($shown,@($finder,$picked,$none)).Item1 -and !(Get-PlanField $finder Verified) -and
+        !(Test-Path "$target\bulk.pdf")) 'Picking originals copied, failed to transfer or voted twice.'
+    $disabled=Load-Choices (New-MemoryStore)
+    $disabled.Enabled=$false
+    try { $null=$pick.Invoke($disabled,@($finder,$picked,$none));throw 'Taught while disabled.' }
+    catch {if($_.Exception.GetBaseException() -isnot [InvalidOperationException]){throw}}
+    try { $null=$pick.Invoke($off,@($finder,$picked,[Threading.CancellationToken]::new($true)));throw 'Cancellation ignored.' }
+    catch {if($_.Exception.GetBaseException() -isnot [OperationCanceledException]){throw}}
+    $count+=2
+    foreach($invalid in @(@("$box\late.pdf","$box\late.pdf"),@("$box\late.pdf","$target\next.pdf"),
+        @("$box\late.pdf","$box\next.pdf","$box\bulk.pdf"))) {
+        try { $null=$pick.Invoke($off,@($finder,[string[]]$invalid,$none));throw 'Invalid selection was accepted.' }
+        catch {if($_.Exception.GetBaseException().GetType().Name -ne 'Unclear'){throw}}
+        $count++
+    }
+    Add-Version "bulk.pdf" 100 8
+    try { $null=$pick.Invoke($off,@($finder,$picked,$none));throw 'Changed alternative became evidence.' }
+    catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+    $count++
+    # Selecting from an ordinary Find must not replace the independently
+    # demonstrated preference for checked exports of the same files.
+    $orders=Join-Path $dir 'two contexts'
+    [void][IO.Directory]::CreateDirectory($orders)
+    foreach($n in 1..3) {
+        $path=Join-Path $orders "order$n.csv"
+        [IO.File]::WriteAllText($path,"sku,price" + [Environment]::NewLine + "001," + ('1' * (4-$n)))
+        [IO.File]::SetLastWriteTimeUtc($path,$when.AddHours($n))
+    }
+    $checked=Read-Plan ('copy .csv from "'+$orders+'" to "'+$target+'"')
+    $restrict.Invoke($checked,@($rule,$none)).GetAwaiter().GetResult() | Out-Null
+    foreach($f in (Get-PlanField $checked Files)) { $f.Selected=$f.Name -ceq 'order1.csv' }
+    Invoke-Plan $checked
+    $strictChoice=Choice $off Observe $checked
+    $normal=Read-Plan ('find .csv in "'+$orders+'"')
+    Assert-Task ($strictChoice -and !(Choice $strictChoice Suggest $normal)) 'Checked ranking leaked into an ordinary search.'
+    $contexts=$pick.Invoke($strictChoice,@($normal,[string[]]@("$orders\order3.csv"),$none)).Item1
+    Assert-Task ($contexts.Examples.Count -eq 2 -and (Read-Value (Choice $contexts LocalRule $normal) Newest) -and
+        !(Read-Value (Choice $contexts LocalRule $checked) Newest)) 'One context erased the other selection.'
+    $separate=$memoryStore.GetType().GetConstructors($i)[0].Invoke(@([string]$orders))
+    $null=Load-Choices $separate
+    Choice $separate Save $contexts
+    $reopened=Load-Choices ($memoryStore.GetType().GetConstructors($i)[0].Invoke(@([string]$orders)))
+    Assert-Task ($reopened.Examples.Count -eq 2 -and !(Choice $reopened Observe $checked) -and
+        !$pick.Invoke($reopened,@($normal,[string[]]@("$orders\order3.csv"),$none)).Item1 -and
+        (Read-Value (Choice $reopened LocalRule $normal) Newest) -and
+        !(Read-Value (Choice $reopened LocalRule $checked) Newest)) 'Reload changed a preference or learned the same selection twice.'
+    # A useful next example separates predictions. Repeating the same
+    # batch, a tie or another correlated batch tells us nothing new.
+    foreach($ext in 'wav','mp3','flac') {
+        Add-Version "one.$ext" 10 1
+        Add-Version "two.$ext" 20 2
+        Add-Version "three.$ext" 30 3
+    }
+    $training=Read-Plan ('find .wav in "'+$box+'"')
+    $sound=$pick.Invoke($off,@($training,[string[]]@("$box\three.wav"),$none)).Item1
+    $unhelpful=Read-Plan ('find .flac in "'+$box+'"')
+    Assert-Task (!(Choice $sound Suggest $training) -and (Choice $sound NextExample $training) -match 'date and size' -and
+        !(Choice $sound Clarify $training) -and
+        !(Choice $sound Clarify $unhelpful)) 'A repeated or correlated batch prompted a redundant lesson.'
+    Add-Version "one.mp3" 30 1
+    $tied=Read-Plan ('find .mp3 in "'+$box+'"')
+    Assert-Task (!(Choice $sound Clarify $tied)) 'An ambiguous tie requested a lesson.'
+    Add-Version "one.mp3" 40 1
+    $useful=Read-Plan ('find .mp3 in "'+$box+'"')
+    $prompt=Choice $sound Clarify $useful
+    Assert-Task ($prompt -match 'newest file' -and $prompt -match 'largest file' -and
+        !(Choice $sound Suggest $useful) -and !((Get-PlanField $useful Files) | Where-Object Selected) -and
+        $sound.Examples.Count -eq 1) 'Clarification selected a prediction, missed a contrast or taught itself.'
+    $decided=$pick.Invoke($sound,@($useful,[string[]]@("$box\one.mp3"),$none)).Item1
+    Assert-Task (!(Choice $decided Clarify $unhelpful) -and
+        (Read-Value (Read-Value (Choice $decided Suggest $unhelpful) Rule) Code) -ceq 'largest 1') 'Second choice did not resolve the ambiguity.'
     $mobile=New-RankedSet apk
     $archive=New-RankedSet zip
     $hint=Choice $memory Suggest $mobile
@@ -539,6 +616,19 @@ try {
     $two=New-Projects 'msi' 2
     $three=New-Projects 'msix' 3
     $four=New-Projects 'aab' 4 $true
+    # Each project has the same output names. A flattened copy folder
+    # would lose the project, but the selected original paths preserve it.
+    foreach($j in 1..2) {
+        Add-Version "team-$j\before.heic" 80 ($j*4)
+        Add-Version "team-$j\after.heic" 20 ($j*4+1)
+    }
+    $photos=Read-Plan ('find .heic in "'+$box+'"')
+    $photoPicks=[string[]]@("$box\team-1\after.heic","$box\team-2\after.heic")
+    $photoMemory=$pick.Invoke($off,@($photos,$photoPicks,$none)).Item1
+    $images=New-Projects 'webp' 3 $true
+    $photoOffer=Choice $photoMemory Suggest $images
+    Assert-Task (!(Read-Value $photos CanCompareCopies) -and (Read-Value $photoOffer Count) -eq 3 -and
+        (Read-Value (Read-Value $photoOffer Rule) PerFolder) -and !(Test-Path "$target\after.heic")) 'Repeated file names lost the demonstrated per-folder choice.'
     Copy-Releases $two
     $pair=Choice $off Observe $two
     Assert-Task ($pair -and !(Read-Value $two SuggestedSelection) -and !(Choice $pair Suggest $three)) 'Ambiguous directory choice produced a rule.'
@@ -643,7 +733,7 @@ try {
     if ([IO.Directory]::Exists($sources) -and
         ((Get-Item -LiteralPath $sources).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unexpected input link.'}
     $teams=1..4|ForEach-Object {Join-Path $sources "team-$_"}
-    foreach($child in @($nested,$from,$dest)+$teams+@($sources,"$dir\Out",$dir)) {
+    foreach($child in @($nested,$from,$dest)+$teams+@($sources,"$dir\Out","$dir\two contexts",$dir)) {
         if (![IO.Directory]::Exists($child)) {continue}
         if ((Get-Item -LiteralPath $child).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected link.'}
         foreach($file in [IO.Directory]::GetFiles($child)) {[IO.File]::Delete($file)}
