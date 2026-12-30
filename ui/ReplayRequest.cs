@@ -67,6 +67,21 @@ internal sealed class ReplayRequest
     internal string Query { get; }
     internal bool FromSearch { get; private set; }
     internal bool Writes => Intent == ReplayIntent.Copy || Intent == ReplayIntent.Move;
+    internal string RequiredColumns { get; private set; }
+
+    internal ReplayRequest WithFolders(string source, string destination) =>
+        new(Intent, Extension, source, destination, Query) { RequiredColumns = RequiredColumns };
+
+    internal ReplayRequest RequireColumns(string columns)
+    {
+        if (Intent != ReplayIntent.Copy || Extension is not (".csv" or ".tsv") ||
+            RequiredColumns != null && RequiredColumns != columns)
+            throw new InvalidDataException();
+        ReplayColumnRule.ParseColumns(columns);
+        var result = WithFolders(Source, Destination);
+        result.RequiredColumns = columns;
+        return result;
+    }
 
     internal ReplayRequest(ReplayIntent intent, string extension, string source, string destination = "", string query = "")
     {
@@ -81,7 +96,7 @@ internal sealed class ReplayRequest
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 720) return null;
         text = text.Trim();
-        if (prior != null && (prior.Writes || prior.Intent == ReplayIntent.Find))
+        if (prior != null && prior.RequiredColumns == null && (prior.Writes || prior.Intent == ReplayIntent.Find))
         {
             var follow = Follow.Match(text);
             if (prior.Intent == ReplayIntent.Find && follow.Success)

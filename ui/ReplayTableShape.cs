@@ -13,7 +13,8 @@ namespace ReflexCore.Studio;
 // display a header value, infer a delimiter or accept a partial final row.
 internal sealed class ReplayTableShape
 {
-    const int MaxColumns = 256, MaxRows = 65536, MaxFieldChars = 65536;
+    internal const int MaxColumns = 256;
+    const int MaxRows = 65536, MaxFieldChars = 65536;
     static readonly UTF8Encoding Utf8 = new(false, true);
     readonly List<byte[]> names = new();
     // At most (65,536 - 1) * 32 bytes per example. This locates a bad
@@ -154,7 +155,12 @@ internal sealed class ReplayTableShape
     {
         string problem = Difference(second) ?? Difference(third);
         if (problem != null) throw new InvalidDataException(problem);
-        var rule = new ReplayColumnRule(Series, second.Series, third.Series);
+        return Bind(ReplayColumnRule.Learn(Series, second.Series, third.Series));
+    }
+
+    internal ReplayColumnRule Bind(string columns)
+    {
+        var rule = new ReplayColumnRule(Series, columns);
         Series = null;
         return rule;
     }

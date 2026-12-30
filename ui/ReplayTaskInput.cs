@@ -28,7 +28,14 @@ public sealed partial class StudioWindow
                 finally { InPicker = false; }
             }
 
-            void AcceptDrop(TextBox input, Action<string> accept, string hint)
+            void AcceptDrop(TextBox input, Action<string> accept, string hint) =>
+                AcceptFiles(input, paths =>
+                {
+                    if (paths.Length != 1) throw new InvalidDataException();
+                    accept(paths[0]);
+                }, hint);
+
+            void AcceptFiles(UIElement input, Action<string[]> accept, string hint)
             {
                 input.AllowDrop = true;
                 input.PreviewDragOver += (_, e) =>
@@ -45,9 +52,9 @@ public sealed partial class StudioWindow
                     if (!desk.CanSwitch || (e.AllowedEffects & DragDropEffects.Copy) == 0) return;
                     try
                     {
-                        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] paths && paths.Length == 1)
+                        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] paths)
                         {
-                            accept(paths[0]);
+                            accept(paths);
                             e.Effects = DragDropEffects.Copy;
                             return;
                         }
@@ -86,19 +93,21 @@ public sealed partial class StudioWindow
 
             void SaveTaskFile()
             {
-                if (!desk.CanSwitch || Previous == null || plan == null || plan.ApprovedRule != null) return;
+                if (!desk.CanSwitch || plan?.Template is not ReplayRequest task) return;
                 try
                 {
                     var dialog = new Microsoft.Win32.SaveFileDialog
                     {
                         Title = "Save file task without personal paths or selections",
                         Filter = TaskFilter, DefaultExt = ".txt", AddExtension = true, OverwritePrompt = false,
-                        FileName = $"Replay {Previous.Intent} {Previous.Extension.TrimStart('.')}.txt",
+                        FileName = $"Replay {task.Intent} {task.Extension.TrimStart('.')}.txt",
                         RestoreDirectory = true, DereferenceLinks = false
                     };
                     if (!PickDialog(() => dialog.ShowDialog(desk.panel) == true)) return;
-                    ReplayTaskFile.Save(dialog.FileName, Previous);
-                    detail.Text = "Saved task. Open it on another PC to choose folders and preview new matches.";
+                    ReplayTaskFile.Save(dialog.FileName, task);
+                    detail.Text = task.RequiredColumns == null
+                        ? "Saved task. Open it on another PC to choose folders and preview new matches."
+                        : "Saved task and column checks. Choose one correct report when you reopen it. No report data was saved.";
                     saveTask.Visibility = Visibility.Collapsed;
                 }
                 catch (Exception) { detail.Text = "Task not saved. Choose a new .txt name in a local folder."; }
@@ -139,7 +148,9 @@ public sealed partial class StudioWindow
                     if (!switching && request?.Intent != ReplayIntent.Photos)
                     {
                         Invalidate();
-                        detail.Text = "Press Enter to check the selected folders before continuing.";
+                        if (reports?.Proposal != null) ReviewReports();
+                        else if (reports != null && reports.Approved == null) NeedReports();
+                        else detail.Text = "Press Enter to check the selected folders before continuing.";
                     }
                     if (!input.IsKeyboardFocused) Tail();
                 };

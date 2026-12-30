@@ -81,6 +81,8 @@ public sealed partial class StudioWindow
                 {
                     if (switching) return;
                     draft = null;
+                    reports = null;
+                    chooseReports.Visibility = Visibility.Collapsed;
                     suggestions.Visibility = Visibility.Visible;
                     fields.Visibility = Visibility.Collapsed;
                     Invalidate();
@@ -97,6 +99,10 @@ public sealed partial class StudioWindow
                 openTask.ToolTip = "Review a task saved as a .txt file. You can also drop the file on the task box.";
                 examples.Children.Add(openTask);
                 AcceptDrop(ask, OpenTaskFile, "Drop one ReflexReplay .txt task here.");
+                chooseReports = desk.Button("Teach with 3 reports…", ChooseReports);
+                chooseReports.Visibility = Visibility.Collapsed;
+                AcceptFiles(chooseReports, CheckReports, "Drop CSV or TSV examples here.");
+                examples.Children.Add(chooseReports);
                 again = desk.Button("Repeat", () => Open(Title(Previous), Previous));
                 again.Visibility = Visibility.Collapsed;
                 examples.Children.Add(again);
@@ -160,7 +166,8 @@ public sealed partial class StudioWindow
                     catch (Exception) { detail.Text = "Open Settings → System → Storage to review temporary files."; }
                 });
                 saveTask = desk.Button("Save task…", SaveTaskFile);
-                foreach (var b in new[] { apply, review, collect, show, storage, saveTask }) actions.Children.Add(b);
+                useReports = desk.Button("Use rule & preview", UseReports, true);
+                foreach (var b in new[] { apply, useReports, review, collect, show, storage, saveTask }) actions.Children.Add(b);
                 Space(card, actions, 8);
                 Space(work, desk.studio.LivingCard(card), 14);
                 Invalidate();
@@ -185,7 +192,7 @@ public sealed partial class StudioWindow
                 files.SetResourceReference(StyleProperty, work.Visibility == Visibility.Visible ? "LivingPrimary" : "LivingButton");
                 recording.SetResourceReference(StyleProperty, work.Visibility == Visibility.Visible ? "LivingButton" : "LivingPrimary");
                 if (work.Visibility == Visibility.Visible && !desk.DoingTask && plan?.ApprovedRule != null &&
-                    !ReferenceEquals(plan.ApprovedRule, desk.reference)) Invalidate();
+                    !ReferenceEquals(plan.ApprovedRule, ActiveRule)) Invalidate();
             }
 
             void ShowMode(bool tasks)
@@ -222,11 +229,17 @@ public sealed partial class StudioWindow
 
             void UpdateRule()
             {
-                bool offered = desk.reference?.Mode == ReplayFileLessonMode.StableColumns &&
-                    request?.Intent == ReplayIntent.Copy && request.Extension is ".csv" or ".tsv";
+                bool table = draft != null && request?.Intent == ReplayIntent.Copy && request.Extension is ".csv" or ".tsv";
+                bool offered = table && reports == null && desk.reference?.Mode == ReplayFileLessonMode.StableColumns;
                 restrict.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
                 if (!offered) restrict.IsChecked = false;
                 else restrict.ToolTip = desk.reference.Description;
+                chooseReports.Visibility = table && !offered ? Visibility.Visible : Visibility.Collapsed;
+                chooseReports.Content = reports?.Approved != null ? "Rule active  ·  Change reference…" :
+                    request?.RequiredColumns != null ? "Choose reference…" : "Teach with 3 reports…";
+                chooseReports.ToolTip = reports?.Approved?.Description ?? (request?.RequiredColumns != null
+                    ? "Choose or drop one correct local report to set the column names, fixed values and row count."
+                    : "Choose or drop three correct CSV or TSV reports. Review which columns may change.");
             }
 
             void Invalidate()
@@ -234,7 +247,7 @@ public sealed partial class StudioWindow
                 plan = null;
                 cleanup = false;
                 lastPhoto = null;
-                saveTask.Visibility = toggleSelection.Visibility = collect.Visibility = Visibility.Collapsed;
+                useReports.Visibility = saveTask.Visibility = toggleSelection.Visibility = collect.Visibility = Visibility.Collapsed;
                 ClearGallery();
                 apply.IsEnabled = true;
                 results.ItemsSource = null;
@@ -253,6 +266,8 @@ public sealed partial class StudioWindow
                     ask.Text = draft = text;
                     suggestions.Visibility = Visibility.Collapsed;
                     request = next;
+                    reports = next.RequiredColumns == null ? null : new ReportReview();
+                    restrict.IsChecked = false;
                     if (!next.FromSearch)
                     {
                         lastSearch = null;
@@ -271,7 +286,8 @@ public sealed partial class StudioWindow
                 if (imported)
                 {
                     status.Text = "Review imported task";
-                    detail.Text = "Check folders on this PC. Preview builds a fresh list before you choose any files.";
+                    detail.Text = reports == null ? "Check folders on this PC. Preview builds a fresh list before you choose any files." :
+                        "This copy requires a report check. Choose one correct CSV or TSV to set the local reference.";
                     return;
                 }
                 Preview();
@@ -290,6 +306,12 @@ public sealed partial class StudioWindow
                 Invalidate();
                 if (request == null) return;
                 if (PreviewWeb()) return;
+                if (reports != null && reports.Approved == null)
+                {
+                    if (reports.Proposal != null) ReviewReports();
+                    else NeedReports();
+                    return;
+                }
                 if (string.IsNullOrWhiteSpace(from.Text) || request.Writes && string.IsNullOrWhiteSpace(to.Text))
                 {
                     status.Text = "Choose " + (string.IsNullOrWhiteSpace(from.Text) ? "a source" : "a destination");
@@ -332,15 +354,17 @@ public sealed partial class StudioWindow
             async void Run(bool write)
             {
                 if (!desk.CanSwitch || request == null || write && (plan == null ||
-                    plan.ApprovedRule != null && !ReferenceEquals(plan.ApprovedRule, desk.reference))) return;
+                    !ReferenceEquals(plan.ApprovedRule, ActiveRule))) return;
+                var rule = ActiveRule;
+                if (reports != null && rule == null) return;
                 using var job = StartJob();
                 var progress = new Progress<string>(text => { if (Current(job) && !job.IsCancellationRequested) status.Text = text; });
-                var task = new ReplayRequest(request.Intent, request.Extension, from.Text, to.Text);
-                var rule = restrict.IsChecked == true ? desk.reference : null;
                 status.Text = cleanup ? "Checking selected files…" : write ? "Verifying files…" : "Scanning local files…";
                 detail.Text = cleanup ? "Stop prevents further removals." : write ? "Stop keeps completed files." : "No files changed.";
                 try
                 {
+                    var task = request.WithFolders(from.Text, to.Text);
+                    if (rule != null) task = task.RequireColumns(rule.Columns);
                     if (cleanup) await Task.Run(() => plan.RemoveSelected(job.Token));
                     else if (write) await Task.Run(() => plan.Apply(progress, job.Token));
                     else
@@ -367,11 +391,13 @@ public sealed partial class StudioWindow
                         again.Content = task.Intent == ReplayIntent.Measure ? "Measure again" : $"Repeat {task.Intent} {task.Extension}";
                         again.ToolTip = "Preview again with fresh files. Type “same for .pdf” to change the file type.";
                         again.Visibility = Visibility.Visible;
-                        if (task.Intent is ReplayIntent.Copy or ReplayIntent.Find)
-                        {
-                            saveTask.ToolTip = "Save a reusable file task. Custom folders must be chosen again. File names and selections stay on this PC.";
-                            saveTask.Visibility = Visibility.Visible;
-                        }
+                    }
+                    if (plan.Template != null)
+                    {
+                        saveTask.ToolTip = plan.ApprovedRule == null
+                            ? "Save the task without file names, custom paths or selections."
+                            : "Save the task and column checks. On another PC choose one local reference. No report data is saved.";
+                        saveTask.Visibility = Visibility.Visible;
                     }
                 }
                 catch (Exception e)
@@ -400,6 +426,8 @@ public sealed partial class StudioWindow
                     plan.Request.Intent == ReplayIntent.Measure ? "Review cleanup in Windows Storage. Nothing was deleted." :
                     "Select a file or ask “Copy them to Desktop”.");
                 if (!written && request.FromSearch) detail.Text = "Only files from your previous search. Existing files are kept.";
+                if (!written && plan.ApprovedRule != null)
+                    detail.Text = $"{plan.Files.Count(f => f.Available)} eligible after checks. " + detail.Text;
                 if (cleanup)
                 {
                     status.Text = written ? $"{(plan.Stopped ? "Stopped   ·   " : "")}{plan.Verified} removed   ·   {plan.Failed} unconfirmed" :

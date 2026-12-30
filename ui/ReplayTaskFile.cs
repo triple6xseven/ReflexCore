@@ -12,11 +12,14 @@ namespace ReflexCore.Studio;
 internal static class ReplayTaskFile
 {
     const string Heading = "ReflexReplay 1";
+    const string CheckedHeading = "ReflexReplay 2";
     const string Role = "(Desktop|Downloads|Documents|Pictures|Choose)";
     static readonly Regex Format = new(@"\A" + Heading + @"\r?\n(?:Find (\.[a-z0-9]{1,12}) in " +
         Role + @"|Copy (\.[a-z0-9]{1,12}) from " + Role + " to " + Role + @")(\r?\n)?\z",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     static readonly UTF8Encoding Utf8 = new(false, true);
+    static readonly Regex Checked = new(@"\A" + CheckedHeading + @"\r?\nCopy (\.csv|\.tsv) from " + Role +
+        " to " + Role + @"\r?\nCheck columns ([a-z -]+)(?:\r?\n)?\z", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     static string Name(string path)
     {
@@ -38,6 +41,11 @@ internal static class ReplayTaskFile
             _ => throw new InvalidDataException()
         };
         if (!Format.IsMatch(Heading + "\n" + command)) throw new InvalidDataException();
+        if (request.RequiredColumns != null)
+        {
+            command += "\r\nCheck columns " + request.RequiredColumns;
+            if (!Checked.IsMatch(CheckedHeading + "\n" + command)) throw new InvalidDataException();
+        }
         return command;
     }
 
@@ -55,12 +63,20 @@ internal static class ReplayTaskFile
         using var handle = CreateFile(file, 0x80000000u, 1, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
         Validate(handle, false);
         using var stream = new FileStream(handle, FileAccess.Read);
-        if (stream.Length is < 1 or > 160) throw new InvalidDataException();
+        if (stream.Length is < 1 or > 4096) throw new InvalidDataException();
         using var reader = new BinaryReader(stream, Utf8, true);
         var bytes = reader.ReadBytes((int)stream.Length);
         if (bytes.LongLength != stream.Length) throw new IOException();
         var text = Utf8.GetString(bytes);
-        var match = Format.Match(text.Length > 0 && text[0] == '\ufeff' ? text.Substring(1) : text);
+        if (text.Length > 0 && text[0] == '\ufeff') text = text.Substring(1);
+        var report = Checked.Match(text);
+        if (report.Success)
+        {
+            var r = report.Groups;
+            return new ReplayRequest(ReplayIntent.Copy, r[1].Value, Local(r[2].Value), Local(r[3].Value))
+                .RequireColumns(r[4].Value);
+        }
+        var match = Format.Match(text);
         if (!match.Success) throw new InvalidDataException();
         var g = match.Groups;
         return g[1].Success
@@ -70,7 +86,8 @@ internal static class ReplayTaskFile
 
     internal static void Save(string path, ReplayRequest request) => InFolder(path, file =>
     {
-        byte[] bytes = Utf8.GetBytes(Heading + "\r\n" + Describe(request) + "\r\n");
+        string version = request.RequiredColumns == null ? Heading : CheckedHeading;
+        byte[] bytes = Utf8.GetBytes(version + "\r\n" + Describe(request) + "\r\n");
         using var handle = CreateFile(file, 0xc0010000u, 0, IntPtr.Zero, 1, OpenLink, IntPtr.Zero);
         Validate(handle, false);
         using var stream = new FileStream(handle, FileAccess.ReadWrite);

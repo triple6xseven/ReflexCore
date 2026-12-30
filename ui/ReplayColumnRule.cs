@@ -97,27 +97,21 @@ internal sealed class ReplayColumnRule
     readonly Format[] variable;
     readonly int rows;
     internal string Description { get; }
+    internal string Columns { get; }
 
-    internal ReplayColumnRule(Sample a, Sample b, Sample c)
+    // Transfer only what to compare at each position. The receiving user
+    // supplies the header, row count and fixed values with one local report.
+    internal static string Learn(Sample a, Sample b, Sample c)
     {
-        rows = a.Rows;
-        if (b.Rows != rows || c.Rows != rows)
+        if (b.Rows != a.Rows || c.Rows != a.Rows)
             throw new InvalidDataException("Choose three reports with the same number of data rows.");
-        fixedValues = new byte[a.Values.Length][];
-        variable = new Format[fixedValues.Length];
-        var required = new List<int>();
-        var changing = new List<int>();
-        var dot = new List<int>();
-        var comma = new List<int>();
-        bool anchor = false;
-        for (int i = 0; i < fixedValues.Length; i++)
+        var roles = new string[a.Values.Length];
+        for (int i = 0; i < roles.Length; i++)
         {
             bool ab = a.Values[i].SequenceEqual(b.Values[i]), ac = a.Values[i].SequenceEqual(c.Values[i]);
             if (ab && ac)
             {
-                fixedValues[i] = a.Values[i];
-                required.Add(i + 1);
-                anchor |= (a.Formats[i] & Format.Blank) == 0;
+                roles[i] = "fixed";
                 continue;
             }
             if (ab || ac || b.Values[i].SequenceEqual(c.Values[i]))
@@ -129,18 +123,59 @@ internal sealed class ReplayColumnRule
             {
                 if ((a.Formats[i] & b.Formats[i] & c.Formats[i] & Format.Text) == 0)
                     throw new InvalidDataException($"Column {i + 1} switches between numbers and text. Check the examples.");
-                changing.Add(i + 1);
-                variable[i] = Format.Text;
+                roles[i] = "nonblank";
             }
             else
             {
                 if (observed == (Format.Dot | Format.Comma))
                     throw new InvalidDataException($"Column {i + 1} mixes decimal separators. Use one format.");
-                (observed == Format.Comma ? comma : dot).Add(i + 1);
-                variable[i] = observed == Format.Comma ? Format.Comma : Format.Dot;
+                roles[i] = observed == Format.Comma ? "number-comma" : "number-dot";
             }
         }
-        if (required.Count == fixedValues.Length) throw new InvalidDataException("All values match. Use CSV / TSV data for an exact table check.");
+        if (roles.All(role => role == "fixed")) throw new InvalidDataException("All values match. Use CSV / TSV data for an exact table check.");
+        return string.Join(" ", roles);
+    }
+
+    internal static string[] ParseColumns(string columns)
+    {
+        var roles = columns?.Split(' ');
+        if (roles == null || roles.Length > ReplayTableShape.MaxColumns || roles.All(role => role == "fixed") ||
+            roles.Any(role => role is not ("fixed" or "nonblank" or "number-dot" or "number-comma")))
+            throw new InvalidDataException("Invalid report check.");
+        if (!roles.Contains("fixed")) throw new InvalidDataException("Keep at least one unchanged column with a value in every row.");
+        return roles;
+    }
+
+    internal ReplayColumnRule(Sample a, string columns)
+    {
+        string[] roles = ParseColumns(columns);
+        if (roles.Length != a.Values.Length)
+            throw new InvalidDataException($"Choose a report with {roles.Length} columns.");
+        Columns = columns;
+        rows = a.Rows;
+        fixedValues = new byte[roles.Length][];
+        variable = new Format[roles.Length];
+        var required = new List<int>();
+        var changing = new List<int>();
+        var dot = new List<int>();
+        var comma = new List<int>();
+        bool anchor = false;
+        for (int i = 0; i < roles.Length; i++)
+        {
+            switch (roles[i])
+            {
+                case "fixed":
+                    fixedValues[i] = a.Values[i];
+                    required.Add(i + 1);
+                    anchor |= (a.Formats[i] & Format.Blank) == 0;
+                    break;
+                case "nonblank": changing.Add(i + 1); variable[i] = Format.Text; break;
+                case "number-comma": comma.Add(i + 1); variable[i] = Format.Comma; break;
+                case "number-dot": dot.Add(i + 1); variable[i] = Format.Dot; break;
+            }
+            string error = Problem(i, fixedValues[i], a.Values[i], a.Formats[i]);
+            if (error != null) throw new InvalidDataException(error);
+        }
         if (!anchor) throw new InvalidDataException("Keep at least one unchanged column with a value in every row.");
         fixedCells = a.Cells.Select((cell, index) =>
             fixedValues[index % fixedValues.Length] == null ? null : cell.Digest).ToArray();

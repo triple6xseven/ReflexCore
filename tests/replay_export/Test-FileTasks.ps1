@@ -201,6 +201,63 @@ try {
     Assert-Task ((Get-PlanField $rp Verified) -eq 1 -and (Get-PlanField $rp Failed) -eq 1 -and
         [IO.File]::ReadAllText("$dest\new.csv") -ceq [IO.File]::ReadAllText($new) -and
         !(Test-Path -LiteralPath "$dest\invalid.csv") -and !(Test-Path -LiteralPath "$dest\changed.csv")) 'Reused stale approval.'
+    Assert-Task ($null -eq (Read-Value $rp Template)) 'Partially failed copy offered a template.'
+    [IO.File]::WriteAllText($changed,"sku,price" + [Environment]::NewLine + "001,5")
+    $clean=Read-Plan $csv
+    $restrict=$plan.GetMethod('RestrictAsync',$i)
+    $restrict.Invoke($clean,@($rule,$none)).GetAwaiter().GetResult() | Out-Null
+    Assert-Task ($null -eq (Read-Value $clean Template)) 'Unconfirmed preview offered a template.'
+    Invoke-Plan $clean
+    $recipe=Read-Value $clean Template
+    $reportFile=Join-Path $dir 'check.txt'
+    $null=$saveTask.Invoke($null,@([string]$reportFile,$recipe))
+    $scriptText=[IO.File]::ReadAllText($reportFile)
+    $expected=@('ReflexReplay 2','Copy .csv from Choose to Choose','Check columns fixed number-dot','') -join [Environment]::NewLine
+    Assert-Task ($scriptText -ceq $expected) 'The portable check lost a role or exposed example data.'
+    $imported=$loadTask.Invoke($null,@([string]$reportFile))
+    $roles=Read-Value $imported RequiredColumns
+    Assert-Task ($roles -ceq 'fixed number-dot' -and !(Read-Request 'same for .txt' $imported)) 'Unfiltered follow-up from a checked copy.'
+    foreach($bad in 'fixed','fixed fixed','number-dot nonblank','fixed any','fixed  number-dot',('fixed '*256+'number-dot')) {
+        [IO.File]::WriteAllText($privateFile,$expected.Replace('fixed number-dot',$bad))
+        try { $null=$loadTask.Invoke($null,@([string]$privateFile)); throw 'Invalid roles were accepted.' }
+        catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+        $count++
+    }
+    foreach($bad in $expected.Replace('.csv','.ipa'),$expected.Replace('2','1'),$expected.Split([char]10)[0],($expected+'Copy .csv from Downloads to Desktop')) {
+        [IO.File]::WriteAllText($privateFile,$bad)
+        try { $null=$loadTask.Invoke($null,@([string]$privateFile)); throw 'Incomplete or invalid checked task accepted.' }
+        catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+        $count++
+    }
+    # Bind different names, row count and identifiers from one local TSV.
+    $refPath=Join-Path $dir 'reference.tsv'
+    $bindRule=$lesson.GetMethod('BindAsync',$s)
+    foreach($bad in @("id`tscore`n010`tbroken","a`tb`tc`n01`t2`t3","code`tcount`n`t2")) {
+        [IO.File]::WriteAllText($refPath,$bad)
+        try { $null=$bindRule.Invoke($null,@([string]$refPath,$roles,$none)).GetAwaiter().GetResult(); throw 'Incompatible reference accepted.' }
+        catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+        $count++
+    }
+    [IO.File]::WriteAllText($refPath,"code`tcount`n010`t2`n011`t3")
+    $proposal=$bindRule.Invoke($null,@([string]$refPath,$roles,$none)).GetAwaiter().GetResult()
+    $rebound=$proposal.Approve()
+    [IO.File]::WriteAllText("$from\good.csv","code,count`n010,22.5`n011,13")
+    [IO.File]::WriteAllText("$from\lost.csv","code,count`n10,22.5`n011,13")
+    $task=$request.GetMethod('WithFolders',$i).Invoke($imported,@([string]$from,[string]$dest))
+    $fresh=$plan.GetMethod('Preview',$s).Invoke($null,@($task,$null,$none))
+    try { Invoke-Plan $fresh;throw 'Unbound template permitted copying.' }
+    catch {if($_.Exception.GetBaseException() -isnot [InvalidOperationException]){throw}}
+    Assert-Task (!(Test-Path -LiteralPath "$dest\good.csv")) 'Copy before review.'
+    $wrong=$bindRule.Invoke($null,@([string]$refPath,'fixed nonblank',$none)).GetAwaiter().GetResult().Approve()
+    try { $restrict.Invoke($fresh,@($wrong,$none)).GetAwaiter().GetResult() | Out-Null;throw 'Required rule was weakened.' }
+    catch {if($_.Exception.GetBaseException() -isnot [InvalidOperationException]){throw}}
+    $restrict.Invoke($fresh,@($rebound,$none)).GetAwaiter().GetResult() | Out-Null
+    $accepted=@((Get-PlanField $fresh Files) | Where-Object Selected)
+    Assert-Task ($accepted.Count -eq 1 -and $accepted[0].Name -ceq 'good.csv') 'Local reference was ignored.'
+    Invoke-Plan $fresh
+    Assert-Task ((Get-PlanField $fresh Verified) -eq 1 -and (Read-Value (Read-Value $fresh Template) RequiredColumns) -ceq $roles -and
+        [IO.File]::ReadAllText("$dest\good.csv") -ceq [IO.File]::ReadAllText("$from\good.csv") -and
+        !(Test-Path -LiteralPath "$dest\lost.csv")) 'The transferred check failed.'
     1..29 | ForEach-Object { [IO.File]::WriteAllBytes("$nested\item-$_",[byte[]]::new($_)) }
     $size = Read-Request 'measure temp'
     $custom = $request.GetConstructors($i)[0].Invoke(@($request.GetProperty('Intent',$i).GetValue($size,$null),'',[string]$nested,'',''))

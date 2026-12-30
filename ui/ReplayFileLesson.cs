@@ -111,6 +111,7 @@ internal sealed class ReplayFileLesson
     readonly ReplayColumnRule rule;
     internal ReplayFileLessonMode Mode { get; }
     internal string Description => rule?.Description;
+    internal string Columns => rule?.Columns;
 
     ReplayFileLesson(ReplayFileLessonMode mode, string[] paths, Sample[] samples, ReplayColumnRule rule = null)
     {
@@ -303,6 +304,19 @@ internal sealed class ReplayFileLesson
         }
         var rule = samples[0].Table.Infer(samples[1].Table, samples[2].Table);
         return new Proposal(new ReplayFileLesson(mode, paths, samples, rule));
+    }
+
+    internal static async Task<Proposal> BindAsync(string path, string columns, CancellationToken stop)
+    {
+        const ReplayFileLessonMode mode = ReplayFileLessonMode.StableColumns;
+        ReplayColumnRule.ParseColumns(columns);
+        var read = await Pair(path, mode, null, stop).ConfigureAwait(false);
+        stop.ThrowIfCancellationRequested();
+        var sample = read.Sample;
+        if (sample?.Table == null) throw new InvalidDataException("Choose a stable local CSV or TSV report.");
+        if (sample.Table.Error != null) throw new InvalidDataException(sample.Table.Error);
+        var rule = sample.Table.Bind(columns);
+        return new Proposal(new ReplayFileLesson(mode, new[] { path }, new[] { sample }, rule));
     }
 
     internal Task<ReplayFileCheck>[] StartChecks(string[] paths, CancellationToken stop)

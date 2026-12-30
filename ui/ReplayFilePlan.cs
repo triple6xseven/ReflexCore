@@ -49,6 +49,17 @@ internal sealed partial class ReplayFilePlan
     int consumed;
     internal ReplayFileLesson ApprovedRule { get; private set; }
 
+    internal ReplayRequest Template
+    {
+        get
+        {
+            if (Stopped || Partial || Failed != 0 || Files.Count == 0) return null;
+            if (Request.Intent == ReplayIntent.Find) return Request;
+            if (Request.Intent != ReplayIntent.Copy || Verified == 0) return null;
+            return ApprovedRule == null ? Request : Request.RequireColumns(ApprovedRule.Columns);
+        }
+    }
+
     ReplayFilePlan(ReplayRequest request) => Request = request;
 
     internal static string Size(long bytes)
@@ -106,7 +117,7 @@ internal sealed partial class ReplayFilePlan
             : new[] { Folder(request.Source) };
         if (roots.Length == 0) throw new DirectoryNotFoundException();
         string dest = request.Writes ? Folder(request.Destination) : "";
-        var plan = new ReplayFilePlan(new(request.Intent, request.Extension, request.Source, dest));
+        var plan = new ReplayFilePlan(request.WithFolders(request.Source, dest));
         if (measure) plan.PrepareCacheReview(roots);
         if (request.Writes && (roots.Any(r => Same(r, dest)) || !InFolder(dest, h => plan.destination = h)))
             throw new InvalidDataException();
@@ -249,6 +260,7 @@ internal sealed partial class ReplayFilePlan
     internal async Task RestrictAsync(ReplayFileLesson rule, CancellationToken stop)
     {
         if (rule?.Mode != ReplayFileLessonMode.StableColumns || Request.Intent != ReplayIntent.Copy ||
+            Request.RequiredColumns != null && Request.RequiredColumns != rule.Columns ||
             Request.Extension is not (".csv" or ".tsv") || Interlocked.CompareExchange(ref consumed, 2, 0) != 0)
             throw new InvalidOperationException();
         var candidates = Files.Where(f => f.Available).ToArray();
@@ -328,7 +340,8 @@ internal sealed partial class ReplayFilePlan
 
     internal void Apply(IProgress<string> progress, CancellationToken stop)
     {
-        if (!Request.Writes || Interlocked.Exchange(ref consumed, 1) != 0) throw new InvalidOperationException();
+        if (!Request.Writes || Request.RequiredColumns != null && ApprovedRule?.Columns != Request.RequiredColumns ||
+            Interlocked.Exchange(ref consumed, 1) != 0) throw new InvalidOperationException();
         var selected = Files.Where(f => f.Available && f.Selected).ToArray();
         if (selected.Length == 0 || ApprovedRule != null && selected.Any(f => f.ReviewedDigest == null))
             throw new InvalidDataException();
