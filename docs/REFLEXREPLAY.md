@@ -23,25 +23,42 @@ Use **Play + check** to catch regressions in a repeatable desktop task, such as 
 3. Reset the application to a visibly different starting state. Select **Play + check**, then switch to the same window. Replay checks that the current view differs from the expected result and sends the take once. It then looks for at least three fresh matching frames spanning 1.25 seconds. A mismatch starts the count over. An uncertain result never triggers another click.
 4. Read the visual and file results separately. An app can display the right confirmation while writing an incomplete file. A file can match even when a clock, animation or focus highlight changes the window. **Worked** and **Missed** remain your decisions.
 
+**On this branch**, adding a file check keeps both checks active for 5.5 seconds after playback. Build 35 can report two matches that occurred at different times. Here is how to read the new messages.
+
+| What Replay reports | What you can conclude |
+| --- | --- |
+| Screen matched between matching file reads | A matching frame fell between two stable reads of the expected bytes. The writer is unknown. |
+| Screen no longer matches | An earlier view matched, then the window showed a different result. Check the report number. |
+| File no longer matches | The file initially matched and later readings differed. Check the saved contents. |
+| No joint result | The checks could not establish the timing or one of them failed. An unverified channel means there was insufficient evidence. |
+
 Use a nonempty, deterministic file on a fixed local drive, up to 4 MiB. Linked files, cloud placeholders and changing paths are unsuitable. Replay compares the file identity, last write time and contents across two reads at least 1.25 seconds apart. A match establishes byte equality at the selected path during those reads. Replay cannot identify which program wrote the file or predict later changes.
 
 The visual check compares quantized pixels in the client at up to 320 pixels wide. Use static views with a clear change. A countdown, blinking caret or an elapsed time such as the one in the offline exercise can prevent a match. If the last click landed on a recognized small pushbutton, Studio explicitly excludes that button's area to ignore hover. Use a separate result indicator. A screen match alone cannot verify disk state.
 
 The playback reference lives only in this open panel. **Forget view**, changing the preset or window, replacing the recording, or closing the panel discards the visual fingerprints and the attached file reference. These checks do not save screenshots, upload data, or teach a model automatically.
 
-**Keep the layout fixed for ordinary playback.** Replay follows positions and control classes. Two buttons of the same class can swap places. If the interface changed, inspect it and record again. A visual match and a file match during ordinary playback can occur at different times. Check the actual result before relying on it.
+**Keep the layout fixed for ordinary playback.** Replay follows positions and control classes. Two buttons of the same class can swap places. If the interface changed, inspect it and record again. Checking the result after a click cannot prevent a misplaced click.
 
 ## Compare exports from different apps
 
 *Source preview.* Use this read-only check when you receive the same report every week, or when you want to compare two tools that produce the same file. You can use it without recording a gesture or giving Replay control of a window.
 
-1. Expand **Compare exports**. Choose **Exact file** for a byte-for-byte copy or **CSV columns** for a recurring report with changing values.
+1. Expand **Compare exports** and choose a rule from the table below.
 2. Select **Use example…** and choose one known-good file. Leave the file in place.
 3. Select **Check exports…** and choose up to 12 other local files. Read the result beside each name. **Stop check** cancels the outstanding work. **Forget** clears the example.
 
-For example, a new row under `id,total` passes the column check. A missing value that leaves only one field, a header of `total,id` or an unfinished quote fails. A column match says nothing about whether the totals are correct.
+| Rule | When to use it | Required match |
+| --- | --- | --- |
+| **Exact file** | Verify a backup copy | File bytes, regardless of the name |
+| **CSV / TSV columns** | Check a recurring weekly report | Ordered headers and complete records. Values and row count can change. |
+| **CSV / TSV data** | Check a migration between two tools | Ordered headers, cell text and row order. Separators, optional quoting, BOM and record line endings can differ. |
 
-Use nonempty files on a local fixed drive, up to 4 MiB each. Each comparison requires two stable reads at least 1.25 seconds apart. A locked or changing file can remain unresolved. The CSV reader accepts comma-separated UTF-8, optional BOM, quoted fields and embedded newlines. It checks every record against a header of unique, nonblank names in the same order and case. It requires a data row and allows at most 256 columns, 65,536 records including the header and 65,536 characters per field.
+For example, export `id,total` as CSV in one app and as a tab-separated file in another. If `001,23` becomes ID `1` or total `230`, the columns still match. **CSV / TSV data** catches either change. Values are text, including leading zeros, spaces and embedded line breaks. There is no formula evaluation or numeric conversion.
+
+Replay points to a changed column, an incomplete record or the first record with different values when the row counts match. Record 1 is the header. A quoted newline stays inside its record. The data rule keeps a 32-byte fingerprint per record in memory (under 2 MiB per example). Cell text stays out of the results.
+
+Use nonempty files on a local fixed drive, up to 4 MiB each. Each comparison requires two stable reads at least 1.25 seconds apart. A locked or changing file can remain unresolved. The table reader accepts UTF-8 with an optional BOM, quoted fields and embedded newlines. It uses commas for `.csv` and tabs for `.tsv`. It checks every record against a header of unique, nonblank names in the same order and case. It requires a data row and allows at most 256 columns, 65,536 records including the header and 65,536 characters per field.
 
 Replay keeps a fingerprint and local file identity in memory. It rejects the original sample as its own test. Changing the comparison mode or closing the panel clears the example. There is no folder watch, upload or write to the files.
 
@@ -49,7 +66,9 @@ Replay keeps a fingerprint and local file identity in memory. It rejects the ori
 
 *Developer lab.* The [Windows exercise](../tests/replay_export/README.md) opens a disposable Replay library and two independently implemented test apps. Show one click on **Export** for report 042. Each new window and layout needs its own expected result and a fresh **Preview target**. The preview locates the button without sending input. If it says **Ready**, choose **Export once** and return to the test app. **Esc**, **Stop** and manual takeover remain available.
 
-The lesson keeps the intended action. It carries no coordinates, window handle, file path or authority to act. A missing or ambiguous control, changed start view or occupied output stops the attempt. Only the two pinned test binaries can receive this command. **Forget skill** clears the lesson.
+The panel shows where you taught the action and where the result is bound. The lesson identifies one teaching attempt and its app type. It carries no coordinates, window handle, file path or authority to act. Replacing the result or teaching again invalidates the preview. A missing or ambiguous control, changed start view or occupied output stops the attempt. Only the two pinned test binaries can receive this command. **Forget skill** clears the lesson.
+
+The adapters already know the meaning of the Export button and the expected report. A demonstration selects this operation. It does not teach Replay to discover unfamiliar commands or infer their effects.
 
 The lab checks both channels for up to 5.5 seconds after one dispatch. A joint observation requires a matching frame between stable, matching file reads and fresh evidence at the end. A transient banner followed by a late export can leave the result unestablished. Another program can write identical bytes. Only the [separate lab assessment](SKILL-TRANSFER.md#owned-desktop-study) checks which fixture accepted an action and what it published.
 

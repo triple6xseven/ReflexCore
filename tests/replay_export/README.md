@@ -1,5 +1,7 @@
 # Try one demonstrated Export in two Windows apps
 
+See the [Windows results](RESULTS.md) for the button swap, timing counterexample, independently checked exports, failed transfer criterion and run identities.
+
 This source-only exercise loads the real [ReflexReplay panel](../../docs/REFLEXREPLAY.md) with a disposable preset library. The normal recorder still follows gestures. The separate lab command re-identifies one specific Export action on report 042. A new layout needs a new result reference. The second app does **not** need another demonstration of the click.
 
 ## Build and isolate the test
@@ -21,6 +23,18 @@ $exercise = @{ StudioRoot=$repo; Assembly=$dll; ScratchParent=$scratch; Interact
 ```
 
 These last two checks use reflection and ordinary test files. They need no interactive permission. The following exercises use an actual desktop. Use an isolated test session. Leave the test window uncovered during capture. **Esc** stops an attempt. Do not mix in real data or a second controller. The launcher prints a new directory and free space for each run. Keep receipts private. Close the lab and its fixtures before retiring disposable output.
+
+## Check real exports without granting input
+
+Start the manual exercise below. In **Compare exports**, select a rule before choosing **Use example…**. You can compare your own local reports without choosing a target window. For a small synthetic migration check, create these three files in the new scratch directory.
+
+```powershell
+Set-Content -LiteralPath "$scratch/expected.csv" -Value "id,total`r`n001,23" -Encoding UTF8
+Set-Content -LiteralPath "$scratch/converted.tsv" -Value "id`ttotal`r`n001`t23" -Encoding UTF8
+Set-Content -LiteralPath "$scratch/changed.tsv" -Value "id`ttotal`r`n1`t23" -Encoding UTF8
+```
+
+In **CSV / TSV columns**, both TSV reports match the example. In **CSV / TSV data**, only `converted.tsv` matches. The other tool dropped leading zeros. Switching rules clears the reference, so select `expected.csv` again. **Exact file** rejects both conversions because the separators changed. These are deterministic read-only comparisons. They never supply training labels.
 
 ## Manually check the changed layout
 
@@ -80,7 +94,7 @@ $pin = Join-Path $scratch ((Split-Path $run -Leaf) + '.inputs.json')
 
 Teach one Export in the original Forms window. The top button authorizes **one group** at a time. Each group uses a fresh process. The harness selects that exact window, supplies the app-specific correct view and file reference, runs preview and uses the same one-shot transport as the manual exercise. It never clicks through system file dialogs. A separate assessor reopens the bytes and reads the fixture journal. A manual interruption can leave **Continue at case** available. Only the next case can start. Keep a failed or incomplete session out of fitting.
 
-After all groups finish, close the two windows. Inspect the session locally.
+After all groups finish, close the two windows. Inspect the session locally. New lab sessions require a single accepted teaching action in the separate Forms journal. Each later attempt must refer to the same demonstration, even after switching app or layout. The link stays in local attempt receipts. The Rust policies never see it. Previously captured sessions without this field report `one_shared_demonstration_checked = false` and cannot retrospectively establish that link.
 
 ```powershell
 $measure = @{
@@ -92,6 +106,7 @@ $measure = @{
 }
 $review = ./tests/replay_export/Measure-Panel.ps1 @measure | ConvertFrom-Json
 $review.inspection
+$review.one_shared_demonstration_checked
 $review.groups
 ```
 
