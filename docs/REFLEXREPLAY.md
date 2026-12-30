@@ -45,8 +45,8 @@ The playback reference lives only in this open panel. **Forget view**, changing 
 *Source preview.* Use this read-only check when you receive the same report every week, or when you want to compare two tools that produce the same file. You can use it without recording a gesture or giving Replay control of a window.
 
 1. Expand **Compare exports** and choose a rule from the table below.
-2. Select **Use example…** and choose one known-good file. Leave the file in place.
-3. Select **Check exports…** and choose up to 12 other local files. Read the result beside each name. **Stop check** cancels the outstanding work. **Forget** clears the example.
+2. Select **Use example…** for one known-good file. For **Stable columns**, select **Choose 3 files…**, pick three correct reports together and check the proposed rule. Column numbers start at 1. Select **Use rule** only if it describes what you want to check.
+3. Select **Check exports…** and choose up to 12 other local files. Read the result beside each name. **Stop check** cancels the outstanding work. **Forget** clears the rule and examples.
 
 Replay reads one file at a time and uses the wait between reads to check other files. Each file gets its own 5.5-second limit once its check starts. Results stay in selection order. A match for one file says nothing about when the other reports were saved.
 
@@ -55,6 +55,7 @@ Replay reads one file at a time and uses the wait between reads to check other f
 | **Exact file** | Verify a backup copy | File bytes, regardless of the name |
 | **CSV / TSV columns** | Check a recurring weekly report | Ordered headers and complete records. Values and row count can change. |
 | **CSV / TSV data** | Check a migration between two tools | Ordered headers, cell text and row order. Separators, optional quoting, BOM and record line endings can differ. |
+| **Stable columns** | Check a price update against three correct lists | Same ordered headers, row count and fixed columns. Changing columns must follow the rule you reviewed. |
 
 For example, export `id,total` as CSV in one app and as a tab-separated file in another. If `001,23` becomes ID `1` or total `230`, the columns still match. **CSV / TSV data** catches either change. Values are text, including leading zeros, spaces and embedded line breaks. There is no formula evaluation or numeric conversion.
 
@@ -62,7 +63,17 @@ Replay points to a changed column, an incomplete record or the first record with
 
 Use nonempty files on a local fixed drive, up to 4 MiB each. Each comparison requires two stable reads at least 1.25 seconds apart. A locked or changing file can remain unresolved. The table reader accepts UTF-8 with an optional BOM, quoted fields and embedded newlines. It uses commas for `.csv` and tabs for `.tsv`. It checks every record against a header of unique, nonblank names in the same order and case. It requires a data row and allows at most 256 columns, 65,536 records including the header and 65,536 characters per field.
 
-Replay keeps a fingerprint and local file identity in memory. It rejects the original sample as its own test. Changing the comparison mode or closing the panel clears the example. There is no folder watch, upload or write to the files.
+Replay keeps fingerprints and local file identities in memory. It rejects each original sample as its own test. Changing the comparison mode or closing the panel clears the examples. There is no folder watch, upload or write to the files.
+
+### Learn which columns can change
+
+Choose three price lists with the same products in the same order and three different sets of prices. For columns `sku,name,price`, the proposal should keep columns 1 and 2 fixed and allow numbers in column 3. A TSV from a different tool can now pass even with new prices. A missing leading zero, a missing item or a blank price fails. [Try it with sample files](../tests/replay_export/README.md#check-a-price-update).
+
+- A column stays fixed when its complete sequence of values matches across all three reports. At least one fixed column must have a value in every row.
+- A changing column needs three distinct sequences with no blank cells. If two agree and one differs, Replay asks for clearer examples. If everything agrees, choose **CSV / TSV data**.
+- Numeric columns accept digits with an optional leading minus. Decimal fractions need digits on both sides of the separator. Use the same decimal separator across examples. Whole numbers alone imply a dot. If every report has some text in a changing column, the proposal allows any nonblank value there. A switch between numeric-only and mixed or text examples requires review with new examples.
+
+These are deterministic checks of structure and format. A valid number can still be the wrong price. Changing two prices between products can pass. The rule cannot infer units or appropriate ranges. Submitting a new set of examples discards the previous rule, even if the new check stops. Cancelling the file picker leaves it intact. No model is trained and no actions are recorded.
 
 ## Teach Export in two test apps
 

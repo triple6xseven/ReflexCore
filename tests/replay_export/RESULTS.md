@@ -21,6 +21,24 @@ SHA-256 of the measured artifacts
 - Studio DLL with overlapping waits — `7B2048F54CEC3DA45D3CA80AF08ACAE80DE11F3E7BF29024B0D45DB6CCB991E1`
 - Timing script, LF — `5382B27D7751A4C180E162BAD146E981D753D77C6024BF66B8A69164D5B7A4A2`
 
+## Price list check
+
+The [price list exercise](README.md#check-a-price-update) fixes two products in order and lets their prices change. Ten synthetic checks and their expected answers were set aside before implementing the rule. This is a functional example of constraints inferred from three reports. It does not measure learned policy transfer.
+
+| Comparison | Examples | Agreed with the price list requirement | What happened |
+|---|---:|---:|---|
+| CSV / TSV columns | 1 | 5/10 | A lost zero, renamed product, blank price, reordered list and missing row still had valid columns. |
+| CSV / TSV data | 1 | 8/10 | Both legitimate price updates changed cell text. |
+| Stable columns | 3 | 10/10 | Both new price lists and an unchanged copy passed. Seven invalid lists failed. |
+
+The first two checks behaved as specified. They answer different questions. Two later probes exposed an overly permissive rule that allowed text or an unexpected decimal comma in the price field. The revised numeric check flags both and accepts a comma when the examples use it. Those two probes are outside the original ten. Swapping two otherwise valid prices can still pass.
+
+In the Windows panel, selecting 01–03 required review before checking 04–15. The panel returned three matches, nine differences and no unresolved files. Changing modes cleared the session. On a subsequent build, cancelling the picker preserved the proposal and stopping a replacement read cleared it without a late result. The final assembly also reproduced all ten original outcomes and both extra format checks in Windows PowerShell.
+
+- Single-example checks at `8aeae41b` used the overlapping-waits DLL above.
+- Studio DLL for interactive batch verification — `57AB9D7750C839059B379127ECC6053189B7C518F7573BFA0C5ECB0A52C69BF7`
+- Studio DLL for replacement checks and final file checks — `70FAF668A7D3D6C20DAB261E3863E2F992BEC5DD295F5A176F5ECE7F67AE131D`
+
 ## What ran
 
 - **Gesture control.** With the unmodified Build 35 Studio assembly, I recorded one Export, remembered the view through Windows Graphics Capture, chose the result with the Windows file picker and previewed the gesture. Preview itself sent nothing. Ordinary playback on the original layout reached Export once. After a button swap the fixture accepted one Preview and zero Exports. Replay reported the missing evidence. On the non-overlap case the correct banner disappeared about 617 ms before file publication. Both indicators still read as matches. A follow-up change to the optional file check now detects this timing failure. See the ordinary playback comparison below.

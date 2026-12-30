@@ -21,6 +21,7 @@ internal sealed class ReplayTableShape
     const int DigestBytes = 32;
     byte[] records;
     internal string Error { get; private set; }
+    internal ReplayColumnRule.Sample Series { get; private set; }
 
     internal string Difference(ReplayTableShape other)
     {
@@ -49,18 +50,20 @@ internal sealed class ReplayTableShape
         return '\0';
     }
 
-    internal static ReplayTableShape Read(byte[] data, char delimiter, bool includeData, Stopwatch clock, CancellationToken stop)
+    internal static ReplayTableShape Read(byte[] data, char delimiter, ReplayFileLessonMode mode, Stopwatch clock, CancellationToken stop)
     {
         if (delimiter is not (',' or '\t')) throw new InvalidDataException();
         var result = new ReplayTableShape();
         int offset = data.Length >= 3 && data[0] == 0xef && data[1] == 0xbb && data[2] == 0xbf ? 3 : 0;
-        try { result.Error = result.Parse(Utf8.GetString(data, offset, data.Length - offset), delimiter, includeData, clock, stop); }
+        try { result.Error = result.Parse(Utf8.GetString(data, offset, data.Length - offset), delimiter, mode, clock, stop); }
         catch (DecoderFallbackException) { result.Error = "Expected UTF-8 text."; }
         return result;
     }
 
-    string Parse(string text, char delimiter, bool includeData, Stopwatch clock, CancellationToken stop)
+    string Parse(string text, char delimiter, ReplayFileLessonMode mode, Stopwatch clock, CancellationToken stop)
     {
+        bool includeData = mode == ReplayFileLessonMode.TableData;
+        using var series = mode == ReplayFileLessonMode.StableColumns ? new ReplayColumnRule.Builder() : null;
         var unique = new HashSet<string>(StringComparer.Ordinal);
         using var sha = SHA256.Create();
         using var digests = includeData ? new MemoryStream() : null;
@@ -107,7 +110,7 @@ internal sealed class ReplayTableShape
                 if (length > MaxFieldChars) throw new InvalidDataException();
                 if (length > 0) populated = true;
                 if (quoted && (i == text.Length || text[i++] != '"')) return $"Record {row} has an unfinished quote.";
-                if (row == 1 || includeData)
+                if (row == 1 || includeData || series != null)
                 {
                     string value = text.Substring(start, length);
                     if (quoted) value = value.Replace("\"\"", "\"");
@@ -117,6 +120,7 @@ internal sealed class ReplayTableShape
                         if (!unique.Add(value)) return $"Header {columns} repeats an earlier name.";
                         names.Add(sha.ComputeHash(Utf8.GetBytes(value)));
                     }
+                    else if (series != null) series.Write(columns - 1, value);
                     // Fixed column count plus a byte length before each decoded field
                     // keeps ["a","bc"] distinct from ["ab","c"], even across formats.
                     else writer.Write(value);
@@ -142,6 +146,16 @@ internal sealed class ReplayTableShape
         }
         if (row < 2) return "A header and at least one data record are required.";
         records = digests?.ToArray();
+        Series = series?.Finish(row - 1, sha);
         return null;
+    }
+
+    internal ReplayColumnRule Infer(ReplayTableShape second, ReplayTableShape third)
+    {
+        string problem = Difference(second) ?? Difference(third);
+        if (problem != null) throw new InvalidDataException(problem);
+        var rule = new ReplayColumnRule(Series, second.Series, third.Series);
+        Series = null;
+        return rule;
     }
 }

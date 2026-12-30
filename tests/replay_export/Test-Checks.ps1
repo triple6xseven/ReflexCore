@@ -26,6 +26,7 @@ $mode = $studio.GetType('ReflexCore.Studio.ReplayFileLessonMode', $true)
 $learn = $lesson.GetMethod('LearnAsync', [Reflection.BindingFlags]'Static,NonPublic')
 $check = $lesson.GetMethod('CheckAsync', [Reflection.BindingFlags]'Instance,NonPublic')
 $startBatch = $lesson.GetMethod('StartChecks', [Reflection.BindingFlags]'Instance,NonPublic')
+$propose = $lesson.GetMethod('ProposeAsync', [Reflection.BindingFlags]'Static,NonPublic')
 $files = New-Object 'Collections.Generic.List[string]'
 $utf8 = New-Object Text.UTF8Encoding($false)
 $none = [Threading.CancellationToken]::None
@@ -46,6 +47,15 @@ function Test-ExportCheck($Reference, $Path, [string]$Expected, $Token=$none, [s
     if ([string]$outcome.Detail -cne $Detail) { throw "Unexpected diagnostic for $Expected" }
     if ($result -cne $Expected) { throw "Expected $Expected, received $result" }
     $script:checks++
+}
+function Assert-NoRule([string[]]$Examples, [string]$Reason) {
+    try { $null = $propose.Invoke($null,@($Examples,$none)).GetAwaiter().GetResult() }
+    catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -is [IO.InvalidDataException] -and $cause.Message.StartsWith($Reason)) { $script:checks++; return }
+        throw
+    }
+    throw "Accepted an unsupported rule. Expected $Reason"
 }
 [void][IO.Directory]::CreateDirectory($paths)
 try {
@@ -90,6 +100,60 @@ try {
     }
     Test-ExportCheck $data $later 'Mismatch' -Detail 'Values first differ in record 3.'
     Test-ExportCheck $data $fewer 'Mismatch' -Detail 'Data record count changed from 2 to 1.'
+    # One explicit review permits changing amounts. It must not loosen
+    # previously fixed IDs, field boundaries, row order or table syntax.
+    [string[]]$examples = @($orders,$price,$later)
+    $draft = $propose.Invoke($null,@($examples,$none)).GetAwaiter().GetResult()
+    if ($draft.Description -cnotlike '*Columns 1, 3*Column 2*12.5*' -or
+        $draft.Description -cmatch 'notes|total|001|one,|orders' -or $draft.GetType().GetMethod('CheckAsync',[Reflection.BindingFlags]'Instance,NonPublic')) {
+        throw 'Review must describe only column numbers and constraints without authorizing checks.'
+    }
+    $template = $draft.Approve()
+    $sourceText = [IO.File]::ReadAllText($same)
+    $decimal = New-ExportExample 'decimal.tsv' ($sourceText.Replace('23','-4.25'))
+    $blank = New-ExportExample 'blank.tsv' ($sourceText.Replace('23','  '))
+    $word = New-ExportExample 'word.tsv' ($sourceText.Replace('23','unknown'))
+    $comma = New-ExportExample 'comma.tsv' ($sourceText.Replace('23','4,25'))
+    $renamed = New-ExportExample 'renamed.csv' ([IO.File]::ReadAllText($orders).Replace('One','Changed'))
+    [string[]]$candidates = @($orders,$price,$later,$decimal,$same,$blank,$word,$comma,$lost,$renamed,$reverse,$fewer)
+    $jobs = $startBatch.Invoke($template,@($candidates,$none))
+    $outcomes = @($jobs | ForEach-Object { $_.GetAwaiter().GetResult() })
+    $states = @($outcomes | ForEach-Object { $_.State.ToString() })
+    $wanted = @('Refused') * 3 + @('Confirmed') * 2 + @('Mismatch') * 7
+    if (($states -join ',') -cne ($wanted -join ',') -or $outcomes[5].Detail -cne 'Column 2 has a blank value.' -or
+        $outcomes[8].Detail -cne 'Fixed column 1 changed.' -or $outcomes[9].Detail -cne 'Fixed column 3 changed.') {
+        throw "Stable-column check returned $($states -join ',')"
+    }
+    $script:checks += $states.Count
+    Assert-NoRule @($orders) 'Choose three separate'
+    Assert-NoRule @($orders,$price,$price) 'Choose three separate'
+    $copy = New-ExportExample 'same-again.csv' ([IO.File]::ReadAllText($orders))
+    Assert-NoRule @($orders,$same,$copy) 'All values match'
+    Assert-NoRule @($orders,$price,$blank) 'Column 2 changes and has a blank'
+    Assert-NoRule @($orders,$same,$later) 'Column 2 differs in only one'
+    Assert-NoRule @($orders,$price,$word) 'Column 2 switches'
+    Assert-NoRule @($orders,$decimal,$comma) 'Column 2 mixes'
+    Assert-NoRule @($orders,$price,$fewer) 'Choose three reports with the same number'
+    # A comma is a decimal separator when demonstrated, including in
+    # quoted CSV. A switched text column remains constrained to nonblanks.
+    $first = New-ExportExample 'a.csv' "sku,price,state`n001,`"2,10`",new"
+    $second = New-ExportExample 'b.tsv' "sku`tprice`tstate`n001`t3,20`told"
+    $third = New-ExportExample 'c.tsv' "sku`tprice`tstate`n001`t4`topen"
+    $fresh = New-ExportExample 'd.tsv' "sku`tprice`tstate`n001`t5,5`tclosed"
+    $moving = New-ExportExample 'different-id.tsv' "sku`tprice`tstate`n002`t3,20`told"
+    $other = New-ExportExample 'other.tsv' "sku`tprice`tstate`n003`t4`topen"
+    Assert-NoRule @($first,$moving,$other) 'Keep at least one unchanged'
+    $proposal = $propose.Invoke($null,@(([string[]]@($first,$second,$third)),$none)).GetAwaiter().GetResult()
+    if ($proposal.Description -cnotlike '*Column 2*12,5*Column 3*nonblank*') { throw 'Incorrect format inference.' }
+    Test-ExportCheck $proposal.Approve() $fresh 'Confirmed'
+    $stop = New-Object Threading.CancellationTokenSource
+    try {
+        $stop.CancelAfter(60)
+        $cancelled = $propose.Invoke($null,@($examples,$stop.Token))
+        try { $null = $cancelled.GetAwaiter().GetResult() } catch { if (!$cancelled.IsCanceled) { throw } }
+        if (!$cancelled.IsCanceled) { throw 'Cancelled teaching produced a proposal.' }
+        $script:checks++
+    } finally { $stop.Dispose() }
     $exact = $learn.Invoke($null, @($example.PSObject.BaseObject,[Enum]::Parse($mode,'ExactBytes'),$none)).GetAwaiter().GetResult()
     Test-ExportCheck $exact $identical 'Confirmed'
     Test-ExportCheck $exact $next 'Mismatch' -Detail 'Contents differ.'

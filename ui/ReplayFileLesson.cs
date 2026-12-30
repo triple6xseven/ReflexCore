@@ -10,7 +10,7 @@ using static ReflexCore.Studio.OrdinaryFile;
 
 namespace ReflexCore.Studio;
 
-internal enum ReplayFileLessonMode { ExactBytes, Columns, TableData }
+internal enum ReplayFileLessonMode { ExactBytes, Columns, TableData, StableColumns }
 internal enum ReplayFileLessonResult { Confirmed, Mismatch, Unknown, Cancelled, Refused }
 
 internal readonly struct ReplayFileCheck
@@ -54,19 +54,23 @@ internal sealed class ReplayFileLesson
         internal ReadResult(ReplayFileLessonResult state, Sample sample = null) { State = state; Sample = sample; }
     }
 
-    readonly FileKey original;
-    readonly byte[] pathFingerprint, expected;
+    readonly (FileKey File, byte[] PathHash)[] originals;
+    readonly byte[] expected;
     readonly ReplayTableShape table;
+    readonly ReplayColumnRule rule;
     internal ReplayFileLessonMode Mode { get; }
+    internal string Description => rule?.Description;
 
-    ReplayFileLesson(ReplayFileLessonMode mode, Sample sample, byte[] pathFingerprint)
+    ReplayFileLesson(ReplayFileLessonMode mode, string[] paths, Sample[] samples, ReplayColumnRule rule = null)
     {
         Mode = mode;
-        original = sample.File;
-        expected = mode == ReplayFileLessonMode.ExactBytes ? sample.Bytes : null;
-        table = sample.Table;
-        this.pathFingerprint = pathFingerprint;
+        originals = samples.Select((s, i) => (s.File, PathHash(paths[i]))).ToArray();
+        expected = mode == ReplayFileLessonMode.ExactBytes ? samples[0].Bytes : null;
+        table = samples[0].Table;
+        this.rule = rule;
     }
+
+    static byte[] PathHash(string path) => Hash(Encoding.Unicode.GetBytes(path.ToUpperInvariant()));
 
     static byte[] Hash(byte[] bytes)
     {
@@ -84,7 +88,7 @@ internal sealed class ReplayFileLesson
 
     static bool Allowed(string path, ReplayFileLessonMode mode)
     {
-        if (mode is not (ReplayFileLessonMode.ExactBytes or ReplayFileLessonMode.Columns or ReplayFileLessonMode.TableData) ||
+        if (mode is not (ReplayFileLessonMode.ExactBytes or ReplayFileLessonMode.Columns or ReplayFileLessonMode.TableData or ReplayFileLessonMode.StableColumns) ||
             string.IsNullOrEmpty(path) || path.Length < 4 || path.Length > 32767 || !char.IsLetter(path[0]) ||
             path[1] != ':' || path[2] != '\\' || path.IndexOf(':', 2) >= 0 ||
             path != Path.GetFullPath(path) ||
@@ -101,7 +105,7 @@ internal sealed class ReplayFileLesson
         if (clock.ElapsedMilliseconds >= HorizonMs) throw new TimeoutException();
     }
 
-    static Sample Read(string path, ReplayFileLessonMode mode, FileKey? forbidden, Stopwatch clock, CancellationToken stop)
+    static Sample Read(string path, ReplayFileLessonMode mode, ReplayFileLesson forbidden, Stopwatch clock, CancellationToken stop)
     {
         CheckTime(clock, stop);
         return WithFolder(Path.GetDirectoryName(path), false, parent =>
@@ -110,7 +114,7 @@ internal sealed class ReplayFileLesson
             if (handle.IsInvalid) throw new IOException();
             var info = Validate(handle, false);
             var id = new FileKey(info);
-            if (forbidden.HasValue && id.Same(forbidden.Value)) throw new InvalidDataException();
+            if (forbidden != null && forbidden.originals.Any(o => id.Same(o.File))) throw new InvalidDataException();
             if (info.SizeHigh != 0 || info.SizeLow == 0 || info.SizeLow > MaxBytes) throw new InvalidDataException();
 
             using var stream = new FileStream(handle, FileAccess.Read);
@@ -130,7 +134,7 @@ internal sealed class ReplayFileLesson
                 Folder = new FileKey(parent), File = id, Length = end.SizeLow, Written = ((long)end.WrittenHigh << 32) | end.WrittenLow,
                 Bytes = Hash(data),
                 Table = mode == ReplayFileLessonMode.ExactBytes ? null :
-                    ReplayTableShape.Read(data, ReplayTableShape.Delimiter(path), mode == ReplayFileLessonMode.TableData, clock, stop),
+                    ReplayTableShape.Read(data, ReplayTableShape.Delimiter(path), mode, clock, stop),
             };
             CheckTime(clock, stop);
             return result;
@@ -139,7 +143,7 @@ internal sealed class ReplayFileLesson
 
     // Let each path settle independently. A stalled driver can hold the one
     // reader but cannot keep queued checks alive past their own deadlines.
-    static async Task<Sample> ReadOne(string path, ReplayFileLessonMode mode, FileKey? forbidden,
+    static async Task<Sample> ReadOne(string path, ReplayFileLessonMode mode, ReplayFileLesson forbidden,
         Stopwatch clock, CancellationToken stop)
     {
         int left = (int)Math.Max(0L, HorizonMs - clock.ElapsedMilliseconds);
@@ -148,8 +152,8 @@ internal sealed class ReplayFileLesson
         finally { reader.Release(); }
     }
 
-    static async Task<ReadResult> Pair(string path, ReplayFileLessonMode mode, FileKey? forbidden,
-        byte[] forbiddenPath, CancellationToken stop, TaskCompletionSource<bool> next = null)
+    static async Task<ReadResult> Pair(string path, ReplayFileLessonMode mode, ReplayFileLesson forbidden,
+        CancellationToken stop, TaskCompletionSource<bool> next = null)
     {
         if (stop.IsCancellationRequested) return new(ReplayFileLessonResult.Cancelled);
         var clock = Stopwatch.StartNew();
@@ -157,9 +161,12 @@ internal sealed class ReplayFileLesson
         {
             try
             {
-                if (!Allowed(path, mode) || (forbiddenPath != null &&
-                    forbiddenPath.SequenceEqual(Hash(Encoding.Unicode.GetBytes(path.ToUpperInvariant())))))
-                    return new ReadResult(ReplayFileLessonResult.Refused);
+                if (!Allowed(path, mode)) return new ReadResult(ReplayFileLessonResult.Refused);
+                if (forbidden != null)
+                {
+                    var hash = PathHash(path);
+                    if (forbidden.originals.Any(o => o.PathHash.SequenceEqual(hash))) return new ReadResult(ReplayFileLessonResult.Refused);
+                }
                 // The digest and identity establish stability. Only decode the second read.
                 var first = await ReadOne(path, ReplayFileLessonMode.ExactBytes, forbidden, clock, stop).ConfigureAwait(false);
                 long completed = clock.ElapsedTicks;
@@ -203,11 +210,42 @@ internal sealed class ReplayFileLesson
 
     internal static async Task<ReplayFileLesson> LearnAsync(string samplePath, ReplayFileLessonMode mode, CancellationToken stop)
     {
-        var read = await Pair(samplePath, mode, null, null, stop).ConfigureAwait(false);
+        if (mode == ReplayFileLessonMode.StableColumns) throw new InvalidDataException("This rule requires three examples and review.");
+        var read = await Pair(samplePath, mode, null, stop).ConfigureAwait(false);
         stop.ThrowIfCancellationRequested();
         if (read.Sample == null || read.Sample.Table?.Error != null)
             throw new IOException("The reference could not be qualified for this lesson.");
-        return new ReplayFileLesson(mode, read.Sample, Hash(Encoding.Unicode.GetBytes(samplePath.ToUpperInvariant())));
+        return new ReplayFileLesson(mode, new[] { samplePath }, new[] { read.Sample });
+    }
+
+    // The operator reviews a description. Only approval makes the comparison
+    // available, and each set of candidates is still selected separately.
+    internal sealed class Proposal
+    {
+        readonly ReplayFileLesson proposed;
+        internal Proposal(ReplayFileLesson lesson) => proposed = lesson;
+        public string Description => proposed.Description;
+        public ReplayFileLesson Approve() => proposed;
+    }
+
+    internal static async Task<Proposal> ProposeAsync(string[] examples, CancellationToken stop)
+    {
+        const ReplayFileLessonMode mode = ReplayFileLessonMode.StableColumns;
+        if (examples?.Length != 3 || examples.Distinct(StringComparer.OrdinalIgnoreCase).Count() != 3)
+            throw new InvalidDataException("Choose three separate examples.");
+        var paths = (string[])examples.Clone();
+        var reads = await Task.WhenAll(paths.Select(p => Pair(p, mode, null, stop))).ConfigureAwait(false);
+        stop.ThrowIfCancellationRequested();
+        var samples = reads.Select(r => r.Sample).ToArray();
+        for (int i = 0; i < samples.Length; i++)
+        {
+            if (samples[i]?.Table == null) throw new InvalidDataException($"Example {i + 1} could not be verified. Choose three stable local tables.");
+            if (samples[i].Table.Error != null) throw new InvalidDataException($"Example {i + 1}. {samples[i].Table.Error}");
+            for (int j = 0; j < i; j++)
+                if (samples[i].File.Same(samples[j].File)) throw new InvalidDataException("Choose three independent files.");
+        }
+        var rule = samples[0].Table.Infer(samples[1].Table, samples[2].Table);
+        return new Proposal(new ReplayFileLesson(mode, paths, samples, rule));
     }
 
     internal Task<ReplayFileCheck>[] StartChecks(string[] paths, CancellationToken stop)
@@ -235,12 +273,12 @@ internal sealed class ReplayFileLesson
     {
         if (previous != null) await previous.ConfigureAwait(false);
         ReadResult read;
-        try { read = await Pair(candidatePath, Mode, original, pathFingerprint, stop, next).ConfigureAwait(false); }
+        try { read = await Pair(candidatePath, Mode, this, stop, next).ConfigureAwait(false); }
         finally { next?.TrySetResult(true); }
         if (stop.IsCancellationRequested) return new(ReplayFileLessonResult.Cancelled);
         if (read.Sample == null) return new(read.State);
         string error = Mode != ReplayFileLessonMode.ExactBytes
-            ? table.Difference(read.Sample.Table)
+            ? table.Difference(read.Sample.Table) ?? rule?.Difference(read.Sample.Table.Series)
             : expected.SequenceEqual(read.Sample.Bytes) ? null : "Contents differ.";
         return error == null ? new(ReplayFileLessonResult.Confirmed) : new(ReplayFileLessonResult.Mismatch, error);
     }

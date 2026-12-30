@@ -38,6 +38,44 @@ Set-Content -LiteralPath "$scratch/changed.tsv" -Value "id`ttotal`r`n1`t23" -Enc
 
 In **CSV / TSV columns**, both TSV reports match the example. In **CSV / TSV data**, only `converted.tsv` matches. The other tool dropped leading zeros. Switching rules clears the reference, so select `expected.csv` again. **Exact file** rejects both conversions because the separators changed. These are deterministic read-only comparisons. They never supply training labels.
 
+## Check a price update
+
+This exercise uses only generated files. Use the same `$scratch` folder from the build steps. Run this block once and keep the printed directory open.
+
+```powershell
+$prices = Join-Path $scratch ('prices-' + [guid]::NewGuid().ToString('N'))
+$examples = [ordered]@{
+    '01-price-list.csv' = "sku,name,price`n001,`"Tea, green`",7`n002,Coffee,3`n"
+    '02-price-list.tsv' = "$([char]0xfeff)sku`tname`tprice`r`n`"001`"`tTea, green`t9`r`n002`tCoffee`t4`r`n"
+    '03-price-list.csv' = "sku,name,price`n001,`"Tea, green`",8`n002,Coffee,5`n"
+    '04-new-prices.tsv' = "sku`tname`tprice`n001`tTea, green`t11`n002`tCoffee`t2"
+    '05-lost-zero.csv' = "sku,name,price`n01,`"Tea, green`",11`n002,Coffee,2"
+    '06-renamed.csv' = "sku,name,price`n001,`"Tea, green`",11`n002,Tea,2"
+    '07-no-price.csv' = "sku,name,price`n001,`"Tea, green`",11`n002,Coffee,"
+    '08-reordered.tsv' = "sku`tname`tprice`n002`tCoffee`t2`n001`tTea, green`t11"
+    '09-fewer.csv' = "sku,name,price`n001,`"Tea, green`",11"
+    '10-same.csv' = "sku,name,price`n001,`"Tea, green`",7`n002,Coffee,3`n"
+    '11-damaged.csv' = "sku,name,price`n001,`"Tea, green`",11`n002,Coffee"
+    '12-extra-column.csv' = "sku,name,price,tax`n001,`"Tea, green`",11,1`n002,Coffee,2,1"
+    '13-new-prices.csv' = "sku,name,price`n001,`"Tea, green`",9.75`n002,Coffee,0"
+    '14-text.csv' = "sku,name,price`n001,`"Tea, green`",unknown`n002,Coffee,3"
+    '15-separator.tsv' = "sku`tname`tprice`n001`tTea, green`t10,25`n002`tCoffee`t3"
+}
+$prices
+$encoding = New-Object Text.UTF8Encoding($false)
+[void](New-Item -ItemType Directory -Path $prices)
+foreach ($name in $examples.Keys) {
+    [IO.File]::WriteAllText((Join-Path $prices $name), $examples[$name], $encoding)
+}
+```
+
+1. In the manual panel, open **Compare exports**. Select **Stable columns** and use **Choose 3 files…** for 01, 02 and 03 together.
+2. Expect two fixed columns, one numeric column and two data rows. **Check exports…** should be unavailable until you select **Use rule**.
+3. Choose 04 through 15 together. Expect **3 matched · 9 different · 0 unresolved**. Only 04, 10 and 13 pass. File 05 loses a leading zero, 07 loses a value, 11 loses a whole field, and 14 and 15 violate the demonstrated number format.
+4. Choose three examples again. Cancelling the picker should preserve the current rule. Submitting a new selection and pressing **Stop check** during the read should leave no rule. Close the panel and discard the generated directory when finished.
+
+These synthetic cases exercise one reviewed rule. They are separate from the desktop training and evaluation runs. See [the comparison with single-example checks](RESULTS.md#price-list-check).
+
 ## Manually check the changed layout
 
 ```powershell
