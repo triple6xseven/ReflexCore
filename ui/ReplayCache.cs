@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using static ReflexCore.Studio.OrdinaryFile;
+using static ReflexCore.Studio.FilePublication;
 
 namespace ReflexCore.Studio;
 

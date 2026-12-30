@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using static ReflexCore.Studio.OrdinaryFile;
+using static ReflexCore.Studio.FilePublication;
 
 namespace ReflexCore.Studio;
 

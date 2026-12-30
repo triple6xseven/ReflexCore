@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using static ReflexCore.Studio.MediaWorkerTransport;
 using static ReflexCore.Studio.OrdinaryFile;
+using static ReflexCore.Studio.FilePublication;
 
 namespace ReflexCore.Studio;
 
