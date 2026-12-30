@@ -54,7 +54,7 @@ public sealed partial class StudioWindow
         AttachReplayDrop(input, paths =>
         {
             if (paths.Length != 1 || replay == null) throw new InvalidOperationException();
-            replay.ReviewTask(ReplayTaskFile.Read(paths[0]));
+            replay.ReviewTask(ReplayTaskFile.Read(paths[0]), paths[0]);
             pasteHint.Visibility = Visibility.Collapsed;
         }, () =>
         {

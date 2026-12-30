@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using static ReflexCore.Studio.OrdinaryFile;
@@ -56,6 +57,41 @@ internal static class ReplayTaskFile
             !string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException();
         return WithFolder(Path.GetDirectoryName(path), false, _ => action(path)) ?? throw new DirectoryNotFoundException();
+    }
+
+    // A file can offer a local working folder. The text format never supplies
+    // paths. Probe only these exact names and do not read any report here.
+    internal sealed class Nearby
+    {
+        internal string TaskPath, Source, Destination, Reference;
+    }
+
+    internal static Nearby Suggest(string path, ReplayRequest task)
+    {
+        if (path == null || task.Intent != ReplayIntent.Copy || task.Source != "" || task.Destination != "") return null;
+        try
+        {
+            return InFolder<Nearby>(path, file =>
+            {
+                string root = Path.GetDirectoryName(file);
+                var set = new Nearby { TaskPath = file, Source = Path.Combine(root, "In"), Destination = Path.Combine(root, "Out") };
+                if (WithFolder(set.Source, false, _ => set) == null ||
+                    WithFolder(set.Destination, false, _ => set) == null) return null;
+                if (task.RequiredColumns == null) return set;
+                foreach (string name in new[] { "Reference.csv", "Reference.tsv" })
+                {
+                    string candidate = Path.Combine(root, name);
+                    using var handle = CreateFile(candidate, 0x80, 7, IntPtr.Zero, 3, OpenLink | BackupSemantics, IntPtr.Zero);
+                    if (handle.IsInvalid && Marshal.GetLastWin32Error() == 2) continue;
+                    var info = Validate(handle, false);
+                    if (set.Reference != null || info.SizeHigh != 0 || info.SizeLow == 0) return null;
+                    set.Reference = candidate;
+                }
+                return set.Reference == null ? null : set;
+            });
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or
+            ArgumentException or NotSupportedException or System.Security.SecurityException) { return null; }
     }
 
     internal static ReplayRequest Read(string path) => InFolder(path, file =>

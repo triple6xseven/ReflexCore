@@ -25,11 +25,11 @@ public sealed partial class StudioWindow
         internal bool CanPreview(string text) => ReplayTaskFile.HasHeading(text?.TrimStart()) ||
             ReplayRequest.Parse(text, taskPanel?.Previous) != null;
 
-        internal void ReviewTask(ReplayRequest task)
+        internal void ReviewTask(ReplayRequest task, string path = null)
         {
             if (!CanSwitch) { studio.ShowLimitNotice("Finish the current Replay action first."); return; }
             Show();
-            taskPanel?.Import(task);
+            taskPanel?.Import(task, path);
         }
 
         internal bool OpenRequest(string text)
@@ -117,6 +117,8 @@ public sealed partial class StudioWindow
                 openTask.ToolTip = "Review a task saved as a .txt file. You can also drop the file on the task box.";
                 examples.Children.Add(openTask);
                 AcceptDrop(ask, OpenTaskFile, "Drop one ReflexReplay .txt task here.");
+                useNearby = desk.Button("Use task folder", UseNearby);
+                examples.Children.Add(useNearby);
                 chooseReports = desk.Button("Teach with 3 reports…", ChooseReports);
                 chooseReports.Visibility = Visibility.Collapsed;
                 AcceptFiles(chooseReports, CheckReports, "Drop CSV or TSV examples here.");
@@ -262,6 +264,9 @@ public sealed partial class StudioWindow
 
             void Invalidate()
             {
+                nearby = null;
+                useNearby.ToolTip = null;
+                useNearby.Visibility = Visibility.Collapsed;
                 plan = null;
                 cleanup = false;
                 lastPhoto = null;

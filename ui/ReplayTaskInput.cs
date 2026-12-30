@@ -70,7 +70,36 @@ public sealed partial class StudioWindow
                 AttachReplayDrop(input, paths => { if (desk.CanSwitch) accept(paths); },
                     () => { if (desk.CanSwitch) { Invalidate(); status.Text = hint; } });
 
-            internal void Import(ReplayRequest task) => Open(Title(task), task, true);
+            readonly Button useNearby;
+            ReplayTaskFile.Nearby nearby;
+
+            internal void Import(ReplayRequest task, string path)
+            {
+                Open(Title(task), task, true);
+                var set = ReplayTaskFile.Suggest(path, task);
+                if (set == null) return;
+                nearby = set;
+                useNearby.Content = set.Reference == null ? "Preview In → Out" : $"Use In, Out & {Path.GetFileName(set.Reference)}";
+                useNearby.ToolTip = Path.GetDirectoryName(path);
+                useNearby.Visibility = Visibility.Visible;
+                detail.Text = "Use the folders next to this task or choose your own. No files have been copied.";
+            }
+
+            void UseNearby()
+            {
+                if (!desk.CanSwitch || nearby == null) return;
+                var set = ReplayTaskFile.Suggest(nearby.TaskPath, request);
+                if (set == null || set.Reference != nearby.Reference)
+                {
+                    Invalidate();
+                    detail.Text = "The task folder changed. Reopen the task or choose the inputs manually.";
+                    return;
+                }
+                from.Text = set.Source;
+                to.Text = set.Destination;
+                if (set.Reference == null) Preview();
+                else CheckReports(new[] { set.Reference });
+            }
 
             void OpenTaskFile(string path)
             {
@@ -87,7 +116,7 @@ public sealed partial class StudioWindow
                         if (!PickDialog(() => dialog.ShowDialog(desk.panel) == true)) return;
                         path = dialog.FileName;
                     }
-                    Import(ReplayTaskFile.Read(path));
+                    Import(ReplayTaskFile.Read(path), path);
                 }
                 catch (Exception)
                 {

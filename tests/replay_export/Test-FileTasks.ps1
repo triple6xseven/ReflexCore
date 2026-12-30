@@ -248,6 +248,20 @@ try {
         $count++
     }
     [IO.File]::WriteAllText($refPath,"code`tcount`n010`t2`n011`t3")
+    # A local hint is optional. It cannot change the template or perform the scan.
+    $hint=$portable.GetMethod('Suggest',$s)
+    [void][IO.Directory]::CreateDirectory("$dir\In")
+    Assert-Task (!$hint.Invoke($null,@([string]$reportFile,$imported)) -and !(Test-Path -LiteralPath "$dir\Out")) 'Created a missing folder.'
+    [void][IO.Directory]::CreateDirectory("$dir\Out")
+    $set=$hint.Invoke($null,@([string]$reportFile,$imported))
+    Assert-Task ($set -and (Get-PlanField $set Source) -ceq "$dir\In" -and (Get-PlanField $set Destination) -ceq "$dir\Out" -and
+        (Get-PlanField $set Reference) -ieq $refPath -and !(Read-Value $imported Source)) 'Local reference not offered or silently applied.'
+    Assert-Task (!$hint.Invoke($null,@($null,$pasted)) -and !$hint.Invoke($null,@([string]$taskFile,$ru))) 'Suggested neighbors for pasted text or standard folders.'
+    [IO.File]::WriteAllText("$dir\Reference.csv","code,count`n010,2")
+    Assert-Task (!$hint.Invoke($null,@([string]$reportFile,$imported))) 'Ambiguous local reference.'
+    $null=$saveTask.Invoke($null,@([string]"$dir\plain.txt",$customTask))
+    $plain=$hint.Invoke($null,@([string]"$dir\plain.txt",$customTask))
+    Assert-Task ($plain -and !(Get-PlanField $plain Reference)) 'Ordinary copy inherited a report.'
     $proposal=$bindRule.Invoke($null,@([string]$refPath,$roles,$none)).GetAwaiter().GetResult()
     $rebound=$proposal.Approve()
     [IO.File]::WriteAllText("$from\good.csv","code,count`n010,22.5`n011,13")
@@ -311,7 +325,7 @@ try {
     $actual=[IO.Path]::GetFullPath((Resolve-Path -LiteralPath $dir).ProviderPath)
     if ($actual -cne $dir -or [IO.Path]::GetDirectoryName($actual) -cne $root -or
         (Get-Item -LiteralPath $actual).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected scratch root.'}
-    foreach($child in $nested,$from,$dest,$dir) {
+    foreach($child in $nested,$from,$dest,"$dir\In","$dir\Out",$dir) {
         if (![IO.Directory]::Exists($child)) {continue}
         if ((Get-Item -LiteralPath $child).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected link.'}
         foreach($file in [IO.Directory]::GetFiles($child)) {[IO.File]::Delete($file)}

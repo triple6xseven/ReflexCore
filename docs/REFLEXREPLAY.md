@@ -19,6 +19,8 @@
 
 After a successful **Find** or verified **Copy**, choose **Save task…**. Drop the text file on **Ask Reflex** in Overview or Agent, or paste its text and press **Enter**. In Replay, you can also use **Open task…**. All three paths open the same review. Check the folders, then choose **Preview** to scan the current files.
 
+**One folder for repeated work.** If the saved copy asks you to choose both folders, put the text file beside two local folders named `In` and `Out`. Put your new files in `In`. For a checked copy, add one correct `Reference.csv` or `Reference.tsv` beside the task. When you open the file, one button offers those inputs. Replay reads the reference only after you choose that button. Review the rule before the scan. With two references, missing folders or pasted text, choose the inputs manually.
+
 Each task describes one operation with one extension. For example, the following file asks each PC for the local Downloads and Desktop locations.
 
 ```text
