@@ -452,7 +452,7 @@ public sealed partial class StudioWindow
                 ? "Optional visual check. Remember the final view of the selected window. Only tile fingerprints stay in memory while this panel is open."
                 : (expected.Button.IsEmpty ? "Full view." : "Excludes the last pushbutton to ignore hover.") +
                   (output == null ? " Reset the window before Play + check. Add a file check for an export."
-                  : " Move your sample aside and reset the window. Replay checks for a new file at the same path.");
+                  : " Move the sample aside and reset the window. Replay checks both the screen and the new file for 5.5 seconds.");
             record.Content = Listening ? "Save" : saved != null ? "Re-record" : "Record";
             record.IsEnabled = Listening || available && selected;
             stop.IsEnabled = Busy || fileJob != null;

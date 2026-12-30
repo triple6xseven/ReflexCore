@@ -97,27 +97,41 @@ try {
     [IO.File]::Move($export,(Join-Path $dir 'sample.txt'))
     if(!(Invoke-ReplayMember $proof IsAbsent)){throw 'Missing export path was not available'}
     function Confirm-ReplayFile([string]$Text,[string]$Expected) {
-        $watch = New-ReplayObject 'ReplayOutput+Watch' @($proof)
-        if((Invoke-ReplayMember $watch Poll).ToString() -cne 'Pending'){throw 'One read confirmed an export'}
-        # Both exports briefly contain the expected bytes.
-        [IO.File]::WriteAllText($export,'record-A')
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        $changed = $false
-        $until = [DateTime]::UtcNow.AddSeconds(7)
-        do {
-            Start-Sleep -Milliseconds 50
-            if(!$changed -and $Expected -eq 'Different' -and $timer.ElapsedMilliseconds -ge 950) {
-                [IO.File]::WriteAllText($export,$Text)
-                $changed = $true
-            }
-            $result = (Invoke-ReplayMember $watch Poll).ToString()
-        } while ($result -eq 'Pending' -and [DateTime]::UtcNow -lt $until)
-        if($timer.ElapsedMilliseconds -lt 1250){throw 'File matched before the observation span'}
-        if($result -cne $Expected -or [IO.File]::ReadAllText($export) -cne $Text){throw "Output readback: $result"}
+        # Exercise the same bounded file reader as both Replay modes.
+        $now = $studio.GetType('ReflexCore.Vision.VisionFrameInfo',$true).GetMethod('Now100ns',$flags)
+        $start = $now.Invoke($null,$null)
+        $type = $studio.GetType('ReflexCore.Studio.ReplayEvidenceReceipt',$true)
+        $receipt = [Activator]::CreateInstance($type,$flags,$null,@([guid]::NewGuid(),$start),$null)
+        $type = $studio.GetType('ReflexCore.Studio.ReplayFileReadback',$true)
+        $reader = [Activator]::CreateInstance($type,$flags,$null,@($proof,$receipt,$null),$null)
+        try {
+            Invoke-ReplayMember $reader Poll @($start)
+            if($receipt.File.ToString() -cne 'Pending'){throw 'One read confirmed an export'}
+            [IO.File]::WriteAllText($export,'record-A')
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $changed = $false
+            do {
+                Start-Sleep -Milliseconds 50
+                if(!$changed -and $Expected -eq 'Mismatch' -and $timer.ElapsedMilliseconds -ge 950) {
+                    [IO.File]::WriteAllText($export,$Text)
+                    $changed = $true
+                }
+                $tick = $now.Invoke($null,$null)
+                Invoke-ReplayMember $reader Poll @($tick)
+                if($timer.ElapsedMilliseconds -lt 1250 -and $receipt.File.ToString() -ceq 'Confirmed'){
+                    throw 'File matched before the observation span'
+                }
+            } while ($tick - $start -lt 55000000 -and $timer.ElapsedMilliseconds -lt 7000)
+            if ($tick - $start -lt 55000000) { throw 'Readback clock did not advance.' }
+            Invoke-ReplayMember $reader End @($tick)
+            Invoke-ReplayMember $receipt Finish @($now.Invoke($null,$null),$false)
+            $result = $receipt.File.ToString()
+            if($result -cne $Expected -or [IO.File]::ReadAllText($export) -cne $Text){throw "Output readback: $result"}
+        } finally { $reader.Dispose() }
     }
-    Confirm-ReplayFile 'record-A' 'Matched'
+    Confirm-ReplayFile 'record-A' 'Confirmed'
     [IO.File]::Delete($export)
-    Confirm-ReplayFile 'record-B' 'Different'
+    Confirm-ReplayFile 'record-B' 'Mismatch'
 
     $store = New-ReplayObject ReplayStore @($dir)
     $lib = Invoke-ReplayMember $store Load

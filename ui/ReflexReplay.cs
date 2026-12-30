@@ -40,8 +40,8 @@ public sealed partial class StudioWindow
         ReplayCheckpoint checkpoint;
         ReplayView expected;
         ReplayOutput output;
-        ReplayOutput.Watch outputWatch;
-        bool visualMatch;
+        ReplayEvidence combinedCheck;
+        bool maskChanged;
         System.Threading.Tasks.Task<bool> buttonRole;
         IntPtr buttonHandle;
         bool dispatched;
@@ -331,12 +331,12 @@ public sealed partial class StudioWindow
                         {
                             dispatched = true;
                             studio.logs.Record(OperationalEvent.ReplayDispatched);
-                            if (output != null) outputWatch = new ReplayOutput.Watch(output);
-                            try { checkpoint = new ReplayCheckpoint(studio.projectRoot, target.Source, expected); }
-                            catch (Exception) when (outputWatch != null) { /* File evidence is independent. */ }
+                            if (output == null) checkpoint = new ReplayCheckpoint(studio.projectRoot, target.Source, expected);
+                            else combinedCheck = new ReplayEvidence(studio.projectRoot, target.Source, expected, output, Guid.NewGuid());
                             lastProgress = -1000;
                             clock.Restart();
-                            Say("Sent once. Checking the result…");
+                            Say(combinedCheck == null ? "Sent once. Checking the result…" :
+                                "Sent once. Checking the screen and file for 5.5 seconds…");
                             return;
                         }
                         Finish($"Sent {take.GestureText} at {ReplayTake.Rate(pace)}%. Did it work?", OperationalEvent.ReplayDispatched);
@@ -353,47 +353,36 @@ public sealed partial class StudioWindow
         // or a terminal message. Neither witness can restart the gesture.
         void CheckResult(int now)
         {
-            var file = outputWatch?.Poll();
-            if (checkpoint != null)
+            bool SameButton() => buttonHandle == IntPtr.Zero ||
+                (target.LastButton(take, out var child) == expected.Button && child == buttonHandle);
+            if (combinedCheck != null)
             {
-                bool done;
-                try { done = checkpoint.Step(); }
-                catch (Exception) { done = true; }
-                if (done)
+                // Never credit a masked frame if the original pushbutton
+                // moved or was replaced. File observations remain independent.
+                var receipt = combinedCheck.Receipt;
+                int reads = receipt.ScreenReads;
+                bool done = combinedCheck.Step();
+                if (done || reads != receipt.ScreenReads) maskChanged |= !SameButton();
+                if (!done)
                 {
-                    visualMatch = checkpoint.Matched && (buttonHandle == IntPtr.Zero ||
-                        (target.LastButton(take, out var child) == expected.Button && child == buttonHandle));
-                    checkpoint.Dispose();
-                    checkpoint = null;
+                    if (now - lastProgress >= 250)
+                        Progress($"Checking screen and file  ·  {Math.Max(0, 5500 - now) / 1000.0:0.0}s left", now);
+                    return;
                 }
+                if (!target.Foreground || !target.Measure(true) || Mouse.StopKey) { Stop(); return; }
+                Finish(receipt.PlaybackSummary(!maskChanged));
+                return;
             }
-            if (checkpoint != null || file == ReplayOutput.Result.Pending)
+            if (!checkpoint.Step())
             {
                 if (now - lastProgress >= 250)
-                    Progress(checkpoint == null ? "Sent once. Checking file contents…" :
-                        checkpoint.Count == 3 ? "Checking that the result holds…" :
+                    Progress(checkpoint.Count == 3 ? "Checking that the result holds…" :
                         $"Checking result  ·  {checkpoint.Count}/3 frames", now);
                 return;
             }
             if (!target.Foreground || !target.Measure(true) || Mouse.StopKey) { Stop(); return; }
-            if (file == null)
-            {
-                Finish(visualMatch ? "Visual match · 3 fresh frames. Check the task result." :
-                    "Sent once. No stable visual match. Check the window.");
-                return;
-            }
-            if (visualMatch && file == ReplayOutput.Result.Matched)
-            {
-                Finish("Visual match and file match recorded separately. Timing and file author unverified.");
-                return;
-            }
-            string result = file switch
-            {
-                ReplayOutput.Result.Matched => "New file matches byte for byte.",
-                ReplayOutput.Result.Different => "New file differs from the sample.",
-                _ => "Could not confirm a new file."
-            };
-            Finish(visualMatch ? $"Visual match · {result}" : $"No visual match · {result}");
+            Finish(checkpoint.Matched && SameButton() ? "Visual match · 3 fresh frames. Check the task result." :
+                "Sent once. No stable visual match. Check the window.");
         }
 
         void CheckView(int now)
@@ -543,8 +532,9 @@ public sealed partial class StudioWindow
             take = null;
             checkpoint?.Dispose();
             checkpoint = null;
-            outputWatch = null;
-            visualMatch = false;
+            combinedCheck?.Dispose();
+            combinedCheck = null;
+            maskChanged = false;
             dispatched = false;
             buttonRole = null;
             buttonHandle = IntPtr.Zero;

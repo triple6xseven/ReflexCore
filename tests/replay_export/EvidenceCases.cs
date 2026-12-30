@@ -84,11 +84,17 @@ public sealed class ReplayEvidenceCases
     void End(object receipt, string screen, string file, bool overlap)
     {
         Check(!(bool)Get(receipt, "SampledOverlap"), "unfinished window produced a joint result");
+        Check(((string)Call(receipt, "PlaybackSummary", true)).Contains("incomplete"), "premature playback verdict");
         clock = At(5500);
         Call(receipt, "Finish", clock, false);
         Check(Get(receipt, "Screen").ToString() == screen, "terminal screen " + screen);
         Check(Get(receipt, "File").ToString() == file, "terminal file " + file);
         Check((bool)Get(receipt, "SampledOverlap") == overlap, "terminal sampled overlap");
+        string summary = (string)Call(receipt, "PlaybackSummary", true);
+        Check(overlap ? summary.Contains("between matching file reads") && summary.Contains("author unknown")
+            : summary.Contains("No joint result"), "playback overclaimed its evidence");
+        Check(((string)Call(receipt, "PlaybackSummary", false)).Contains("Screen unverified (button changed)"),
+            "changed button kept the screen claim");
         var events = Events(receipt);
         long previous = Start;
         foreach (var e in events)
@@ -127,6 +133,8 @@ public sealed class ReplayEvidenceCases
         }
         Check(Has(disjoint, "Screen", "MatchesExpected", "Confirmed"), "transient screen actually qualified");
         End(disjoint, "Mismatch", "Confirmed", false);
+        Check(((string)Call(disjoint, "PlaybackSummary", true)).StartsWith("Screen no longer matches · File matches"),
+            "a stale success banner looked like an export");
 
         var rewrite = Open();
         for (int i = 0; i <= 10; i++)
@@ -136,6 +144,8 @@ public sealed class ReplayEvidenceCases
         }
         Check(Has(rewrite, "File", "MatchesExpected", "Confirmed"), "early file actually qualified");
         End(rewrite, "Confirmed", "Mismatch", false);
+        Check(((string)Call(rewrite, "PlaybackSummary", true)).Contains("File no longer matches"),
+            "a rewritten file looked like a valid export");
 
         // Both channels qualify near the deadline. The only *qualified*
         // screen sample came after the last file read, outside the bracket.
@@ -149,6 +159,8 @@ public sealed class ReplayEvidenceCases
         FileSample(unbracketed, 4950, true, true);
         Frame(unbracketed, 4, 5200, true);
         End(unbracketed, "Confirmed", "Confirmed", false);
+        Check(((string)Call(unbracketed, "PlaybackSummary", true)).StartsWith("Screen matches · File matches · No joint result"),
+            "two individual observations claimed overlap");
     }
 
     void Gaps()

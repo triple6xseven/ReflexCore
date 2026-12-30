@@ -1,11 +1,9 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
-using System.Threading.Tasks;
 using static ReflexCore.Studio.OrdinaryFile;
 
 namespace ReflexCore.Studio;
@@ -112,52 +110,4 @@ internal sealed class ReplayOutput
     internal bool SameRevision(ReplayOutput other) =>
         SameBytes(other) && Same(file, other.file) &&
         file.WrittenLow == other.file.WrittenLow && file.WrittenHigh == other.file.WrittenHigh;
-
-    internal enum Result { Pending, Matched, Different, Unknown }
-
-    // One bounded, asynchronous read at a time. Space the two reads after
-    // the first finishes, not from dispatch. Restart after any rewrite.
-    internal sealed class Watch
-    {
-        readonly ReplayOutput sample;
-        readonly Stopwatch clock = Stopwatch.StartNew();
-        Task<ReplayOutput> read;
-        ReplayOutput previous;
-        long next;
-        int reads;
-        Result result;
-
-        internal Watch(ReplayOutput sample) { this.sample = sample; }
-
-        internal Result Poll()
-        {
-            if (result != Result.Pending) return result;
-            if (clock.ElapsedMilliseconds >= 5500) return result = Result.Unknown;
-            if (read != null)
-            {
-                if (!read.IsCompleted) return Result.Pending;
-                var file = read.Result;
-                read = null;
-                bool stable = file?.SameRevision(previous) == true;
-                if (stable)
-                {
-                    if (sample.SameBytes(file)) return result = Result.Matched;
-                    if (clock.ElapsedMilliseconds >= 4000) return result = Result.Different;
-                }
-                previous = file;
-                // A differing pair may still be a partial export. Give the
-                // writer until the existing four-second mismatch threshold.
-                next = stable ? 4000 : clock.ElapsedMilliseconds +
-                    (file?.digest == null ? 260 : PendingReadback.SettleMs);
-            }
-            if (clock.ElapsedMilliseconds < next) return Result.Pending;
-            if (++reads > 20) return result = Result.Unknown;
-            read = Task.Run(() =>
-            {
-                try { return Read(sample.path, sample, false); }
-                catch (Exception) { return null; }
-            });
-            return Result.Pending;
-        }
-    }
 }

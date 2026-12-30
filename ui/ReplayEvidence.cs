@@ -72,6 +72,22 @@ internal sealed class ReplayEvidenceReceipt
             r.Reason == "MatchesExpected" && r.SourceAttempt == SourceOpens && r.From100ns >= Math.Max(screenFrom, fileFrom) &&
             r.From100ns <= fileLastStart);
 
+    internal string PlaybackSummary(bool maskValid)
+    {
+        if (StopReason != "ObservationWindowEnded") return "Check incomplete. No joint result.";
+        if (maskValid && SampledOverlap)
+            return "Screen matched between matching file reads. File author unknown.";
+        string Describe(ReplayWitness witness, ReplayWitnessState state) => state switch
+        {
+            ReplayWitnessState.Confirmed => "matches",
+            ReplayWitnessState.Mismatch => rows.Any(r => r.Witness == witness && r.Reason == "MatchesExpected")
+                ? "no longer matches" : "differs",
+            _ => "unverified"
+        };
+        string screen = maskValid ? Describe(ReplayWitness.Screen, Screen) : "unverified (button changed)";
+        return $"Screen {screen} · File {Describe(ReplayWitness.File, File)} · No joint result.";
+    }
+
     internal ReplayEvidenceReceipt(Guid attemptId, long started)
         : this(attemptId, started, VisionFrameInfo.Now100ns) { }
 
