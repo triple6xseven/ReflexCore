@@ -26,7 +26,25 @@ Copy .ipa from Downloads to Desktop
 
 The other supported form is `Find .ipa in Downloads` on the second line. Use Desktop, Downloads, Documents, Pictures or Choose. Custom paths and whole-drive searches become Choose. Use the folder fields or drag local folders onto them. Check the folders and press **Preview**. The receiving PC builds a new list. A second confirmation is required to copy files.
 
-The UTF-8 file contains no personal paths, selections, clicks, file contents or approvals. A filtered copy cannot be exported without its report rule, so that action has no **Save task** button. Move, cleanup, network requests and scripts are outside this format.
+The UTF-8 file contains no personal paths, selections, clicks, file contents or approvals. Move, cleanup, network requests and scripts are outside this format.
+
+### Reuse a report check with one new example
+
+1. In **Tasks**, enter `Copy .csv` or `Copy .tsv`. Choose the source and destination. Use a source with up to 12 reports.
+2. Select **Teach with 3 reports…** or drop three correct reports onto that button. Review which columns stay fixed and which can change. Select **Use rule & preview**. Review the eligible files, then select **Copy**.
+3. After a verified copy, choose **Save task…**. In the next session open the saved text, set both folders and choose or drop **one** correct local report on **Choose reference…**. Check the proposed rule before copying.
+
+For example, a price list with a fixed identifier and a variable amount produces this template.
+
+```text
+ReflexReplay 2
+Copy .csv from Choose to Choose
+Check columns fixed number-dot
+```
+
+The new report supplies the headers, row count and exact values of fixed columns. Check the column order before approving. The template knows positions only. It cannot tell whether an amount represents a price or a quantity. A second application can supply a TSV reference for CSV copies.
+
+Each column uses one of `fixed`, `number-dot`, `number-comma` or `nonblank`. At least one fixed column needs a value in every row. At least one column must be allowed to change. Numbers are checked for format only. A missing, unreadable or incompatible reference blocks that task. No unfiltered copy is substituted.
 
 ### Transfer an export check to a copy
 
@@ -34,7 +52,7 @@ The UTF-8 file contains no personal paths, selections, clicks, file contents or 
 2. Switch to **Tasks** and try `Copy .csv from Downloads to Desktop`. Choose a source with up to 12 reports. Turn on **Only copy reports that pass my approved rule**.
 3. Review the new list. For example, a changed price can pass while a missing leading zero in an identifier blocks that row's file. Confirm the selected copies. If a checked report changes after review, its old approval cannot publish the new bytes.
 
-The check can move between applications through their CSV or TSV output. The panel retains the rule, examples and last completed file request only during the session. A repeat builds a fresh list. A follow-up referring to “them” uses the previous search result instead. No task grants permission to repeat a write automatically.
+The check can move between applications through their CSV or TSV output. Closing the panel clears the local reference, examples and previous request. **Save task** keeps only the folder roles and comparison instructions for a new review. A repeat builds a fresh list. A follow-up referring to “them” uses the previous search result instead. No task grants permission to repeat a write automatically.
 
 ### What a task can change
 

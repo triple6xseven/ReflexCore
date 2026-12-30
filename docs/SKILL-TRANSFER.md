@@ -78,6 +78,10 @@ The managed [observer](../ui/ReplayCheckpoint.cs) implements the unresolved subs
 
 This transfers a deterministic verification rule. It does not activate a trained policy, promote a demonstration to the skill registry, or use live game observations as training labels.
 
+## Transfer a report check between sessions
+
+In the draft [Replay Tasks workflow](REFLEXREPLAY.md#reuse-a-report-check-with-one-new-example), three approved exports teach [ordered column roles](../ui/ReplayColumnRule.cs). A verified copy can save the roles with the [text task](../ui/ReplayTaskFile.cs). The receiving [task panel](../ui/ReplayReportTask.cs) requests one new local reference and explicit review. Headers, fixed values, selection and approval stay local. The [file plan](../ui/ReplayFilePlan.cs) checks the selected versions and rejects a copy without the required rule. A position-based role cannot detect a change of business meaning. [Windows results](../tests/replay_export/RESULTS.md#reusing-file-tasks-in-the-windows-preview).
+
 ## Owned desktop study
 
 The [Windows results and hashes](../tests/replay_export/RESULTS.md#second-windows-panel) separate action transfer from learning when to check the result. The first run confirmed 87 of 90 ordinary exports. Its observation policy resolved zero of 48 held-out WPF cases. A second run confirmed 89 of 90 ordinary exports. Sampling both the screen and file until the deadline resolved 32 of 48 WPF cases. A fixed schedule, target-only training and transfer all scored the same 32. The learned advantage remains **unproven**.
