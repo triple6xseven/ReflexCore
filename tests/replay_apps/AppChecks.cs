@@ -44,7 +44,7 @@ internal sealed partial class ReplayLab
                 else if (args[0] == "--manual-pages") await host.LearnByHand("try-pages");
                 else if (args[0] == "--manual-direct") await host.LearnByHand("try-pages", "try-direct");
                 else if (args[0] == "--manual-choices") await host.LearnByHand("try-choices");
-                else if (args[0] == "--manual-windows") await host.LearnByHand("try-windows", "try-choices");
+                else if (args[0] == "--manual-windows") await host.LearnByHand("try-windows");
                 else
                 {
                     await host.Consent();
@@ -55,7 +55,13 @@ internal sealed partial class ReplayLab
                     else if (args[0] == "--correction") { host.PressApp("apps"); await host.CorrectionCases(); }
                     else if (args[0] == "--extend") { host.PressApp("apps"); await host.ExtendCases(); }
                     else if (args[0] == "--pages") { host.PressApp("apps"); await host.PageCases(); }
-                    else if (args[0] == "--choices") { host.PressApp("apps"); await host.ProfileCases(true); await host.ProfileCases(); }
+                    else if (args[0] == "--choices")
+                    {
+                        host.PressApp("apps");
+                        await host.FollowUpCases();
+                        await host.ProfileCases(true);
+                        await host.ProfileCases();
+                    }
                     else if (args[0] == "--scroll") { host.PressApp("apps"); await host.ScrollCases(); }
                     else await host.AppCases();
                 }
@@ -662,6 +668,54 @@ internal sealed partial class ReplayLab
         Note("PASS preview_keeps_suggestion");
         Require(State()["wordsChanges"] == 1 && State()["caseChanges"] == 0, "rank_effect");
         Note("PASS learned_preference");
+    }
+
+    async Task FollowUpCases()
+    {
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        var apply = (Button)Get(Apps, "applyApp");
+        const string prefix = "Suggested from your recent choices", sequence = "Match case · on → Whole word · on";
+        void Counts(int value)
+        {
+            Require(picker.Items.Count == 2 && picker.Items.Cast<object>().All(item =>
+                (int)Property(item, "Verified") == value && (int)Property(item, "SuggestedVerifications") == value &&
+                (int)Property(item, "Demonstrations") == 2), "follow_up_history");
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            await Choose(true);
+            await Teach("caseFlag", true, "Match case");
+            await Choose(true, "case-on");
+            await Teach("wordFlag", true, "Whole word");
+        }
+        await Choose(false, "late-scroll");
+        await Suggest(prefix, true);
+        Require(Caption.Contains(sequence) && (string)apply.Content == "Apply both" &&
+            State()["matches"] == 70 && State()["first"] > 0, "follow_up_preview");
+        await Preview();
+        Require(!Caption.Contains(sequence) && (string)apply.Content == "Apply once", "explicit_single");
+        await Suggest(prefix, true);
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || State()["caseChanges"] == 1, "follow_up_first");
+        Require(Busy, "follow_up_first_failed");
+        File.WriteAllText(Evidence + ".scroll", "1");
+        await WaitFor(() => !Busy, "follow_up_stop");
+        Require(Caption.Contains("Step 2 was skipped") && State()["first"] == 0 &&
+            State()["matches"] == 30 && State()["wordsChanges"] == 0, "follow_up_stale_" + Phase());
+        Counts(0);
+        Note("PASS changed_view_no_follow_up");
+        await Choose(false);
+        await Suggest(prefix, true);
+        Require(Caption.Contains(sequence) && (string)apply.Content == "Apply both", "follow_up_offer");
+        await Apply(true);
+        var state = State();
+        Require(state["matches"] == 10 && state["caseChanges"] == 1 && state["wordsChanges"] == 1 &&
+            Caption.Contains(sequence) && !apply.IsEnabled, "follow_up_result");
+        PressApp("refreshApp");
+        Counts(1);
+        Note("PASS two_separate_habits_one_approval");
+        PressApp("forgetApp");
+        PressApp("forgetApp");
     }
 
     async Task ProfileCases(bool fewerControls = false)

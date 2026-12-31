@@ -196,6 +196,37 @@ internal sealed class ReplayAppMemory
     internal bool IsExact(ReplayAppLesson lesson, int profile) =>
         Habits.Any(h => h.Profile == profile && h.Majority == lesson.Revision);
 
+    // Predict only the next visible toggle. Both decisions must have repeated
+    // in the exact views before and after the first change. No popularity,
+    // similarity, accepted suggestions or inferred pairs can supply a vote.
+    internal ReplayAppLesson FollowUp(ReplayAppLesson first, int profile, out int intermediate)
+    {
+        intermediate = 0;
+        if (first == null || !ReplayAppLesson.Search(first.Action) ||
+            !ValidProfile(profile) || !Contains(first)) return null;
+
+        long Repeated(int view)
+        {
+            var votes = Habits.FirstOrDefault(h => h.Profile == view)?.Votes;
+            return votes is { Length: >= 2 } && votes.All(v => v == votes[0]) ? votes[0] : 0;
+        }
+        static bool Pending(ReplayAppLesson option, int view) =>
+            ((view >> (2 * MaskIndex(option.Action))) & 3) == (option.Desired ? 1 : 2);
+
+        if (!Pending(first, profile) || Repeated(profile) != first.Revision) return null;
+        // The two visible states are 01 and 10. Only flip the chosen field.
+        int nextView = profile ^ (3 << (2 * MaskIndex(first.Action)));
+        long revision = Repeated(nextView);
+        var next = Entries.FirstOrDefault(e => e.Revision == revision);
+        if (next == null || next.Action == first.Action || !ReplayAppLesson.Search(next.Action) ||
+            !Pending(next, nextView)) return null;
+        // Leave an explicitly taught order (or a correction) in charge.
+        if (Entries.Any(e => e.Steps != null && e.Steps.Any(s => s.Action == first.Action) &&
+            e.Steps.Any(s => s.Action == next.Action))) return null;
+        intermediate = nextView;
+        return next.Snapshot();
+    }
+
     // New controls may be present. A changed visible state rules out the
     // comparison. Missing controls need independent evidence instead.
     static int MissingFields(int example, int target, out ReplayAppAction? omitted)
@@ -604,6 +635,31 @@ internal sealed class ReplayAppMemory
         full.Forget(full.Entries[0]);
         Check(full.Entries.Length == IntentLimit - 1 && full.Entries.All(memory.Contains));
         CheckHabits(Check, Reject);
+        CheckFollowUp(Check);
+    }
+
+    static void CheckFollowUp(Action<bool> check)
+    {
+        const int initial = 5, afterCase = 6; // Both off, then only Match case on.
+        var m = new ReplayAppMemory();
+        var a = m.Teach(ReplayAppAction.MatchCase, true, initial);
+        var b = m.Teach(ReplayAppAction.WholeWord, true, afterCase);
+        m.Confirm(a, initial, suggested: true);
+        m.Confirm(b, afterCase, suggested: true);
+        check(m.FollowUp(a, initial, out _) == null);
+        m.Confirm(a, initial);
+        check(m.FollowUp(a, initial, out _) == null);
+        m.Confirm(b, afterCase);
+        check(m.FollowUp(a, initial, out var view)?.Revision == b.Revision && view == afterCase);
+        check(m.FollowUp(a, initial | 16, out _) == null && m.FollowUp(a, 0, out _) == null);
+        var pair = m.TeachPair(b.Action, true, a.Action, false);
+        check(m.FollowUp(a, initial, out _) == null);
+        m.Forget(pair);
+        var correction = m.Teach(b.Action, true, initial);
+        check(m.IsExact(a, initial) && m.FollowUp(a, initial, out _) == null);
+        m.Forget(correction);
+        check(m.FollowUp(a, initial, out _) == null);
+        m.Validate();
     }
 
     static void CheckHabits(Action<bool> check, Action<Action> reject)

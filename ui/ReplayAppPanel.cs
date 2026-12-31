@@ -264,7 +264,8 @@ public sealed partial class StudioWindow
                 previewApp.SetResourceReference(StyleProperty, previewApp.IsEnabled && !applyApp.IsEnabled && !extendApp.IsEnabled ?
                     "LivingPrimary" : "LivingButton");
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
-                applyApp.Content = appPreview?.Restore == null ? "Apply once" : "Undo move";
+                applyApp.Content = appPreview?.Plan?.FollowUp != null ? "Apply both" :
+                    appPreview?.Restore == null ? "Apply once" : "Undo move";
                 appCounts.Text = skill == null ? "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +
                     (skill.SuggestedVerifications == 0 ? "" : $"  ·  {skill.SuggestedVerifications} from suggestions");
@@ -376,12 +377,17 @@ public sealed partial class StudioWindow
                     else if (run.Learned && run.FirstExample is ReplayAppPart first)
                         saved = memory.TeachPair(first.Action, first.State.Value, run.Action, run.Desired, run.Profile);
                     else if (run.Learned) saved = memory.Teach(run.Action, run.Desired, run.Profile);
-                    else { saved = run.Lesson; memory.Confirm(saved, run.Profile, run.Suggested); }
+                    else
+                    {
+                        saved = run.Lesson;
+                        memory.Confirm(saved, run.Profile, run.Suggested);
+                        if (run.FollowUp != null) memory.Confirm(run.FollowUp, suggested: true);
+                    }
                     SaveSkills(memory, run.Navigation, saved);
                     OfferAppPreview(run.UndoMove(SelectedSkill), run.Extension(SelectedSkill));
                     if (appPreview != null) return "Position verified. Size unchanged. Undo is available for one minute.";
                     if (!run.Learned) return $"Verified · {run.VerifiedGoal}. " +
-                        (saved.Steps != null || run.Composed ? run.PairResult : appStart != null ?
+                        (saved.Steps != null || run.Composed || run.FollowUp != null ? run.PairResult : appStart != null ?
                             "Add a step here or use this action in another window." : "The new state held in the selected window.");
                     var prior = previous.FirstOrDefault(saved.SameIntent);
                     string detail = prior == null ? "" : saved.SameGoal(prior) ?

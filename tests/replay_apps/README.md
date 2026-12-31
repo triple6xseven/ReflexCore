@@ -23,6 +23,18 @@ Replace `-Manual` above with `-ManualWindows`. One notebook uses the standard [W
 
 The Windows count changes only on **Find Next**. The host reads the flags sent by Windows and counts the sample words independently of Replay. Replay checks the option in the interface. It does not read the count. If the check is interrupted, try **Check result** before doing anything else. This only reads the option and leaves history unchanged. Windows labels must be supported by Replay. Closing the exercise discards the lesson.
 
+### Combine two familiar choices
+
+Start a fresh `-ManualWindows` example. The two apps share two search options. In **FindWpf**, click **Скрыть список** to hide the extra list. The Windows dialog has no results list either.
+
+1. Select **FindWpf**. Use **Teach one action** and wait for **Ready**. Enable **Учитывать регистр**. After **Learned**, start a *new* **Teach one action** lesson and enable **Только слово целиком**. Expect 70 → 30 → 10.
+2. Select **(dialog) FindForms** and click **Suggest**. With only one example of each option, the equal counts leave the choice open. Click **Find Next** to check the original 7 of 8.
+3. Use **Сбросить фильтры** in the WPF window. Repeat step 1 with the list still hidden. Leave both Windows options off.
+4. Choose **(dialog) FindForms** and click **Suggest**. Expect **Match case · on → Whole word · on**. **Preview in app** narrows the plan to the first option. Use **Suggest** again to restore the combined preview.
+5. Click **Apply both** and keep the pointer still until both steps have been checked. Use **Find Next** to confirm 1 of 8 matches. No new lesson should appear. Both individual lessons keep two examples and gain one verified use from a suggestion.
+
+The order comes from two independent choices in two visible states. It does not require the two demonstrations to have occurred in the same session. Replay never captures the intervening activity. Use **Teach two steps** if you need to specify a different order.
+
 ## Teach a preference and correct it
 
 Replace `-Manual` above with `-ManualChoices` in a fresh scratch folder. The English WinForms and Russian WPF examples both start at **70** matching lines. The Russian one adds a third option, **Поиск по кругу**. Leave it off. This exercise starts with empty memory each time.

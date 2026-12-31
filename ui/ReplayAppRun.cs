@@ -43,8 +43,19 @@ internal sealed class ReplayAppPreview
     internal bool Fits(ReplayAppLesson lesson, VisionWindowSource source) =>
         ReferenceEquals(lesson, Lesson) && Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
 
-    internal bool Current(ReplayAppMemory memory) =>
-        memory.Contains(Lesson) && (Plan?.Route == null || memory.Contains(Plan.Route));
+    internal bool Current(ReplayAppMemory memory)
+    {
+        if (!memory.Contains(Lesson) || Plan?.Route != null && !memory.Contains(Plan.Route)) return false;
+        if (Plan?.FollowUp == null) return true;
+        // A new manual vote can invalidate the sequence without changing
+        // either lesson's revision. Recheck before each dispatch.
+        var next = memory.FollowUp(Lesson, Profile, out int intermediate);
+        return next != null && next.Revision == Plan.FollowUp.Revision &&
+            next.SameGoal(Plan.FollowUp) && intermediate == Plan.IntermediateProfile;
+    }
+
+    internal int ExpectedProfile(ReplayAppSurface step) =>
+        Plan.FollowUp != null && step == Plan.Second ? Plan.IntermediateProfile : Profile;
 }
 
 internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend }
@@ -100,6 +111,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool MayMove => Placement && Attempted;
     internal bool Restoring => permission?.Restore != null;
     internal bool Suggested => permission?.Suggested == true;
+    internal ReplayAppLesson FollowUp => permission?.Plan?.FollowUp;
     internal string VerifiedGoal => permission?.Plan?.Goal ?? Lesson.Description;
     internal string PairResult => Composed ? "Opened Settings using the separate lesson." :
         permission.Plan.DirectOption ? "Used the visible option. No tab change needed." :
@@ -217,7 +229,8 @@ internal sealed class ReplayAppRun : IDisposable
             Lesson = memory.ChooseForPreview(candidates, profile, out familiar, out omitted);
             if (Lesson == null) return End("No clear preference. Choose an action and preview it.");
         }
-        var plan = new ReplayAppPlan(Lesson, controls, suggesting || recheckingSuggestion ? null : memory);
+        var plan = suggesting ? ReplayAppPlan.Suggest(Lesson, controls, memory, profile) :
+            new ReplayAppPlan(Lesson, controls, recheckingSuggestion ? null : memory);
         if (plan.Problem != null) return End(plan.Problem);
         if (!plan.Pending)
         {
@@ -241,6 +254,7 @@ internal sealed class ReplayAppRun : IDisposable
             ReplayAppAction.HistoryTab => " You chose this both on and off the History tab.",
             _ => ""
         };
+        if (plan.FollowUp != null) return End($"{prefix}{plan.Description}");
         return End($"{prefix}{plan.Description}{reason} Apply once to confirm.");
     }
 
@@ -364,7 +378,7 @@ internal sealed class ReplayAppRun : IDisposable
                     Interlocked.Exchange(ref attempted, 1);
                     bool ok = Placement ? permission.Position.Move(GoalX, GoalY, mark, deadline.Token, permission.Restore) :
                         observed.Dispatch(Desired, mark, deadline.Token, before, partner,
-                            observed == permission.Plan.Start ? permission : null);
+                            observed == permission.Plan.Start || FollowUp != null ? permission : null);
                     return ok ? new Reading() : null;
                 }
                 if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source) };
@@ -427,6 +441,8 @@ internal sealed class ReplayAppRun : IDisposable
             }
             if (plan.NeedSecond)
             {
+                if (plan.FollowUp != null && ReplayAppSurface.Profile(result) != plan.IntermediateProfile)
+                    return End("Step 1 held, but the view changed. Step 2 was skipped.");
                 before = plan.Second.IsTab ? permission.State : result;
                 partner = current;
                 observed = plan.Second;

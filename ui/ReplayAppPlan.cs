@@ -6,21 +6,43 @@ namespace ReflexCore.Studio;
 // An explicit preview can combine two independent lessons for this run.
 internal sealed class ReplayAppPlan
 {
-    internal readonly ReplayAppLesson Lesson, Route;
+    internal readonly ReplayAppLesson Lesson, Route, FollowUp;
+    internal readonly int IntermediateProfile;
     internal readonly ReplayAppSurface First, Second;
     internal readonly bool NeedFirst, NeedSecond;
     internal readonly string Problem;
     internal bool Pending => Problem == null && (NeedFirst || NeedSecond);
     internal ReplayAppSurface Start => NeedFirst ? First : Second;
-    internal bool TwoSteps => Lesson.Steps != null || Route != null;
-    internal ReplayAppAction SecondAction => Route != null ? Lesson.Action : Lesson.Steps[1].Action;
-    internal bool SecondGoal => Route != null ? Lesson.Desired : Lesson.Steps[1].State.Value;
+    internal bool TwoSteps => Lesson.Steps != null || Route != null || FollowUp != null;
+    internal ReplayAppAction SecondAction => FollowUp?.Action ?? (Route != null ? Lesson.Action : Lesson.Steps[1].Action);
+    internal bool SecondGoal => FollowUp?.Desired ?? (Route != null ? Lesson.Desired : Lesson.Steps[1].State.Value);
     bool FirstGoal => Route?.State ?? Lesson.Steps?[0].State ?? Lesson.Desired;
     internal bool StartGoal => NeedFirst || !TwoSteps ? FirstGoal : SecondGoal;
     bool UsesSettings => Lesson.OpensSettings || Route != null;
     internal bool Reveal => UsesSettings && NeedFirst;
     internal bool DirectOption => Lesson.OpensSettings && First == null && Second != null;
-    internal string Goal => DirectOption ? ReplayAppLesson.Describe(Second.Action, StartGoal) : Lesson.Description;
+    internal string Goal => FollowUp != null ? $"{Lesson.Description} → {FollowUp.Description}" :
+        DirectOption ? ReplayAppLesson.Describe(Second.Action, StartGoal) : Lesson.Description;
+
+    // This plan lasts for one preview. Keep the two original lessons intact.
+    internal static ReplayAppPlan Suggest(ReplayAppLesson lesson, ReplayAppSurface[] state, ReplayAppMemory memory, int profile)
+    {
+        var first = new ReplayAppPlan(lesson, state);
+        var next = memory.FollowUp(lesson, profile, out int intermediate);
+        if (next == null || !first.Pending) return first;
+        var second = new ReplayAppPlan(next, state);
+        return second.Pending ? new ReplayAppPlan(first, second, intermediate) : first;
+    }
+
+    ReplayAppPlan(ReplayAppPlan first, ReplayAppPlan second, int intermediate)
+    {
+        Lesson = first.Lesson;
+        FollowUp = second.Lesson;
+        IntermediateProfile = intermediate;
+        First = first.Start;
+        Second = second.Start;
+        NeedFirst = NeedSecond = true;
+    }
 
     static ReplayAppSurface Bind(ReplayAppSurface[] state, ReplayAppAction action, out string problem)
     {
@@ -83,6 +105,7 @@ internal sealed class ReplayAppPlan
     {
         get
         {
+            if (FollowUp != null) return $"{Goal}. Preview in app for just the first change.";
             if (Route != null)
                 return $"Two learned actions · {Route.Description} → {Lesson.Description}. If unavailable, Settings will stay open.";
             if (Reveal)

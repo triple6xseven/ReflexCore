@@ -49,7 +49,7 @@ internal sealed class FindWpf : Window
             case "edges-stale": case "edges-bounce": case "edges-overlay":
             case "pages": case "pages-on": case "pages-open":
             case "pages-duplicate": case "pages-missing": case "pages-delay": case "pages-outside":
-            case "try-choices": case "pair-on": case "pair-loss": case "pair-break": case "simple": break;
+            case "try-choices": case "try-windows": case "pair-on": case "pair-loss": case "pair-break": case "simple": break;
             default: return 2;
         }
         var app = new Application();
@@ -109,7 +109,7 @@ internal sealed class FindWpf : Window
         }
         if (mode == "simple-plus" || mode == "normal-plus" || mode == "try-choices")
             wrap = Option("WrapSearch", WrapCaption, 18, 369, false);
-        if (mode == "try-choices") ChoiceControls();
+        if (mode == "try-choices" || mode == "try-windows") ChoiceControls();
         if (mode == "duplicate") AddDuplicate();
         CountMatches();
         results.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(delegate { dirty = true; }));

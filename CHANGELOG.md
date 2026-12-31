@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Review two familiar choices together](tests/replay_apps/README.md#combine-two-familiar-choices)** in the Replay draft. Separately learned search options can now share one approval. Review both changes, narrow the preview to the first one, or stop if the app changes between them.
+
 - **[Teach a search option in Windows Find and use it in another program](tests/replay_apps/README.md#try-windows-find)** in the Replay draft. The picker distinguishes a standard dialog from its owner. After an interrupted check, **Check result** reads the original option without toggling it again or crediting the attempt.
 
 - **[Teach a preference and correct it across two apps](tests/replay_apps/README.md#teach-a-preference-and-correct-it)** in the Replay draft. Try `-ManualChoices` to see how showing or hiding results changes the suggestion. Replay now rechecks controls that arrive late and rejects a lesson when a different button covers the option you clicked.
