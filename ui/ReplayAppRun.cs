@@ -133,7 +133,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal Task InFlight => Mode == ReplayAppMode.Apply && !sent && work?.IsCompleted == false ? work : null;
     ReplayAppSurface[] before, initialPair;
     ReplayAppSurface[] pageReading;
-    int pageSeenAt;
+    int pageSeenAt, initialReads;
     ReplayAppSurface observed, partner;
     ReplayStep down;
     int began, lastGesture = -1, nextRead, confirmedAt = -1, attempted, progressAt;
@@ -329,8 +329,10 @@ internal sealed class ReplayAppRun : IDisposable
             return End("A previous window is still responding. Try again later.");
         began = now;
         var token = cancel.Token;
-        var target = Teaching && lastGesture >= 0 && (observed?.IsTab == true ||
-            FirstExample?.Action == ReplayAppAction.SettingsTab) ? observed : null;
+        // A separate button can sit inside the label and cause the same
+        // change. Verify the demonstrated click for every single or paired
+        // option, as for tab headers. A wheel gesture has no button-down.
+        var target = Teaching && lastGesture >= 0 && down != null ? observed : null;
         var click = target == null ? null : down;
         work = Task.Run(() =>
         {
@@ -364,16 +366,16 @@ internal sealed class ReplayAppRun : IDisposable
         "Ready · Step 2. Change a search option inside Settings." :
         "Ready · Step 2. Change a different option, switch tabs or scroll to the top or bottom.";
 
-    // The Settings tab is the one transition that can reveal a new control.
-    // Wait for that page to settle, independently of the tab selection.
-    bool PageReady(ReplayAppSurface[] result, int now)
+    // Measure stability between the end of one read and the start of
+    // another. A slow provider returning once is still one observation.
+    bool ViewStable(ReplayAppSurface[] result, int now, int interval)
     {
         if (pageReading == null || !ReplayAppSurface.SameView(pageReading, result))
         {
             pageReading = result;
             pageSeenAt = now;
         }
-        return began - pageSeenAt >= 400;
+        return began - pageSeenAt >= interval;
     }
 
     // Advance only after repeated fresh reads of the previous result.
@@ -477,6 +479,25 @@ internal sealed class ReplayAppRun : IDisposable
         }
         if (Placement) return ReadPosition(reading.Placement, now);
         var result = reading.Controls;
+        // A missing results list can reverse a preference. Reobserve only
+        // before ranking, or when the initial provider tree was empty.
+        // Never resubmit input or restart a demonstration after Ready.
+        if (before == null && (Teaching || Passive) && !ByTabPosition &&
+            (Mode == ReplayAppMode.Suggest || result.Length == 0 || initialReads != 0))
+        {
+            const int interval = 180;
+            bool stable = ViewStable(result, now, interval);
+            if (!stable || result.Length == 0)
+            {
+                if (++initialReads >= 5)
+                    return End(result.Length == 0 ? "No supported controls appeared. Check the selected window." :
+                        "Controls kept changing. Try again when the window is ready.");
+                nextRead = now + interval;
+                Status = "Waiting for controls to settle…";
+                return false;
+            }
+            pageReading = null;
+        }
         if (Passive) return Offer(result);
         if (teaching && before == null)
         {
@@ -542,7 +563,7 @@ internal sealed class ReplayAppRun : IDisposable
             if (action == ReplayAppAction.SettingsTab &&
                 (Mode == ReplayAppMode.TeachPair && FirstExample == null || permission?.Plan?.Reveal == true))
             {
-                bool ready = PageReady(result, now);
+                bool ready = ViewStable(result, now, 400);
                 if (!ready || Teaching && !CanContinue(action, before, result))
                 {
                     Status = "Settings opened. Checking the available search options…";

@@ -316,8 +316,8 @@ internal sealed partial class ReplayAppSurface
         return result.ToArray();
     }
 
-    // A close button or an overlay can change selection without being a tab.
-    // Check the demonstrated point against the header's transient UIA identity.
+    // The effect alone cannot identify a click. Check the demonstrated
+    // point against the transient identity of the option or tab.
     internal bool ReceivedClick(ReplayStep click, CancellationToken stop)
     {
         if (click == null || !Hit(click.X, click.Y)) return false;

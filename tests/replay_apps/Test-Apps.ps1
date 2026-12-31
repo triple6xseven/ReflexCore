@@ -12,6 +12,7 @@ param([Parameter(Mandatory)][string]$Scratch,
       [switch]$PagesOnly,
       [switch]$ManualPages,
       [switch]$ManualDirect,
+      [switch]$ManualChoices,
       [switch]$ChoicesOnly,
       [switch]$ScrollOnly,
       [switch]$Manual)
@@ -33,13 +34,14 @@ $assemblies = 'mscorlib','System','System.Core','System.Windows.Forms','System.D
 $references = $assemblies | ForEach-Object { "-reference:$refs/$_.dll" }
 $lab = [IO.Path]::GetFullPath("$PSScriptRoot/../replay_export")
 $options = '-nologo','-noconfig','-nostdlib+','-langversion:latest','-optimize+','-deterministic+','-target:exe','-main:AppChecks','-platform:x64','-warnaserror+'
-& $dotnet $csc @options @references "-out:$root/AppChecks.exe" "-win32manifest:$lab/fixtures/app.manifest" "$PSScriptRoot/AppChecks.cs" "$lab/ReplayLab.cs" "$lab/ReplayStudy.cs"
+& $dotnet $csc @options @references "-out:$root/AppChecks.exe" "-win32manifest:$lab/fixtures/app.manifest" "$PSScriptRoot/AppChecks.cs" "$PSScriptRoot/WindowBounds.cs" "$lab/ReplayLab.cs" "$lab/ReplayStudy.cs"
 if ($LASTEXITCODE) { throw 'Application checker compilation failed.' }
 Get-FileHash -LiteralPath "$root/AppChecks.exe"
 if (!$AllowInput) { Write-Output 'Built only. Use -AllowInput on a free interactive desktop to test the two owned windows.'; return }
 if (![Environment]::UserInteractive) { throw 'An interactive desktop is required.' }
 $session = [IO.Directory]::CreateDirectory("$root/session").FullName
-$mode = if ($ManualDirect) { '--manual-direct' }
+$mode = if ($ManualChoices) { '--manual-choices' }
+        elseif ($ManualDirect) { '--manual-direct' }
         elseif ($ManualPages -or ($Manual -and $PagesOnly)) { '--manual-pages' }
         elseif ($Manual -and $EdgesOnly) { '--manual-edges' } elseif ($Manual) { '--manual' }
         elseif ($PagesOnly) { '--pages' }
@@ -53,5 +55,5 @@ $mode = if ($ManualDirect) { '--manual-direct' }
 $rc = $LASTEXITCODE
 if (Test-Path -LiteralPath "$session/checks.log") { Get-Content -LiteralPath "$session/checks.log" }
 if ($rc -ne 0 -or (Get-FileHash -LiteralPath $studio).Hash -cne $studioHash) { throw "Application checks failed ($rc)." }
-if ($Manual -or $ManualPages -or $ManualDirect) { Write-Output 'Manual example windows closed. Inspect their outcome records separately.' }
+if ($mode.StartsWith('--manual')) { Write-Output 'Manual example windows closed. Inspect their outcome records separately.' }
 else { Write-Output 'PASS owned WinForms and WPF windows with supplied gesture samples. No physical input hook tested.' }

@@ -11,6 +11,19 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Teach a preference and correct it
+
+Replace `-Manual` above with `-ManualChoices` in a fresh scratch folder. The English WinForms and Russian WPF examples both start at **70** matching lines. The Russian one adds a third option, **Поиск по кругу**. Leave it off. This exercise starts with empty memory each time.
+
+1. Select **FindForms** in Apps. With the list visible, click **Teach one action**, wait for **Ready**, then click **Whole words only** in the English window. Wait for Replay to confirm and check that the app shows **40**. Click **Reset filters** outside the lesson. Repeat once, including the reset.
+2. Click **Hide list**. Teach **Match case** twice the same way, resetting after each lesson. Each change gives **30**.
+3. Select **FindWpf** and click **Suggest**. With the list visible, expect **Whole word** even though the last lesson was Match case. Check that the count stays at **70** until **Apply once**. It should then read **40**.
+4. Click **Сбросить фильтры**, then **Скрыть список**. Suggest should now offer **Match case**. Apply once and check for **30**.
+5. To change the rule, reset the Russian filters and keep the list hidden. Use **Teach one action** to show **Только слово целиком** once, then reset. **Suggest** should report **No clear preference**. Teach the same change again and reset. The next suggestion should give **40** when applied.
+6. With the English list still hidden and its filters off, suggest and apply there. The expected count is still **30**.
+
+Replay distinguishes these two views by the controls they expose, including the extra option. Two programs exposing the same supported controls in the same states share a preference. Confirming a suggestion does not give it another vote. The examples count matches independently. In an ordinary app Replay verifies the supported control state only.
+
 ## Transfer a tab switch
 
 1. In **Apps**, select **FindForms** and click **Teach one action**. Wait for **Ready**, then click **Preview** at the top of the English notebook. Wait for **Learned**.
@@ -80,7 +93,7 @@ Use `-CorrectionOnly` to isolate the correction check from the full suite. A new
 
 **ChoicesOnly** checks both directions with fresh examples. First, teach **Match case** beside a list and **Whole words only** without one. A Russian destination without Wrap search should get no suggestion until both choices repeat with Wrap search off and on. Then check the explanation and 30 matches with the list or 40 without it. Forget both lessons. Teach the opposite preferences in simpler windows, then check four Russian windows starting at 70 matches. Two add **Поиск по кругу**. The destination checks for 40 matches with the list and 30 without it. The extra option must stay off. The full run also exercises earlier lessons and contested choices.
 
-[AppChecks](AppChecks.cs) supplies synthetic gesture samples to Replay and changes the example controls through Windows UI Automation. It applies lessons through the normal Replay path and reads each app’s own state. The interactive modes `-Manual`, `-ManualPages` and `-ManualDirect` exercise the mouse input hook with your clicks.
+[AppChecks](AppChecks.cs) supplies synthetic gesture samples to Replay and changes the example controls through Windows UI Automation. It applies lessons through the normal Replay path and reads each app’s own state. The interactive modes `-Manual`, `-ManualPages`, `-ManualDirect` and `-ManualChoices` exercise the mouse input hook with your clicks.
 
 ## Checking the choice without a desktop
 

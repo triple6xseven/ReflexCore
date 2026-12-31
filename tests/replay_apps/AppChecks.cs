@@ -27,7 +27,7 @@ internal sealed partial class ReplayLab
     {
         if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
                 "--position" or "--tabs" or "--edges" or "--pairs" or "--correction" or "--extend" or
-                "--choices" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
+                "--choices" or "--manual-choices" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
             !Directory.Exists(args[2]) || Directory.EnumerateFileSystemEntries(args[2]).Any()) return 2;
         string run = Path.GetFullPath(args[2]);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -43,6 +43,7 @@ internal sealed partial class ReplayLab
                 else if (args[0] == "--manual-edges") await host.LearnByHand("try-edges");
                 else if (args[0] == "--manual-pages") await host.LearnByHand("try-pages");
                 else if (args[0] == "--manual-direct") await host.LearnByHand("try-pages", "try-direct");
+                else if (args[0] == "--manual-choices") await host.LearnByHand("try-choices");
                 else
                 {
                     await host.Consent();
@@ -100,6 +101,9 @@ internal sealed partial class ReplayLab
             }
             if (!panel.IsVisible) return;
             PressApp("apps");
+            // Both teaching windows are on the left. Keep their options visible.
+            if (mode == "try-choices")
+                new WindowBounds(new System.Windows.Interop.WindowInteropHelper(panel).Handle, 0.97, 0.50);
             panel.Activate();
             var closed = new TaskCompletionSource<bool>();
             panel.Closed += (_, _) => closed.TrySetResult(true);
@@ -299,7 +303,7 @@ internal sealed partial class ReplayLab
             }
             else if (scroll) ((ScrollPattern)a.GetCurrentPattern(ScrollPattern.Pattern))
                 .SetScrollPercent(ScrollPattern.NoScroll, desired ? 100 : 0);
-            else if (kind == "EdgeOverlay")
+            else if (kind is "EdgeOverlay" or "PresetOverlay")
             {
                 Require(a.Current.ControlType == ControlType.Button, "overlay_not_button");
                 ((InvokePattern)a.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
@@ -485,19 +489,20 @@ internal sealed partial class ReplayLab
         Note("PASS minimized_window_repreview");
     }
 
-    // The sample lands on a separate button, inside the tab's bounds but
-    // away from its center. Both controls belong to the same WPF window.
-    static Rect CheckTabOverlay(IntPtr hwnd, int pid)
+    // The sample lands on a separate button, inside another control's
+    // bounds but away from its center. Both belong to the same WPF window.
+    static Rect CheckOverlay(IntPtr hwnd, int pid, bool option = false)
     {
-        var button = TeachingControl(hwnd, pid, "EdgeOverlay");
-        var tab = TeachingControl(hwnd, pid, "Totals");
+        var button = TeachingControl(hwnd, pid, option ? "PresetOverlay" : "EdgeOverlay");
+        var control = TeachingControl(hwnd, pid, option ? "RespectCase" : "Totals");
         var box = button.Current.BoundingRectangle;
-        var header = tab.Current.BoundingRectangle;
+        var header = control.Current.BoundingRectangle;
         var point = new Point((int)(box.X + box.Width / 2), (int)(box.Y + box.Height / 2));
-        Require(button.Current.ControlType == ControlType.Button && tab.Current.ControlType == ControlType.TabItem &&
-            header.Contains(point) && point.X > header.X + header.Width / 2 && point.Y < header.Y + header.Height / 2 &&
-            !box.Contains(new Point(header.X + header.Width / 2, header.Y + header.Height / 2)) &&
-            Automation.Compare(button, AutomationElement.FromPoint(point)), "overlay_hit");
+        Require(button.Current.ControlType == ControlType.Button &&
+            control.Current.ControlType == (option ? ControlType.CheckBox : ControlType.TabItem), "overlay_role");
+        Require(header.Contains(point) && point.X > header.X + header.Width / 2 && point.Y < header.Y + header.Height / 2 &&
+            !box.Contains(new Point(header.X + header.Width / 2, header.Y + header.Height / 2)), "overlay_geometry");
+        Require(Automation.Compare(button, AutomationElement.FromPoint(point)), "overlay_hit");
         return box;
     }
 
@@ -515,12 +520,12 @@ internal sealed partial class ReplayLab
         await WaitFor(() => !Busy || Caption.StartsWith("Ready ·"), "overlay_ready", 14000);
         Require(Busy && target == AppWindowFor(fixture) && (bool)Method("ControlWindow", "Foreground", target),
             "overlay_foreground");
-        var box = await Task.Run(() => CheckTabOverlay(hwnd, pid));
+        var box = await Task.Run(() => CheckOverlay(hwnd, pid));
         await Gesture("EdgeOverlay", true);
         await WaitFor(() => State()["buttonClicks"] == 1, "overlay_effect");
         var final = State();
         Require(final["tab"] == 4 && final["tabId"] == 4 && final["tabChanges"] == 1 &&
-            await Task.Run(() => CheckTabOverlay(hwnd, pid)) == box, "overlay_moved");
+            await Task.Run(() => CheckOverlay(hwnd, pid)) == box, "overlay_moved");
         await WaitFor(() => !Busy, "overlay_timeout");
         Require(Caption.StartsWith("The click"), "overlay_status_" + Phase());
         PressApp("refreshApp");
@@ -664,7 +669,25 @@ internal sealed partial class ReplayLab
         const string words = "Whole word · on", match = "Match case · on";
         // Reverse the user's preference in the held-out smaller windows.
         // The extra Wrap control must vary without changing that preference.
-        if (fewerControls) Require(picker.Items.Count == 0, "preference_dirty_history");
+        if (fewerControls)
+        {
+            Require(picker.Items.Count == 0, "preference_dirty_history");
+            await Choose(false, "option-overlay");
+            IntPtr hwnd = fixture.MainWindowHandle;
+            int pid = fixture.Id;
+            PressApp("teachApp");
+            await WaitFor(() => !Busy || Caption.StartsWith("Ready ·"), "preset_ready", 14000);
+            Require(Busy, "preset_not_ready");
+            var box = await Task.Run(() => CheckOverlay(hwnd, pid, true));
+            await Gesture("PresetOverlay", true);
+            await WaitFor(() => !Busy, "preset_timeout");
+            Require(State()["caseChanges"] == 1 && State()["matches"] == 30 &&
+                await Task.Run(() => CheckOverlay(hwnd, pid, true)) == box, "preset_effect");
+            bool rejected = Caption.StartsWith("The click");
+            PressApp("refreshApp");
+            Require(rejected && picker.Items.Count == 0, "preset_learned_" + picker.Items.Count);
+            Note("PASS button_over_option_no_credit");
+        }
         var training = fewerControls ? new[] { "normal-plus", "simple-plus", "normal-wrap", "simple-wrap" } :
             new[] { "normal", "simple" };
         foreach (var mode in training)
@@ -700,6 +723,22 @@ internal sealed partial class ReplayLab
         }
         if (fewerControls)
         {
+            // The same two toggles are visible before the results arrive.
+            // The first observation would pick Whole word, the final one Match case.
+            await Choose(false, "late-list");
+            Require(State()["first"] == -1, "list_visible_early");
+            PressApp("suggestApp");
+            await WaitFor(() => !Busy || Caption.StartsWith("Waiting for controls"), "no_initial_observation");
+            bool early = !Busy;
+            File.WriteAllText(Evidence + ".list", "1");
+            await WaitFor(() => State()["first"] > 0 && !Busy, "list_never_loaded");
+            if (early) Note(picker.SelectedItem.ToString() == words ? "early_word" : "early_other");
+            Require(!early && picker.SelectedItem.ToString() == match && Caption.Contains("with Wrap search on and off") &&
+                State()["matches"] == 70, "stale_list_choice");
+            await Apply(true);
+            Require(State()["matches"] == 30 && State()["caseChanges"] == 1 && State()["wordsChanges"] == 0,
+                "late_list_effect");
+            Note("PASS late_list_preference");
             Require(picker.Items.Count == 2, "unexpected_test_lessons");
             PressApp("forgetApp");
             PressApp("forgetApp");

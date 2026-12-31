@@ -6,6 +6,16 @@ For the December 2026 desktop work we compared the [Skydive introduction](https:
 
 [ReflexReplay](REFLEXREPLAY.md) keeps the active preset visible, reuses the start shortcut to stop playback and releases the pointer on manual takeover. A single Esc cancels the session. An explicit target, a separate rehearsal and a user-rated result address three different questions. Which window can receive input? What will be sent? Did it work? Neither a recorded path nor a successful Windows dispatch proves completion.
 
+### Learning the intended control
+
+The [two-app correction exercise](../tests/replay_apps/README.md#teach-a-preference-and-correct-it) separates three decisions.
+
+* **What did the person click?** [Playwright checks stability and pointer reception](https://playwright.dev/docs/actionability). The Windows draft checks the provider element at the demonstrated point for search options as well as tabs. A test button placed over a checkbox changes the same setting as a direct click. Before this change Replay learned the wrong action. The same test now leaves memory empty.
+* **Which prior example applies?** [Microsoft UFO](https://github.com/microsoft/UFO/blob/eae3c0a8d168c47cb10df0652e293e092eda1078/documents/docs/ufo2/core_features/knowledge_substrate/learning_from_demonstration.md#L7-L14) separates demonstration processing from retrieval. [Agent S](https://github.com/simular-ai/Agent-S/blob/3e33403aa9c21b7926fd19a9ae730e2297e8d42f/gui_agents/s1/core/Manager.py#L103-L112) retrieves a related task narrative. For a small set of desktop actions, Replay can compare supported control states without retaining a narrative. In a delayed-list test, the first incomplete view suggested Whole word. A [bounded condition check like FlaUI’s](https://github.com/FlaUI/FlaUI/blob/fd7cc64ab01908a0ae4cc7d05e704caa34f98d16/src/FlaUI.Core/Tools/Retry.cs#L39-L79) lets Replay reread the view before ranking. Here it selected Match case. An element appearing after the observation period can still be missed.
+* **Did the result change?** [OpenAdapt distinguishes independent readback](https://github.com/OpenAdaptAI/OpenAdapt/blob/469ba81c085ca7b25b06f9f2defa22431169d46e/packages/flow/openadapt_flow/agent_guard/readback.py#L107-L115). Replay checks the UI Automation state. The test notebooks also count their own matching rows so we can detect a checked box that failed to filter the results. Other apps need their own result checks.
+
+These are comparisons of design choices. No upstream implementation or benchmark results were imported.
+
 ## OpenCode and Oracle
 
 Reviewed [OpenCode at 221f2f8](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/cli-rs/README.md#L1-L21) on 2026-12-14. The Rust client in this revision talks to a TypeScript server. The useful comparison for Oracle is who owns each decision and what survives interruption. This was a source review. No upstream code or performance measurements are incorporated.

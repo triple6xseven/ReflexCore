@@ -28,14 +28,16 @@ internal sealed class FindForms : Form
     {
         if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
         string mode = args.Length == 1 ? "normal" : args[1];
-        bool interactive = mode == "try-edges" || mode == "try-notes" || mode == "try-pages";
-        if (interactive) mode = mode == "try-edges" ? "edges" : mode == "try-pages" ? "pages" : "showcase";
+        bool interactive = mode.StartsWith("try-", StringComparison.Ordinal);
+        if (mode == "try-edges") mode = "edges";
+        if (mode == "try-pages") mode = "pages";
+        if (mode == "try-notes") mode = "showcase";
         switch (mode)
         {
             case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
             case "normal-plus": case "simple-plus": case "normal-wrap": case "simple-wrap": case "edges":
             case "pages": case "pages-on": case "pages-open":
-            case "position": case "tabs": case "showcase": case "pair-on": case "simple": case "simple-on": break;
+            case "try-choices": case "position": case "tabs": case "showcase": case "pair-on": case "simple": case "simple-on": break;
             case "sibling": if (File.Exists(args[0] + ".sibling")) return 2; break;
             default: return 2;
         }
@@ -91,6 +93,7 @@ internal sealed class FindForms : Form
             results.Items.Add(string.Format("Note {0:00}    {1}", i + 1, samples[i % samples.Length]));
         if (Simple) FormClosed += delegate { results.Dispose(); };
         else Controls.Add(results);
+        if (mode == "try-choices") ChoiceControls();
         CountMatches();
         if (SearchPages) { ShowSearchPages(); return; }
         if (mode == "showcase") { ShowPages(); return; }
@@ -117,6 +120,28 @@ internal sealed class FindForms : Form
             }
             Publish();
             poll.Start();
+        };
+    }
+
+    // Let the operator choose both the context and the preference. These
+    // buttons change only this example. They cannot read or seed Replay.
+    void ChoiceControls()
+    {
+        summary.Width = 256;
+        var clear = new Button { Text = "Reset filters", Name = "resetFilters" };
+        var list = new Button { Text = "Hide list", Name = "showList" };
+        clear.SetBounds(292, 7, 110, 30);
+        list.SetBounds(410, 7, 110, 30);
+        var countOnly = new Label { Text = "Count only", TextAlign = ContentAlignment.MiddleCenter,
+            Bounds = results.Bounds, Visible = false };
+        Controls.AddRange(new System.Windows.Forms.Control[] { clear, list, countOnly });
+        clear.Click += delegate { match.Checked = words.Checked = false; };
+        list.Click += delegate {
+            results.Visible = !results.Visible;
+            if (results.Visible) results.TopIndex = 32;
+            countOnly.Visible = !results.Visible;
+            list.Text = results.Visible ? "Hide list" : "Show list";
+            Publish();
         };
     }
 
@@ -277,7 +302,7 @@ internal sealed class FindForms : Form
     {
         if (mode == "position" && bounds == null) return;
         if (bounds != null) bounds.Refresh();
-        int first = Simple || (SearchPages && tabCode != 0) ? -1 : results.TopIndex;
+        int first = Simple || (SearchPages && tabCode != 0) || (mode == "try-choices" && !results.Visible) ? -1 : results.TopIndex;
         int last = first < 0 ? -1 : Math.Min(results.Items.Count - 1,
             first + (results.ClientSize.Height - 1) / results.ItemHeight);
         string extra = bounds == null ? ",\"deactivations\":" + deactivations.ToString(CultureInfo.InvariantCulture) : bounds.Fields;

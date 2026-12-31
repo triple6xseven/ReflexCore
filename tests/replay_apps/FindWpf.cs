@@ -17,7 +17,7 @@ internal sealed class FindWpf : Window
     const string WordCaption = "\u0422\u043e\u043b\u044c\u043a\u043e \u0441\u043b\u043e\u0432\u043e \u0446\u0435\u043b\u0438\u043a\u043e\u043c";
     const string WrapCaption = "\u041f\u043e\u0438\u0441\u043a \u043f\u043e \u043a\u0440\u0443\u0433\u0443";
     readonly string path, mode;
-    bool Simple { get { return mode == "simple" || mode == "simple-plus"; } }
+    bool Simple { get { return mode == "simple" || mode == "simple-plus" || mode == "late-list" && results.Parent == null; } }
     bool SearchPages { get { return mode.StartsWith("pages", StringComparison.Ordinal); } }
     readonly Canvas page = new Canvas { Width = 540, Height = 410 };
     readonly ListBox results = new ListBox { Width = 504, Height = 272 };
@@ -36,18 +36,20 @@ internal sealed class FindWpf : Window
     {
         if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
         string mode = args.Length == 1 ? "normal" : args[1];
-        bool interactive = mode == "try-edges" || mode == "try-notes" || mode == "try-pages" || mode == "try-direct";
-        if (interactive) mode = mode == "try-edges" ? "edges" : mode == "try-pages" ? "pages" :
-            mode == "try-direct" ? "normal" : "showcase";
+        bool interactive = mode.StartsWith("try-", StringComparison.Ordinal);
+        if (mode == "try-edges") mode = "edges";
+        if (mode == "try-pages") mode = "pages";
+        if (mode == "try-direct") mode = "normal";
+        if (mode == "try-notes") mode = "showcase";
         switch (mode)
         {
             case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
-            case "position": case "tabs": case "showcase": case "late-scroll":
+            case "position": case "tabs": case "showcase": case "late-scroll": case "late-list": case "option-overlay":
             case "normal-plus": case "simple-plus": case "edges": case "edges-reorder":
             case "edges-stale": case "edges-bounce": case "edges-overlay":
             case "pages": case "pages-on": case "pages-open":
             case "pages-duplicate": case "pages-missing": case "pages-delay": case "pages-outside":
-            case "pair-on": case "pair-loss": case "pair-break": case "simple": break;
+            case "try-choices": case "pair-on": case "pair-loss": case "pair-break": case "simple": break;
             default: return 2;
         }
         var app = new Application();
@@ -93,8 +95,21 @@ internal sealed class FindWpf : Window
         if (!Simple) Place(results, 18, 42);
         words = Option("WholeToken", WordCaption, 18, 333, mode == "pair-on" || mode == "pair-loss");
         match = Option("RespectCase", CaseCaption, 280, 333, mode == "case-on" || mode == "pair-on" || mode == "pages-on");
-        if (mode == "simple-plus" || mode == "normal-plus")
+        if (mode == "option-overlay")
+        {
+            // A preset button overlaps the right end of the label. It also
+            // turns on Match case. An effect alone cannot identify the click.
+            match.Width = 210;
+            match.Height = 30;
+            var button = new Button { Background = Brushes.DarkOrange, Width = 32, Height = 22 };
+            AutomationProperties.SetAutomationId(button, "PresetOverlay");
+            AutomationProperties.SetName(button, "Use preset");
+            button.Click += delegate { match.IsChecked = true; };
+            Place(button, 450, 334);
+        }
+        if (mode == "simple-plus" || mode == "normal-plus" || mode == "try-choices")
             wrap = Option("WrapSearch", WrapCaption, 18, 369, false);
+        if (mode == "try-choices") ChoiceControls();
         if (mode == "duplicate") AddDuplicate();
         CountMatches();
         results.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(delegate { dirty = true; }));
@@ -112,16 +127,18 @@ internal sealed class FindWpf : Window
             }
             if (mode == "late-scroll" && File.Exists(path + ".scroll"))
                 results.ScrollIntoView(results.Items[0]);
+            if (mode == "late-list" && Simple && File.Exists(path + ".list"))
+            {
+                Place(results, 18, 42);
+                CenterList();
+                dirty = true;
+            }
             if (bounds != null && bounds.Refresh()) dirty = true;
             if (dirty) Publish();
         };
         ContentRendered += delegate {
             if (poll.IsEnabled) return;
-            if (!Simple)
-            {
-                results.ScrollIntoView(results.Items[46]);
-                results.UpdateLayout();
-            }
+            if (!Simple) CenterList();
             if (mode == "position")
             {
                 bounds = new WindowBounds(new System.Windows.Interop.WindowInteropHelper(this).Handle, 0.80, 0.70);
@@ -130,6 +147,32 @@ internal sealed class FindWpf : Window
             Publish();
             poll.Start();
         };
+    }
+
+    void ChoiceControls()
+    {
+        var clear = new Button { Content = "\u0421\u0431\u0440\u043e\u0441\u0438\u0442\u044c \u0444\u0438\u043b\u044c\u0442\u0440\u044b", Width = 146, Height = 28 };
+        var list = new Button { Content = "\u0421\u043a\u0440\u044b\u0442\u044c \u0441\u043f\u0438\u0441\u043e\u043a", Width = 132, Height = 28 };
+        var countOnly = new TextBlock { Text = "\u0422\u043e\u043b\u044c\u043a\u043e \u043a\u043e\u043b\u0438\u0447\u0435\u0441\u0442\u0432\u043e", TextAlignment = TextAlignment.Center,
+            Width = results.Width, Visibility = Visibility.Collapsed };
+        Place(clear, 236, 6);
+        Place(list, 390, 6);
+        Place(countOnly, 18, 166);
+        clear.Click += delegate { match.IsChecked = words.IsChecked = false; };
+        list.Click += delegate {
+            bool show = results.Visibility != Visibility.Visible;
+            results.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            countOnly.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            list.Content = show ? "\u0421\u043a\u0440\u044b\u0442\u044c \u0441\u043f\u0438\u0441\u043e\u043a" : "\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u0441\u043f\u0438\u0441\u043e\u043a";
+            if (show) CenterList();
+            dirty = true;
+        };
+    }
+
+    void CenterList()
+    {
+        results.ScrollIntoView(results.Items[46]);
+        results.UpdateLayout();
     }
 
     void ShowSearchPages()
@@ -441,7 +484,7 @@ internal sealed class FindWpf : Window
         if (mode == "position" && bounds == null) return;
         dirty = true;
         int first = -1, last = -1;
-        bool showList = tabCode == 0 && !Simple;
+        bool showList = tabCode == 0 && !Simple && results.Visibility == Visibility.Visible;
         for (int i = 0; showList && i < results.Items.Count; i++)
         {
             var item = results.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
