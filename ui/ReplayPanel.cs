@@ -46,7 +46,26 @@ public sealed partial class StudioWindow
             if (message != null) message.Text = line;
             if (Exporting && panel != null) transferState.Text = line;
             if (UsingApp) taskPanel?.ShowAppStatus(line);
-            if (toast != null) notice.Text = $"ReflexReplay  ·  {NoticeTitle}\n{line}{Footer}";
+            if (toast != null) UpdateNotice(line);
+        }
+
+        void UpdateNotice(string line)
+        {
+            notice.Text = $"ReflexReplay  ·  {NoticeTitle}\n{line}{Footer}";
+            if (!toast.IsVisible) toast.Show();
+            if (!UsingApp || appRun.Passive || !toast.IsLoaded) return;
+            // Transparent notifications can still obscure the very header
+            // that the operator needs to see. Compare screen pixels with
+            // screen pixels, reserving room for the next wrapped instruction.
+            double height = Math.Max(144, toast.ActualHeight);
+            var top = toast.PointToScreen(new Point());
+            var corner = toast.PointToScreen(new Point(toast.Width, height));
+            if (!appRun.CoversControl(new Rect(top, corner))) return;
+            var work = SystemParameters.WorkArea;
+            double away = toast.Top < work.Top + work.Height / 2 ?
+                Math.Max(work.Top, work.Bottom - height - 24) : work.Top + 24;
+            var shift = toast.PointToScreen(new Point(0, away - toast.Top)) - top;
+            if (!appRun.CoversControl(new Rect(top + shift, corner + shift))) toast.Top = away;
         }
 
         void Say(string line)
@@ -65,8 +84,7 @@ public sealed partial class StudioWindow
                 hide.Tick -= Timeout;
                 hide.Tick += Timeout;
             }
-            notice.Text = $"ReflexReplay  ·  {NoticeTitle}\n{line}{Footer}";
-            if (!toast.IsVisible) toast.Show();
+            UpdateNotice(line);
             if (!Busy) hide.Start();
         }
 

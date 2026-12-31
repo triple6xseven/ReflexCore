@@ -27,7 +27,7 @@ public sealed partial class StudioWindow
             // If Windows refuses it, the regular manual handoff still works.
             handoff = new CancellationTokenSource();
             _ = FocusApp(target.Source, ControlWindow.InputMark(), handoff.Token);
-            Say($"Switch to {target.Name} within 10 seconds. Wait for the next notice.");
+            Say($"Switch to {target.Source.Label} within 10 seconds. Wait for the next notice.");
         }
 
         static async System.Threading.Tasks.Task FocusApp(VisionWindowSource selected, uint mark, CancellationToken token)
@@ -203,7 +203,7 @@ public sealed partial class StudioWindow
                     if (desk.blocked || desk.choiceFolder == null)
                     { appStatus.Text = "Lessons unavailable in this session."; return; }
                     var previous = SelectedApp;
-                    var open = ObservationWindows.Choices();
+                    var open = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).ToList();
                     appWindow.ItemsSource = open;
                     appWindow.SelectedItem = open.FirstOrDefault(w => w.SameWindow(previous));
                     appStore = ReplayAppStore.For(desk.choiceFolder, false);
@@ -274,13 +274,43 @@ public sealed partial class StudioWindow
                 RefreshApps();
             }
 
+            // A minimized or cloaked app can disappear from enumeration for
+            // a while. Keep the selection so restoring it needs no new search.
+            bool RefreshSelection(ReplayAppMode mode)
+            {
+                var previous = SelectedApp;
+                VisionWindowSource current = null;
+                try { current = ReplayTarget.RefreshChoice(previous); }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
+                                           System.ComponentModel.Win32Exception) { }
+                if (current == null)
+                {
+                    if (DropClosedApp()) return false;
+                    appStatus.Text = "Restore the selected window on this desktop, then try again.";
+                    return false;
+                }
+                if (current.Label == previous.Label) return true;
+                changingApp = true;
+                try
+                {
+                    appWindow.ItemsSource = appWindow.Items.Cast<VisionWindowSource>().Select(w =>
+                        w == previous ? current : w).ToList();
+                    appWindow.SelectedItem = current;
+                }
+                finally { changingApp = false; }
+                if (mode is not (ReplayAppMode.Apply or ReplayAppMode.Extend)) return true;
+                appStatus.Text = "The window changed. Preview it again.";
+                return false;
+            }
+
             void RunApp(ReplayAppMode mode)
             {
-                if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null || DropClosedApp()) return;
+                if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null) return;
                 var skill = SelectedSkill;
                 var preview = appPreview;
                 var start = appStart;
                 ClearAppPreview();
+                if (!RefreshSelection(mode)) { RefreshApps(); return; }
                 ReplayAppLesson[] examples = null;
                 ReplayAppMemory memory = null;
                 if (mode is ReplayAppMode.Preview or ReplayAppMode.Apply or ReplayAppMode.Suggest or ReplayAppMode.Extend)

@@ -37,6 +37,17 @@ Add `-EdgesOnly` to the manual command above with a new scratch folder. Select *
 
 The automated `-AllowInput -EdgesOnly` check also goes in the opposite direction. A change to the starting selection invalidates the preview. Two other cases move a tab or temporarily switch away from it. Both must leave the saved verification count unchanged.
 
+The same check minimizes an owned notebook after preview. Applying to the hidden window must discard the approval, leave the selection unchanged and keep the notebook selected in Replay. After restoring the notebook, the next preview must work without another window search.
+
+### Try Windows Calculator
+
+1. Open a blank Calculator in Standard mode. Expand it until **History** and **Memory** are both visible. Start on **History**. Launch the manual `-EdgesOnly` exercise above with a new scratch folder.
+2. Select Calculator in **Apps**. Some Windows versions show **CalculatorApp (Windows frame)**. Click **Teach tab position**, wait for **Ready**, then click **Memory**. The lesson should say **Open rightmost tab**.
+3. Pick **FindWpf**. The preview should show **Tab 3 → 5 of 5**. After **Apply once**, check for **Итоги** and one verified change.
+4. In **FindWpf**, click **Teach tab position**. Wait for **Ready**, then choose **Маршрут**. Preview the new leftmost lesson in Calculator. Expect **Tab 2 → 1 of 2**. Apply once and check that **History** is selected. Preview again and check for **Already set** with no extra credit.
+
+This manual check used an expanded Windows Calculator. A build that hides the row, presents multiple groups or omits UI Automation selection data cannot offer this action. The automated test host never opens Calculator.
+
 ## Teach two steps
 
 Return both notebooks to **Home** / **Главная**. Start with both search options off. Choose **FindForms** and **Teach two steps**. At **Ready**, enable **Match case**. Wait for **Ready · Step 2**, then enable **Whole words only**. A supported tab switch or scrolling to the top or bottom can also be the second step.

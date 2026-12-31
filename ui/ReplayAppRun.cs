@@ -81,6 +81,9 @@ internal sealed class ReplayAppRun : IDisposable
     ReplayAppSurface[] after;
     bool ByTabPosition => Mode == ReplayAppMode.TeachTabEdge ||
         (Mode is ReplayAppMode.Preview or ReplayAppMode.Apply && Lesson?.IsTabEdge == true);
+    internal VisionWindowSource TabContent => Mode == ReplayAppMode.TeachTabEdge ? before?.FirstOrDefault()?.TabContent : null;
+    internal bool CoversControl(System.Windows.Rect popup) =>
+        (before ?? permission?.State)?.Any(control => control.UnderNotice(popup)) == true;
     internal ReplayAppPart FirstExample { get; private set; }
     internal bool PairStarted => permission?.Plan?.Lesson.Steps != null && !permission.Plan.DirectOption && Attempted;
     internal bool Navigation => Learned ? FirstExample?.Action == ReplayAppAction.SettingsTab || ByTabPosition :
@@ -427,10 +430,10 @@ internal sealed class ReplayAppRun : IDisposable
         if (!work.IsCompleted && now - began <= 3500) return false;
         if (now - began > 3500 || work.Status != TaskStatus.RanToCompletion)
         {
-            _ = work.Exception;
+            var failure = work.Exception?.GetBaseException();
             return End(Attempted ? "Could not verify the action. No retry." : Placement ?
                 "Choose a restored window fully inside one desktop work area." : ByTabPosition ?
-                "Show a single row of 2 to 16 fully visible tabs." : "Could not read the selected controls.");
+                ReplayAppSurface.TabHint(failure) : "Could not read the selected controls.");
         }
         var reading = work.Result;
         work = null;

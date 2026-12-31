@@ -285,9 +285,10 @@ internal sealed partial class ReplayLab
         await Task.Run(() =>
         {
             var a = TeachingControl(hwnd, pid, kind);
-            Require(!fixture.HasExited && (bool)Method("ControlWindow", "Foreground", item) &&
-                InputMark() == input && !(bool)StudioType("ControlWindow").GetProperty("Escape", Static).GetValue(null),
-                "source_interrupted");
+            Require(!fixture.HasExited, "source_closed");
+            Require((bool)Method("ControlWindow", "Foreground", item), "source_focus_changed");
+            Require(InputMark() == input, "source_new_input");
+            Require(!(bool)StudioType("ControlWindow").GetProperty("Escape", Static).GetValue(null), "source_stopped");
             if (kind == "noteLines")
             {
                 var walker = new TreeWalker(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
@@ -438,6 +439,7 @@ internal sealed partial class ReplayLab
         await Choose(false, "edges");
         await Preview();
         Require(Caption.Contains("Tab 3 → 5 of 5") && State()["tab"] == 2 && State()["tabChanges"] == 0, "edge_read_only");
+        await RestoreTabTarget();
         await Apply(true);
         Require(State()["tab"] == 4 && State()["tabCount"] == 5 && State()["tabChanges"] == 1, "right_target");
         await Preview(false);
@@ -458,6 +460,29 @@ internal sealed partial class ReplayLab
         await Apply(true);
         Require(State()["tab"] == 0 && State()["tabChanges"] == 1, "left_target");
         Note("PASS left_edge_5_to_3");
+    }
+
+    async Task RestoreTabTarget()
+    {
+        var target = AppWindows.SelectedItem;
+        var handle = fixture.MainWindowHandle;
+        var window = AutomationElement.FromHandle(handle);
+        Require(window.Current.ProcessId == fixture.Id, "wrong_fixture_window");
+        var state = (WindowPattern)window.GetCurrentPattern(WindowPattern.Pattern);
+        try
+        {
+            state.SetWindowVisualState(WindowVisualState.Minimized);
+            await WaitFor(() => state.Current.WindowVisualState == WindowVisualState.Minimized, "minimize_sample");
+            await Apply(false);
+            Require(Caption.StartsWith("Restore the selected window") && AppWindows.SelectedItem == target &&
+                State()["tabChanges"] == 0 && Get(Apps, "appPreview") == null, "approval_in_hidden_app");
+        }
+        finally { state.SetWindowVisualState(WindowVisualState.Normal); }
+        await WaitFor(() => state.Current.WindowVisualState == WindowVisualState.Normal && !window.Current.IsOffscreen,
+            "restore_sample");
+        await Preview();
+        Require(AppWindows.SelectedItem == target && State()["tabChanges"] == 0, "restore_without_reselect");
+        Note("PASS minimized_window_repreview");
     }
 
     // The sample lands on a separate button, inside the tab's bounds but

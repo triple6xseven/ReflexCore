@@ -50,6 +50,9 @@ internal sealed partial class ReplayAppSurface
 
     internal bool Hit(int x, int y) => Enabled && area.Contains(x, y);
 
+    internal bool UnderNotice(System.Windows.Rect popup) => Enabled && Action != ReplayAppAction.Scroll &&
+        popup.IntersectsWith(new System.Windows.Rect(client.Left + area.Left, client.Top + area.Top, area.Width, area.Height));
+
     internal bool Same(ReplayAppSurface other) => other != null && Action == other.Action && Enabled == other.Enabled &&
         (settingsHost == null ? !other.OnSettingsPage : settingsHost.SameSelection(other.settingsHost)) &&
         source.SameWindow(other.source) && role == other.role && dpi == other.dpi &&
@@ -188,8 +191,10 @@ internal sealed partial class ReplayAppSurface
     {
         pattern = null;
         var info = cached ? element.Cached : element.Current;
-        if (info.ProcessId != selected.Pid || info.IsOffscreen || info.IsPassword) return null;
+        int pid = order?.Content?.Pid ?? selected.Pid;
+        if (info.ProcessId != pid || info.IsOffscreen || info.IsPassword) return null;
         var role = info.ControlType;
+        if (order != null && role != ControlType.TabItem) return null;
         // Keep disabled settings distinct from a genuinely hidden page.
         // They are not candidates and must not hide a change to step one.
         if (!info.IsEnabled && role != ControlType.CheckBox && role != ControlType.Button) return null;
@@ -202,7 +207,7 @@ internal sealed partial class ReplayAppSurface
             var selection = (SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern);
             pattern = selection;
             value = selection.Current.IsSelected;
-            tab = new TabBinding(element, selection, selected.Pid, value, order);
+            tab = new TabBinding(element, selection, pid, value, order);
             action = order == null ? Headers[tab.Header].Action : order.Edge(Identity(element));
         }
         else if (role == ControlType.CheckBox || role == ControlType.Button)
@@ -322,12 +327,12 @@ internal sealed partial class ReplayAppSurface
 
     bool Exposed(AutomationElement candidate, Point center, CancellationToken stop)
     {
-        if (ReplayTarget.SurfaceAt(source.Window, source.Pid, center) == 0) return false;
+        if (!ContentPresent() || ReplayTarget.SurfaceAt(source.Window, source.Pid, center, TabContent) == 0) return false;
         var hit = AutomationElement.FromPoint(new System.Windows.Point(center.X, center.Y));
         for (int depth = 0; hit != null && depth < 32; ++depth)
         {
             stop.ThrowIfCancellationRequested();
-            if (hit.Current.ProcessId != source.Pid) return false;
+            if (hit.Current.ProcessId != (TabContent?.Pid ?? source.Pid)) return false;
             if (candidate == null ? controlId.SequenceEqual(Identity(hit)) : Automation.Compare(hit, candidate)) return true;
             if (hit.Current.NativeWindowHandle == unchecked((int)source.Window.ToInt64())) return false;
             if (Action == ReplayAppAction.Scroll)
@@ -442,7 +447,8 @@ internal sealed partial class ReplayAppSurface
             if (role == ControlType.List && pattern is ScrollPattern && ListEdge(candidate, desired) is { } edge)
                 pattern = edge;
             if (Geometry(source, out var currentDpi) != client || currentDpi != dpi ||
-                ReplayTarget.SurfaceAt(source.Window, source.Pid, center) == 0 || !Uninterrupted()) return false;
+                !ContentPresent() || ReplayTarget.SurfaceAt(source.Window, source.Pid, center, TabContent) == 0 ||
+                !Uninterrupted()) return false;
         }
         catch (Exception ex) when (ControlButton.ProviderFailure(ex)) { return false; }
 

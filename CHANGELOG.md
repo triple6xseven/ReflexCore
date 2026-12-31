@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Transfer a tab action to and from Windows Calculator](tests/replay_apps/README.md#try-windows-calculator)** in the Replay draft. Show either end of a visible tab row and preview it in another app. Replay identifies supported apps inside Windows frames, moves its prompt away from the controls and lets you restore a minimized window before a fresh preview.
+
 - **[Teach a search option inside Settings](tests/replay_apps/README.md#open-settings-and-change-an-option-that-starts-hidden)** in the Windows draft. Replay can open the matching tab in another app and find an option that only appears there. When the destination has the same option directly on its search panel and no Settings tab, Replay offers to skip the first step. A native child panel taking focus no longer cancels the lesson.
 
 - **[Teach Replay an action in one Windows app and use it in another](docs/REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another)** in the draft branch. Use **Add a step** to extend an existing search action while keeping the original. Replay can also find the leftmost or rightmost tab when names and counts change. Correcting a pair resets only its history. Conflicting examples can block a suggestion. Closing the target cancels its preview. [Try it with two local notebooks](tests/replay_apps/README.md).

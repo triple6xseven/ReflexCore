@@ -445,7 +445,9 @@ public sealed partial class StudioWindow
                 else if (buttons != 0)
                 {
                     var op = buttons == 0x400 ? ReplayOp.Wheel : buttons == 2 ? ReplayOp.Release : ReplayOp.Press;
-                    if (appRun.Demonstrate(target.Sample(op, (int)clock.ElapsedMilliseconds, wheel, appGesture: true), buttons))
+                    var gesture = target.Sample(op, (int)clock.ElapsedMilliseconds, wheel, appGesture: true,
+                        tabContent: appRun.TabContent);
+                    if (appRun.Demonstrate(gesture, buttons))
                         Finish(appRun.Status);
                 }
                 return;

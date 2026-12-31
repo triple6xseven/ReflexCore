@@ -13,7 +13,7 @@ namespace ReflexCore.Studio;
 
 // Live authority is an exact, foreground client, never a saved executable
 // name, PID or coordinate. Record only the mouse, only while visibly armed.
-internal sealed class ReplayTarget : IDisposable
+internal sealed partial class ReplayTarget : IDisposable
 {
     readonly Process process;
     readonly VisionWindowSource source;
@@ -93,25 +93,26 @@ internal sealed class ReplayTarget : IDisposable
 
     int Surface(Point p) => SurfaceAt(Window, process.Id, p);
 
-    internal static int SurfaceAt(IntPtr window, int processId, Point p)
+    internal static int SurfaceAt(IntPtr window, int processId, Point p, VisionWindowSource tabContent = null)
     {
         var child = WindowFromPoint(p);
         if (child == IntPtr.Zero || GetAncestor(child, 2) != window) return 0;
         GetWindowThreadProcessId(child, out uint pid);
-        if (pid != processId) return 0;
+        if (tabContent == null ? pid != processId :
+            pid != tabContent.Pid || (child != tabContent.Window && !IsChild(tabContent.Window, child))) return 0;
         // A relative point must still land on the same kind of control.
         int hash = 17;
         foreach (char c in ClassName(child)) hash = unchecked(hash * 31 + c);
         return hash == 0 ? 1 : hash;
     }
 
-    internal ReplayStep Sample(ReplayOp op, int at, int wheel, bool appGesture = false)
+    internal ReplayStep Sample(ReplayOp op, int at, int wheel, bool appGesture = false, VisionWindowSource tabContent = null)
     {
         using var dpi = new Physical();
         if (!(appGesture ? AppFocus(source, Front) : Foreground) || !Measure(true) || !GetCursorPos(out var p)) return null;
         int x = p.X - origin.X, y = p.Y - origin.Y;
         if ((uint)x >= Width || (uint)y >= Height) return null;
-        int control = Surface(p);
+        int control = appGesture ? SurfaceAt(Window, process.Id, p, tabContent) : Surface(p);
         return control == 0 ? null : new ReplayStep { X = x, Y = y, Op = op, Ms = at, Wheel = wheel, Surface = control };
     }
 
@@ -255,6 +256,7 @@ internal sealed class ReplayTarget : IDisposable
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
     [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr w, uint flag);
