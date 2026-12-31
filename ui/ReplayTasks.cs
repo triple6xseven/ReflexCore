@@ -22,13 +22,13 @@ public sealed partial class StudioWindow
         bool DoingTask => taskJob != null;
         bool CanSwitch => !Busy && !DoingTask && !choosingOutput && fileJob == null && !disposed;
 
-        enum AppPrompt { None, Open, Suggest }
+        enum AppPrompt { None, Open, Suggest, Document }
         static AppPrompt AppRequest(string text) => text?.Trim().ToLowerInvariant() switch
         {
             "app skills" or "навыки программ" or "навыки приложений" => AppPrompt.Open,
             "suggest an app skill" or "do what i showed you" or "подбери навык" or
                 "сделай как я показывал" or "сделай как я показывала" => AppPrompt.Suggest,
-            _ => AppPrompt.None
+            _ => ReplayTextRequest.Parse(text) != null ? AppPrompt.Document : AppPrompt.None
         };
 
         internal bool CanPreview(string text) => AppRequest(text) != AppPrompt.None || ReplayTaskFile.HasHeading(text?.TrimStart()) ||
@@ -48,7 +48,8 @@ public sealed partial class StudioWindow
             {
                 if (!CanSwitch) { studio.ShowLimitNotice("Finish the current Replay action first."); return true; }
                 Show();
-                taskPanel?.OpenAppList(prompt == AppPrompt.Suggest);
+                taskPanel?.OpenAppList(prompt != AppPrompt.Open,
+                    prompt == AppPrompt.Document ? ReplayTextRequest.Parse(text) : null);
                 return true;
             }
             if (ReplayTaskFile.HasHeading(text))
@@ -134,14 +135,14 @@ public sealed partial class StudioWindow
                 Space(shell, AppPane(), 12);
                 work.Visibility = Visibility.Collapsed;
                 Space(shell, work, 12);
-                inputs.Children.Add(Detail("Ask in English or Russian. Try “Suggest an app skill”. Press Enter to preview."));
+                inputs.Children.Add(Detail("Try “Suggest an app skill” or Show last “RETRY”. Enter previews the task."));
                 preview = desk.Button("Preview", Preview, true);
                 ask.MaxLength = 4096;
                 ask.AcceptsReturn = true;
                 ask.MaxLines = 3;
                 ask.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 Space(inputs, Row(ask, preview), 8);
-                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Copy .ipa from Downloads to Desktop   ·   Найди мне фото котиков";
+                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Copy .ipa from Downloads to Desktop";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
                 ask.TextChanged += (_, _) =>
                 {

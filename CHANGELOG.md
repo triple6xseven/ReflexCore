@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Find a match in an open editor](docs/REFLEXREPLAY.md#search-an-open-document)** in the Replay draft. A single request combines independently taught search settings. Check the match count and line before letting Replay select and reveal the result. It checks the selection and text again.
+
 - **[Ask Replay for an app skill](tests/replay_apps/README.md#ask-for-a-suggestion)** from Overview or Tasks. Type **Suggest an app skill**, choose a window and review the proposed change. Closing the picker without a selection cancels the request. Applying still takes a separate click.
 
 - **[Review two familiar choices together](tests/replay_apps/README.md#combine-two-familiar-choices)** in the Replay draft. Separately learned search options can now share one approval. Review both changes or narrow the preview to the first one. After a stop, **Check result** shows the current values of both options without changing them or adding credit.

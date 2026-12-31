@@ -2,6 +2,12 @@
 
 **[Windows Build 35](WINDOWS-DOWNLOADS.md)** includes recording, playback and optional result checks. Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**. [Comparing exports](#compare-exports-from-different-apps) and [teaching Export](#teach-export-in-two-test-apps) require a build from this branch.
 
+## Search an open document
+
+In the Windows draft, try **Show last “RETRY”**, **Найди первое «сбой»** or **Посчитай «заказ»** in Overview or Replay → Tasks. Select one open editor. Replay counts literal matches in its active document. If you have taught **Match case** or **Whole word** in other windows, it applies those settings to the search. Both start off. Conflicting lessons require a correction.
+
+Review the line and settings. **Show match** selects the text and brings it into view. The preview expires after one minute. Count requests, missing matches and an already visible selection need no input. This requires a visible, supported RichEdit or RichTextBox document of up to 131,072 UTF-16 units. The search term can contain 1 to 96 characters. Replay keeps document text in memory, leaves the clipboard alone and saves no query in its lessons. [Try it in Windows Notepad](../tests/replay_apps/README.md#search-in-windows-notepad).
+
 ## Teach an action in one app and use it in another
 
 **Windows draft.** In **ReflexReplay → Apps**, show Replay what you want to change in a window. For example, two editors can both search for whole words even if the option is in a different place and uses another language. [Try two sample notebooks](../tests/replay_apps/README.md) with local test data.

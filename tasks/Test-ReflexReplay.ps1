@@ -288,6 +288,45 @@ try {
         $unchanged.Sequence -ne $kept.Sequence -or $unchanged.Entries[0].Action -ne $case -or
         (Get-FileHash -LiteralPath $appFile).Hash -cne $appHash) { throw 'Navigation and app histories overlapped.' }
 
+    # Independent examples in two contexts may serve a new request without
+    # inventing a paired lesson or reinforcing what Replay selected itself.
+    & {
+        $parse = $studio.GetType('ReflexCore.Studio.ReplayTextRequest', $true).GetMethod('Parse', $flags)
+        $lessons = New-ReplayObject ReplayAppMemory
+        $quote = [regex]::Unescape('\u00abRETRY\u00bb')
+        $show = [regex]::Unescape('\u041f\u043e\u043a\u0430\u0436\u0438 \u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0435\u0435 ')
+        $request = $parse.Invoke($null, @($show + $quote))
+        foreach ($bad in 'Show last ""','Count "x" now','Show last "a" "b"','Count " x"',("Count " + $quote + '"'),
+                          ('Count "' + ('x' * 97) + '"'),('Count "x' + [char]10 + 'y"')) {
+            if ($null -ne $parse.Invoke($null, @($bad))) { throw 'Ambiguous document search accepted.' }
+        }
+        $text = [regex]::Unescape('RETRY RETRYING\r\nDoNotRETRY\rRETRY\nRetry')
+        function Check-Match($plan, $inputText, $n, $at, $line) {
+            $hit = Invoke-ReplayMember $plan Locate @($inputText)
+            if ($hit.Item1 -ne $n -or $hit.Item2 -ne $at -or $hit.Item3 -ne $line) { throw "Unexpected match $hit" }
+        }
+        function Compose-Search($ask) { Invoke-ReplayMember $ask Compose @($lessons) }
+        $basic = Compose-Search $request
+        Check-Match $basic $text 5 ($text.LastIndexOf('Retry')) 4
+        [void](Invoke-ReplayMember $lessons Teach @($case,$true,5))
+        Check-Match (Compose-Search $request) $text 4 ($text.LastIndexOf('RETRY')) 3
+        [void](Invoke-ReplayMember $lessons Teach @($word,$true,773))
+        $combined = Compose-Search $request
+        Check-Match $combined $text 2 ($text.LastIndexOf('RETRY')) 3
+        Check-Match $combined ('RETRY_' + 'RETRY' + [char]0x301 + ' RETRY2') 0 -1 0
+        Check-Match $combined ('RETRY ' + ('RETRY2 ' * 128)) 1 0 1
+        Check-Match (Compose-Search ($parse.Invoke($null, @('Show first "RETRY"')))) $text 2 0 1
+        if ($lessons.Entries.Count -ne 2 -or $lessons.Sequence -ne 2 -or ($lessons.Entries | Where-Object Verified) -or
+            (Invoke-ReplayMember $basic Current @($lessons))) { throw 'Search changed lessons or retained stale plan.' }
+        [void](Invoke-ReplayMember $lessons Teach @($case,$false,5))
+        if (Invoke-ReplayMember $combined Current @($lessons)) { throw 'Correction did not expire preview.' }
+        Check-Match (Compose-Search $request) $text 3 ($text.LastIndexOf('Retry')) 4
+        [void](Invoke-ReplayMember $lessons TeachPair @($case,$true,$word,$true,0))
+        if ($null -ne (Compose-Search $request)) { throw 'Conflicting lessons silently combined.' }
+        [void](Invoke-ReplayMember $lessons TeachPair @($case,$false,$word,$true,0))
+        Check-Match (Compose-Search ($parse.Invoke($null, @('Count "[x]"')))) '[x] x [X]' 2 0 1
+    }
+
     $probe = Join-Path $PSScriptRoot '../tests/replay_apps/Test-PreferenceTransfer.ps1'
     $evidence = & $probe -Assembly $Assembly | ConvertFrom-Json
     if ($evidence.scope -ne 'synthetic_suggestions_only') { throw 'App preference check did not run.' }

@@ -11,6 +11,34 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Search in Windows Notepad
+
+Use `-ManualWindows` in a fresh scratch folder. Open a spare plain text document in Notepad containing these ten lines.
+
+```text
+Phase 1 RETRY
+Phase 2 Retry
+Phase 3 RETRYING
+Phase 4 RETRY
+Phase 5 DoNotRETRY
+Phase 6 retry
+Phase 7 RETRY
+Phase 8 RETRY
+Phase 9 OK
+Phase 10 Retry
+```
+
+In **Tasks**, enter **Покажи последнее «RETRY»**. Select Notepad and check the preview. Repeat the same request after each of these individual lessons in **Apps → Teach one action**. Wait for **Ready** before clicking a setting.
+
+| What you show | Expected count | Last line |
+| --- | ---: | ---: |
+| No lessons | 9 | 10 |
+| Enable **Учитывать регистр** in FindWpf | 6 | 8 |
+| Enable **Match whole word only** in (dialog) FindForms | 4 | 8 |
+| Disable **Учитывать регистр** in FindWpf | 7 | 10 |
+
+Use **Show match** to reveal a result. Verify the five selected characters and line number in Notepad. Repeat the request and expect **Already selected**. The editor should remain unmodified. Keep these exercises separate from your own documents.
+
 ## Ask for a suggestion
 
 After teaching a single action in one sample window, choose **Tasks** and type **Suggest an app skill**. You can also use **Do what I showed you**, **Подбери навык**, **Сделай как я показывал** or **Сделай как я показывала**. Use these exact phrases. They also work in the Studio Overview composer.

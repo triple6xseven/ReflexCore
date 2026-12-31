@@ -57,9 +57,11 @@ public sealed partial class StudioWindow
             readonly StackPanel appPane = new() { Visibility = Visibility.Collapsed };
             readonly ComboBox appWindow = Picker("App window"), appSkills = Picker("Learned action");
             readonly TextBlock appStatus = Detail("", 13), appCounts = Detail("", 12);
+            readonly TextBlock cardTitle = Heading("Learned actions", 15), actionHint = Detail("Review before applying.");
+            DockPanel lessonPicker;
             readonly TextBlock windowHint = Detail("Select an app window…", 13);
             Button teachApp, teachPair, teachTabEdge, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
-            Button extendApp;
+            Button extendApp, cancelDocument;
             ReplayAppStart appStart;
             ReplayLocalFile<ReplayAppMemory> appStore, navigationStore;
             ReplayAppPreview appPreview;
@@ -67,6 +69,7 @@ public sealed partial class StudioWindow
             long suggestedRevision;
             readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromSeconds(1) };
             bool appReady, changingApp, suggestOnPick;
+            ReplayTextRequest textOnPick;
             internal bool InApps => appPane.Visibility == Visibility.Visible;
             VisionWindowSource SelectedApp => appWindow.SelectedItem as VisionWindowSource;
             ReplayAppLesson SelectedSkill => appSkills.SelectedItem as ReplayAppLesson;
@@ -92,8 +95,11 @@ public sealed partial class StudioWindow
                 {
                     if (!suggestOnPick) return;
                     suggestOnPick = false;
+                    var text = textOnPick;
+                    textOnPick = null;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
-                    if (SelectedApp == null) appStatus.Text = "No window chosen. Choose a window and click Suggest to try again.";
+                    if (SelectedApp == null) appStatus.Text = "No window chosen. Request cancelled.";
+                    else if (text != null) RunApp(ReplayAppMode.Preview, text);
                     else RunApp(ReplayAppMode.Suggest);
                 };
                 appSkills.SelectionChanged += (_, _) => NewAppSelection(true);
@@ -118,9 +124,9 @@ public sealed partial class StudioWindow
                 Space(appPane, Row(Detail("By position"), teachTabEdge, rememberPosition), 8);
 
                 var card = new StackPanel { Margin = new Thickness(14) };
-                card.Children.Add(Heading("Learned actions", 15));
+                card.Children.Add(cardTitle);
                 forgetApp = desk.Button("Forget action", ForgetApp);
-                Space(card, Row(appSkills, forgetApp), 8);
+                Space(card, lessonPicker = Row(appSkills, forgetApp), 8);
                 extendApp = desk.Button("Add a step", () => RunApp(ReplayAppMode.Extend));
                 extendApp.ToolTip = "Keep this change and show what comes next in the same window. Available for one minute.";
                 extendApp.Visibility = Visibility.Collapsed;
@@ -129,7 +135,8 @@ public sealed partial class StudioWindow
                 suggestApp = desk.Button("Suggest", () => RunApp(ReplayAppMode.Suggest));
                 suggestApp.ToolTip = "Preview a learned action without applying it. From Overview or Tasks, try “Suggest an app skill”.";
                 applyApp = desk.Button("Apply once", () => RunApp(ReplayAppMode.Apply), true);
-                Space(card, Row(Detail("Review before applying."), suggestApp, previewApp, applyApp), 10);
+                cancelDocument = desk.Button("Cancel", () => { ClearAppPreview(); RefreshApps(); });
+                Space(card, Row(actionHint, suggestApp, previewApp, cancelDocument, applyApp), 10);
                 Space(appPane, desk.studio.LivingCard(card), 14);
                 AutomationProperties.SetLiveSetting(appStatus, AutomationLiveSetting.Polite);
                 appStatus.MinHeight = 38;
@@ -211,11 +218,12 @@ public sealed partial class StudioWindow
             {
                 if (!suggestOnPick) return;
                 suggestOnPick = false;
+                textOnPick = null;
                 appWindow.IsDropDownOpen = false;
-                appStatus.Text = "Suggestion cancelled. Nothing changed.";
+                appStatus.Text = "Request cancelled. Nothing changed.";
             }
 
-            internal void OpenAppList(bool suggest)
+            internal void OpenAppList(bool suggest, ReplayTextRequest text = null)
             {
                 if (!desk.CanSwitch) return;
                 CancelAppRequest();
@@ -243,16 +251,18 @@ public sealed partial class StudioWindow
                 catch (Exception) { appStatus.Text = "Could not load the app list or local lessons. Nothing changed."; }
                 finally { changingApp = false; RefreshMode(); }
                 if (!suggest || !appReady || appWindow.Items.Count == 0) return;
-                if (!CanSuggest)
+                if (text == null && !CanSuggest)
                 {
                     appStatus.Text = "No suggestions yet. Choose a window and teach an action first.";
                     return;
                 }
                 // A request owns just this picker opening. Never reuse a previous
                 // window or inspect intermediate items while the user browses.
-                if (!desk.panel.IsActive) { appStatus.Text = "Choose a window and click Suggest."; return; }
-                appStatus.Text = "Choose one window for a suggestion. Nothing will run until you approve.";
+                if (!desk.panel.IsActive) { appStatus.Text = "Return to Tasks and preview the request again."; return; }
+                appStatus.Text = text == null ? "Choose one window for a suggestion. Nothing will run until you approve." :
+                    "Choose one editor to search its document locally. Text stays in memory. Selecting a match requires approval.";
                 appWindow.Focus();
+                textOnPick = text;
                 suggestOnPick = true;
                 appWindow.IsDropDownOpen = true;
             }
@@ -291,16 +301,24 @@ public sealed partial class StudioWindow
                     "If a search option is hidden, Replay can use a separate Open Settings lesson. Review both steps here." :
                     "Read the original search settings without sending input or counting a verified change.";
                 suggestApp.IsEnabled = selected && CanSuggest;
-                applyApp.IsEnabled = selected && skill != null && appPreview?.Fits(skill, SelectedApp) == true;
+                applyApp.IsEnabled = selected && appPreview?.Fits(skill, SelectedApp) == true;
                 extendApp.IsEnabled = selected && appStart?.Fits(skill, SelectedApp) == true;
                 extendApp.Visibility = extendApp.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
                 extendApp.SetResourceReference(StyleProperty, extendApp.IsEnabled ? "LivingPrimary" : "LivingButton");
                 previewApp.SetResourceReference(StyleProperty, previewApp.IsEnabled && !applyApp.IsEnabled && !extendApp.IsEnabled ?
                     "LivingPrimary" : "LivingButton");
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
-                applyApp.Content = appPreview?.Plan?.FollowUp != null ? "Apply both" :
+                var document = appPreview?.Document;
+                lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility =
+                    document == null ? Visibility.Visible : Visibility.Collapsed;
+                cancelDocument.Visibility = document == null ? Visibility.Collapsed : Visibility.Visible;
+                cardTitle.Text = document?.Summary ?? "Learned actions";
+                actionHint.Text = document == null ? "Review before applying." : "Select and reveal. No edits.";
+                applyApp.Content = document != null ? "Show match" :
+                    appPreview?.Plan?.FollowUp != null ? "Apply both" :
                     appPreview?.Restore == null ? "Apply once" : "Undo move";
-                appCounts.Text = skill == null ? "No lessons yet. Teach one action to start." :
+                appCounts.Text = document != null ? document.Plan.Description :
+                    skill == null ? "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +
                     (skill.SuggestedVerifications == 0 ? "" : $"  ·  {skill.SuggestedVerifications} from suggestions");
             }
@@ -350,7 +368,7 @@ public sealed partial class StudioWindow
                 return false;
             }
 
-            void RunApp(ReplayAppMode mode)
+            void RunApp(ReplayAppMode mode, ReplayTextRequest text = null)
             {
                 if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null) return;
                 var skill = SelectedSkill;
@@ -361,7 +379,27 @@ public sealed partial class StudioWindow
                 if (!RefreshSelection(mode)) { RefreshApps(); return; }
                 ReplayAppLesson[] examples = null;
                 ReplayAppMemory memory = null;
-                if (mode is ReplayAppMode.Preview or ReplayAppMode.Apply or ReplayAppMode.Suggest or ReplayAppMode.Extend)
+                ReplayTextPlan textPlan = null;
+                if (text != null || mode == ReplayAppMode.Apply && preview?.Document != null)
+                {
+                    try
+                    {
+                        memory = appStore.Load();
+                        if (text != null)
+                        {
+                            textPlan = text.Compose(memory);
+                            if (textPlan == null)
+                            { appStatus.Text = "Your search lessons disagree. Review Match case and Whole word before searching."; RefreshApps(); return; }
+                        }
+                        else if (!preview.Fits(skill, SelectedApp) || !preview.Current(memory))
+                        { appStatus.Text = "The search preview or its lessons changed. Request it again."; RefreshApps(); return; }
+                    }
+                    catch (Exception) { appStatus.Text = "Could not read the search lessons."; RefreshApps(); return; }
+                    skill = null;
+                    recheck = null;
+                    start = null;
+                }
+                else if (mode is ReplayAppMode.Preview or ReplayAppMode.Apply or ReplayAppMode.Suggest or ReplayAppMode.Extend)
                 {
                     if (skill == null) return;
                     try
@@ -378,7 +416,7 @@ public sealed partial class StudioWindow
                     catch (Exception) { appStatus.Text = "Could not read the lesson. Refresh and preview again."; RefreshApps(); return; }
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
-                    mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck);
+                    mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck, textPlan);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();
                 RefreshApps();
@@ -386,6 +424,11 @@ public sealed partial class StudioWindow
 
             internal string CompleteApp(ReplayAppRun run)
             {
+                if (run.ReadingDocument)
+                {
+                    OfferAppPreview(run.Preview);
+                    return run.Status;
+                }
                 if (!run.Learned && !run.Verified)
                 {
                     if (run.Mode == ReplayAppMode.Suggest && run.Preview != null)

@@ -17,8 +17,12 @@ internal sealed class ReplayAppPreview
     internal readonly VisionWindowSource Source;
     internal readonly ReplayAppSurface[] State;
     internal readonly ReplayAppPosition Position, Restore;
+    internal readonly ReplayAppSurface.Document Document;
     internal readonly int Profile;
     internal readonly bool Suggested;
+
+    internal ReplayAppPreview(VisionWindowSource source, ReplayAppSurface.Document document)
+    { Source = source; Document = document; }
 
     internal ReplayAppPreview(ReplayAppLesson lesson, VisionWindowSource source, ReplayAppPosition position,
                               ReplayAppPosition restore = null)
@@ -41,10 +45,11 @@ internal sealed class ReplayAppPreview
     }
 
     internal bool Fits(ReplayAppLesson lesson, VisionWindowSource source) =>
-        ReferenceEquals(lesson, Lesson) && Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
+        (Document != null || ReferenceEquals(lesson, Lesson)) && Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
 
     internal bool Current(ReplayAppMemory memory)
     {
+        if (Document != null) return Document.Plan.Current(memory);
         if (!memory.Contains(Lesson) || Plan?.Route != null && !memory.Contains(Plan.Route)) return false;
         if (Plan?.FollowUp == null) return true;
         // A new manual vote can invalidate the sequence without changing
@@ -132,6 +137,9 @@ internal sealed class ReplayAppRun : IDisposable
     internal ReplayAppPlan.ResultCheck UnconfirmedOptions => Attempted && !Verified ?
         ReplayAppPlan.ResultCheck.For(permission?.Plan) : null;
     readonly ReplayAppPlan.ResultCheck recheck;
+    readonly ReplayTextPlan textPlan;
+    ReplayAppSurface.Document firstDocument;
+    internal bool ReadingDocument => textPlan != null;
 
     static int providerBusy;
     internal static bool DispatchPending => Volatile.Read(ref providerBusy) == 2;
@@ -142,6 +150,7 @@ internal sealed class ReplayAppRun : IDisposable
     {
         internal ReplayAppSurface[] Controls;
         internal ReplayAppPosition Placement;
+        internal ReplayAppSurface.Document Document;
         internal bool WrongControl;
     }
     Task<Reading> work;
@@ -159,7 +168,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal ReplayAppRun(ReplayAppMode mode, VisionWindowSource source,
                           ReplayAppLesson lesson, ReplayAppPreview preview, string folder,
                           ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start,
-                          ReplayAppPlan.ResultCheck recheck = null)
+                          ReplayAppPlan.ResultCheck recheck = null, ReplayTextPlan text = null)
     {
         Mode = mode;
         Source = source;
@@ -170,8 +179,10 @@ internal sealed class ReplayAppRun : IDisposable
         this.recheck = mode == ReplayAppMode.Preview ? recheck : null;
         prior = mode is ReplayAppMode.Extend or ReplayAppMode.Preview ? start : null;
         permission = mode == ReplayAppMode.Apply ? preview : null;
+        textPlan = permission?.Document?.Plan ?? text;
         this.folder = folder;
-        Status = this.recheck != null ? "Checking current settings. No input will be sent." :
+        Status = ReadingDocument ? "Checking the text in the selected editor…" :
+            this.recheck != null ? "Checking current settings. No input will be sent." :
             mode == ReplayAppMode.Position ? "Checking the window position…" :
             Teaching ? "Reading the starting state. Wait for Ready." :
             mode == ReplayAppMode.Suggest ? "Checking which learned actions fit this window…" :
@@ -365,13 +376,17 @@ internal sealed class ReplayAppRun : IDisposable
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                     deadline.CancelAfter(3200);
                     if (!permission.Fits(Lesson, Source) ||
-                        !permission.Current(ReplayAppStore.For(folder, Lesson.IsNavigation).Load())) return null;
+                        !permission.Current(ReplayAppStore.For(folder, Lesson?.IsNavigation == true).Load())) return null;
                     Interlocked.Exchange(ref attempted, 1);
+                    if (ReadingDocument)
+                        return ReplayAppSurface.Document.Read(Source, textPlan, deadline.Token, permission.Document, mark) == null
+                            ? null : new Reading();
                     bool ok = Placement ? permission.Position.Move(GoalX, GoalY, mark, deadline.Token, permission.Restore) :
                         observed.Dispatch(Desired, mark, deadline.Token, before, partner,
                             observed == permission.Plan.Start || FollowUp != null ? permission : null);
                     return ok ? new Reading() : null;
                 }
+                if (ReadingDocument) return new Reading { Document = ReplayAppSurface.Document.Read(Source, textPlan, token) };
                 if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source) };
                 var controls = ByTabPosition ? ReplayAppSurface.ReadTabEdges(Source, token) :
                     ReplayAppSurface.Read(Source, token);
@@ -450,6 +465,32 @@ internal sealed class ReplayAppRun : IDisposable
         return true;
     }
 
+    bool CheckDocument(ReplayAppSurface.Document document, int now)
+    {
+        if (sent && !permission.Document.Same(document) || firstDocument != null &&
+            (!firstDocument.Same(document) || !firstDocument.SameSelection(document)))
+            return End("The document or selection changed. Preview the task again.");
+        if (sent && (!document.Selected || !document.Visible))
+        {
+            firstDocument = null;
+            nextRead = now + 200;
+            return now - lastGesture > 2600 && End("The expected selection is not visible. No retry.");
+        }
+        if (firstDocument == null)
+        {
+            firstDocument = document;
+            nextRead = now + (sent ? 450 : 180);
+            return false;
+        }
+        if (sent)
+        {
+            Verified = true;
+            return End($"Verified · {document.Summary}. Selection visible. Text unchanged.");
+        }
+        if (document.CanShow) Preview = new ReplayAppPreview(Source, document);
+        return End(document.PreviewText);
+    }
+
     // Tick never waits for a provider. Each approved step runs at most once.
     internal bool Step(int now)
     {
@@ -464,7 +505,7 @@ internal sealed class ReplayAppRun : IDisposable
             if (permission?.Fits(Lesson, Source) != true) return End("Preview this window again.");
             started = true;
             before = permission.State;
-            if (!Placement)
+            if (!Placement && !ReadingDocument)
             {
                 var plan = permission.Plan;
                 observed = plan.Start;
@@ -479,6 +520,7 @@ internal sealed class ReplayAppRun : IDisposable
         if (now - began > 3500 || work.Status != TaskStatus.RanToCompletion)
         {
             var failure = work.Exception?.GetBaseException();
+            if (ReadingDocument && failure is ReplayAppSurface.Document.Problem problem) return End(problem.Message);
             if (Attempted)
                 return End(now - began > 3500 ? "The app timed out." :
                     sent ? "Windows could not read the controls." : "Windows did not confirm the command.");
@@ -497,12 +539,14 @@ internal sealed class ReplayAppRun : IDisposable
                 return End("The target or input changed. Preview again.");
             }
             sent = true;
-            Status = PairStarted ? (observed == permission.Plan.First ? "Checking step 1…" : "Checking step 2…") :
+            Status = ReadingDocument ? "Checking the highlighted text…" :
+                PairStarted ? (observed == permission.Plan.First ? "Checking step 1…" : "Checking step 2…") :
                 "Sent once. Keep the pointer still for about 3 seconds…";
             lastGesture = now;
             nextRead = now + 150;
             return false;
         }
+        if (ReadingDocument) return CheckDocument(reading.Document, now);
         if (Placement) return ReadPosition(reading.Placement, now);
         var result = reading.Controls;
         // A missing results list can reverse a preference. Reobserve only

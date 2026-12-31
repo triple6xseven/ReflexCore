@@ -1,0 +1,118 @@
+using System;
+using System.Globalization;
+using System.Linq;
+
+namespace ReflexCore.Studio;
+
+// A quoted, literal search is a one-off request. Neither it nor the document
+// belongs in the lesson store. Only the two search preferences transfer.
+internal sealed class ReplayTextRequest
+{
+    internal enum Target { Count, First, Last }
+    internal readonly Target Destination;
+    internal readonly string Term;
+
+    ReplayTextRequest(Target destination, string term) { Destination = destination; Term = term; }
+
+    internal static ReplayTextRequest Parse(string text)
+    {
+        if (text == null || text.Length > 160) return null;
+        text = text.Trim();
+        int open = text.IndexOfAny(new[] { '"', '«', '“' });
+        if (open < 1 || text[open - 1] != ' ' || text.Length - open is < 3 or > 98 ||
+            text[text.Length - 1] != (text[open] == '«' ? '»' : text[open] == '“' ? '”' : '"')) return null;
+        Target? goal = text.Substring(0, open - 1).ToLowerInvariant() switch
+        {
+            "count" or "count matches" or "посчитай" or "сколько раз" => Target.Count,
+            "show first" or "find first" or "покажи первое" or "найди первое" => Target.First,
+            "show last" or "find last" or "покажи последнее" or "найди последнее" => Target.Last,
+            _ => null
+        };
+        if (goal == null) return null;
+        var term = text.Substring(open + 1, text.Length - open - 2);
+        if (term.Trim() != term || term.Any(c => c is '"' or '«' or '»' or '“' or '”' ||
+            char.IsControl(c) || char.IsSurrogate(c) || char.GetUnicodeCategory(c) is
+                UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)) return null;
+        return new ReplayTextRequest(goal.Value, term);
+    }
+
+    internal ReplayTextPlan Compose(ReplayAppMemory memory)
+    {
+        bool Relevant(ReplayAppAction action) => action is ReplayAppAction.MatchCase or ReplayAppAction.WholeWord;
+        var input = memory.Entries.Where(e => Relevant(e.Action) ||
+            e.Action == ReplayAppAction.Pair && e.Steps.All(s => Relevant(s.Action))).ToArray();
+        bool? matchCase = null, whole = null;
+        bool Accept(ReplayAppAction action, bool value)
+        {
+            ref bool? slot = ref (action == ReplayAppAction.MatchCase ? ref matchCase : ref whole);
+            if (slot != null && slot != value) return false;
+            slot = value;
+            return true;
+        }
+        foreach (var lesson in input)
+        {
+            if (lesson.Steps == null)
+            {
+                if (!Accept(lesson.Action, lesson.Desired)) return null;
+            }
+            else foreach (var step in lesson.Steps)
+                if (!Accept(step.Action, step.State.Value)) return null;
+        }
+        return new ReplayTextPlan(this, matchCase, whole, input.Select(e => e.Revision).OrderBy(n => n).ToArray());
+    }
+}
+
+internal sealed class ReplayTextPlan
+{
+    internal readonly ReplayTextRequest Request;
+    readonly bool? matchCase, whole;
+    readonly long[] evidence;
+    internal bool CountOnly => Request.Destination == ReplayTextRequest.Target.Count;
+    internal bool Last => Request.Destination == ReplayTextRequest.Target.Last;
+
+    internal ReplayTextPlan(ReplayTextRequest request, bool? matchCase, bool? whole, long[] evidence)
+    { Request = request; this.matchCase = matchCase; this.whole = whole; this.evidence = evidence; }
+
+    internal bool Current(ReplayAppMemory memory)
+    {
+        var fresh = Request.Compose(memory);
+        return fresh != null && fresh.matchCase == matchCase && fresh.whole == whole && fresh.evidence.SequenceEqual(evidence);
+    }
+
+    static bool Word(char c) => char.IsLetterOrDigit(c) || char.IsSurrogate(c) ||
+        char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or
+            UnicodeCategory.EnclosingMark or UnicodeCategory.ConnectorPunctuation;
+
+    // Count non-overlapping literal matches. A rejected fragment must not
+    // consume the start of a later whole word.
+    internal (int Count, int Offset, int Line) Locate(string text)
+    {
+        var term = Request.Term;
+        int count = 0, offset = -1;
+        var comparison = matchCase == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        for (int i = 0; i <= text.Length - term.Length;)
+        {
+            int at = text.IndexOf(term, i, comparison);
+            if (at < 0) break;
+            int end = at + term.Length;
+            if (whole == true && (at > 0 && Word(text[at - 1]) || end < text.Length && Word(text[end])))
+            { i = at + 1; continue; }
+            if (count++ == 0 || Last) offset = at;
+            i = end;
+        }
+        int line = offset < 0 ? 0 : 1;
+        for (int i = 0; i < offset; i++)
+            if (text[i] == '\r' || text[i] == '\n' && (i == 0 || text[i - 1] != '\r')) line++;
+        return (count, offset, line);
+    }
+
+    internal string Description
+    {
+        get
+        {
+            string flag(bool? value) => value == null ? "off (default)" : value.Value ? "on" : "off";
+            string source = evidence.Length == 0 ? "Literal search" : "From your lessons";
+            return $"{source} · Match case {flag(matchCase)} · Whole word {flag(whole)}";
+        }
+    }
+}

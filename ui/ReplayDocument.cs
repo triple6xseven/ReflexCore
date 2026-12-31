@@ -1,0 +1,181 @@
+using ReflexCore.Vision;
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Windows.Automation;
+using System.Windows.Automation.Text;
+using Rect = System.Windows.Rect;
+
+namespace ReflexCore.Studio;
+
+internal sealed partial class ReplayAppSurface
+{
+    // Providers and document text live on the existing UIA worker for one
+    // observation only. Retain the identity and digest just for this preview.
+    internal sealed class Document
+    {
+        const int Limit = 128 * 1024;
+        readonly int[] root, editor;
+        readonly uint dpi;
+        readonly Rectangle client;
+        readonly Rect bounds;
+        readonly byte[] digest;
+        readonly int count, offset, line, selectionStart = -1, selectionLength;
+        internal readonly ReplayTextPlan Plan;
+        internal readonly bool Selected, Visible;
+        internal bool CanShow => count > 0 && !Plan.CountOnly && !(Selected && Visible);
+        internal string Summary => count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
+            $"{(Plan.Last ? "Last" : "First")} of {count} · line {line}";
+        internal string PreviewText => $"{Summary}. {Plan.Description}. " +
+            (CanShow ? "Show match selects text without editing." : !Plan.CountOnly && count != 0 ? "Already selected." : "Read only.");
+
+        internal sealed class Problem : InvalidOperationException
+        {
+            internal Problem(string hint) : base(hint) { }
+        }
+
+        static bool TextEditor(string name) =>
+            name == "RichTextBox" || name.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("WindowsForms10.RichEdit", StringComparison.OrdinalIgnoreCase);
+
+        static string ReadText(TextPatternRange range)
+        {
+            var value = range.GetText(Limit + 1);
+            if (value == null || value.Length > Limit) throw new Problem("Choose a text document up to 131,072 characters.");
+            return value;
+        }
+
+        static byte[] Fingerprint(string value)
+        {
+            using var hash = SHA256.Create();
+            return hash.ComputeHash(Encoding.Unicode.GetBytes(value));
+        }
+
+        // A provider's character units can differ from UTF-16 offsets, e.g.
+        // for CRLF and combining marks. Verify both the prefix and selection.
+        static int Offset(TextPatternRange full, TextPatternRange range, string value)
+        {
+            var prefix = full.Clone();
+            prefix.MoveEndpointByRange(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.Start);
+            var prior = ReadText(prefix);
+            if (!value.StartsWith(prior, StringComparison.Ordinal)) throw new Problem("The text changed. Preview again.");
+            return prior.Length;
+        }
+
+        static bool IsMatch(TextPatternRange full, TextPatternRange range, string value, int at, int length) =>
+            Offset(full, range, value) == at && range.GetText(length + 1) == value.Substring(at, length);
+
+        TextPatternRange Resolve(TextPatternRange full, string value, CancellationToken stop)
+        {
+            int length = Plan.Request.Term.Length;
+            string literal = value.Substring(offset, length);
+            var hit = full.FindText(literal, Plan.Last, false);
+            if (hit != null && IsMatch(full, hit, value, offset, length)) return hit;
+            // A whole word may be behind thousands of rejected fragments.
+            // Seek to the measured offset rather than walking every fragment.
+            // Correct for character units that span multiple UTF-16 code units.
+            var suffix = full.Clone();
+            int position = 0;
+            for (int i = 0; i < 8; ++i)
+            {
+                stop.ThrowIfCancellationRequested();
+                if (position == offset)
+                {
+                    hit = suffix.FindText(literal, false, false);
+                    if (hit != null && IsMatch(full, hit, value, offset, length)) return hit;
+                    break;
+                }
+                if (suffix.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, offset - position) == 0) break;
+                position = Offset(full, suffix, value);
+            }
+            throw new Problem("Windows could not locate the exact text range. No selection sent.");
+        }
+
+        Document(ReplayTextPlan plan, int[] rootId, int[] editorId, Rectangle client, uint dpi, Rect bounds,
+                 string value, TextPattern provider, TextPatternRange full)
+        {
+            Plan = plan;
+            root = rootId;
+            editor = editorId;
+            this.client = client;
+            this.dpi = dpi;
+            this.bounds = bounds;
+            digest = Fingerprint(value);
+            (count, offset, line) = plan.Locate(value);
+            if (count == 0 || plan.CountOnly) return;
+            if (provider.SupportedTextSelection == SupportedTextSelection.None)
+                throw new Problem("The editor does not support selecting a match. Try Count instead.");
+            var selection = provider.GetSelection();
+            if (selection.Length > 1) throw new Problem("Leave just one selection in the editor.");
+            if (selection.Length == 0) return;
+            selectionStart = Offset(full, selection[0], value);
+            string selected = ReadText(selection[0]);
+            selectionLength = selected.Length;
+            if (selectionLength > value.Length - selectionStart ||
+                string.CompareOrdinal(value, selectionStart, selected, 0, selectionLength) != 0)
+                throw new Problem("The selection changed. Preview again.");
+            Selected = selectionStart == offset && selectionLength == plan.Request.Term.Length;
+            Visible = Selected && selection[0].GetBoundingRectangles().Any(r => !r.IsEmpty && r.Width > 0 && r.Height > 0 &&
+                bounds.IntersectsWith(r));
+        }
+
+        internal bool Same(Document other) => other != null && Plan == other.Plan && dpi == other.dpi &&
+            client == other.client && bounds == other.bounds && root.SequenceEqual(other.root) &&
+            editor.SequenceEqual(other.editor) && digest.SequenceEqual(other.digest);
+
+        internal bool SameSelection(Document other) => other != null && selectionStart == other.selectionStart &&
+            selectionLength == other.selectionLength;
+
+        internal static Document Read(VisionWindowSource source, ReplayTextPlan plan, CancellationToken stop,
+                                      Document approved = null, uint mark = 0)
+        {
+            using var pixels = new ReplayTarget.Physical();
+            var client = Geometry(source, out uint dpi);
+            var root = AutomationElement.FromHandle(source.Window);
+            if (root.Current.ProcessId != source.Pid ||
+                root.Current.NativeWindowHandle != unchecked((int)source.Window.ToInt64()))
+                throw new Problem("The chosen window changed. Choose it again.");
+            var controls = root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+            var candidates = controls.Cast<AutomationElement>().Where(c => !c.Current.IsOffscreen).Take(2).ToArray();
+            if (candidates.Length != 1) throw new Problem("Show one text document in the selected window.");
+            var edit = candidates[0];
+            var info = edit.Current;
+            var bounds = info.BoundingRectangle;
+            if (info.ProcessId != source.Pid || !info.IsEnabled || info.IsPassword || !TextEditor(info.ClassName) ||
+                bounds.IsEmpty || bounds.Width < 8 || bounds.Height < 8 ||
+                !new Rect(client.X, client.Y, client.Width, client.Height).Contains(bounds) ||
+                !edit.TryGetCurrentPattern(TextPattern.Pattern, out object pattern))
+                throw new Problem("Choose a visible local text editor with Windows text support.");
+            stop.ThrowIfCancellationRequested();
+            var provider = (TextPattern)pattern;
+            var full = provider.DocumentRange;
+            var value = ReadText(full);
+            var current = new Document(plan, Identity(root), Identity(edit), client, dpi, bounds, value, provider, full);
+            if (approved == null) return current;
+            if (!approved.Same(current) || !approved.SameSelection(current) || !approved.CanShow || !current.CanShow) return null;
+            var range = current.Resolve(full, value, stop);
+            var point = new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+            bool Ready() => !stop.IsCancellationRequested && mark != 0 && !ControlWindow.Escape &&
+                ControlWindow.InputMark() == mark && ReplayTarget.AppFocus(source, ReplayTarget.Front) &&
+                ReplayTarget.SurfaceAt(source.Window, source.Pid, point) != 0;
+            if (!Ready() || edit.Current.IsPassword || edit.Current.IsOffscreen || edit.Current.BoundingRectangle != bounds ||
+                Geometry(source, out uint now) != client || dpi != now || ReadText(provider.DocumentRange) != value ||
+                !IsMatch(provider.DocumentRange, range, value, current.offset, plan.Request.Term.Length) || !Ready()) return null;
+
+            // Both calls affect selection or view only. Never type, replace,
+            // copy or paste. A changed input mark cancels the optional reveal.
+            if (!current.Selected) range.Select();
+            if (Ready() && !range.GetBoundingRectangles().Any(r => !r.IsEmpty && r.IntersectsWith(bounds)))
+            {
+                var selected = provider.GetSelection();
+                if (selected.Length == 1 && range.Compare(selected[0]) &&
+                    ReadText(provider.DocumentRange) == value && Ready()) range.ScrollIntoView(true);
+            }
+            return current;
+        }
+    }
+}

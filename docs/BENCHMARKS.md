@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## Searching a real editor with lessons from two windows
+
+On 31 December 2026 the [Windows Notepad exercise](../tests/replay_apps/README.md#search-in-windows-notepad) used one generated ten-line document. With the same request, the Replay draft counted **9 → 6 → 4 → 7** matches after successive demonstrations of case on, whole word on and case off. An independent count agreed at all four stages. The second stage was preview only. At the other three stages Notepad showed five selected characters on lines **10, 8 and 10**. The file hash remained unchanged. Repeating the third request produced no second selection. These are supervised checks on one document. The two teaching windows were test applications, one hosting the system Find dialog.
+
 ## Using a lesson in another window
 
 Three [interactive Replay checks](../tests/replay_apps/README.md) on 31 December 2026 used separate English WinForms and Russian WPF sample notebooks. A desktop agent demonstrated each action through the source UI and approved the destination preview. Each notebook wrote its own counters.
