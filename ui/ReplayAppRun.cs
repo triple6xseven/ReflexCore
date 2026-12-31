@@ -129,11 +129,9 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool Verified { get; private set; }
     internal string Status { get; private set; }
     internal bool Attempted => Volatile.Read(ref attempted) != 0;
-    // Keep only the identity of this option after an interrupted check.
-    // No dispatch permission or evidence of who changed it survives.
-    internal ReplayAppSurface UnconfirmedOption => Attempted && !Verified &&
-        permission?.Plan?.TwoSteps == false && ReplayAppLesson.Search(Lesson.Action) ? permission.Plan.Start : null;
-    readonly ReplayAppSurface recheck;
+    internal ReplayAppPlan.ResultCheck UnconfirmedOptions => Attempted && !Verified ?
+        ReplayAppPlan.ResultCheck.For(permission?.Plan) : null;
+    readonly ReplayAppPlan.ResultCheck recheck;
 
     static int providerBusy;
     internal static bool DispatchPending => Volatile.Read(ref providerBusy) == 2;
@@ -161,7 +159,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal ReplayAppRun(ReplayAppMode mode, VisionWindowSource source,
                           ReplayAppLesson lesson, ReplayAppPreview preview, string folder,
                           ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start,
-                          ReplayAppSurface recheck = null)
+                          ReplayAppPlan.ResultCheck recheck = null)
     {
         Mode = mode;
         Source = source;
@@ -173,7 +171,7 @@ internal sealed class ReplayAppRun : IDisposable
         prior = mode is ReplayAppMode.Extend or ReplayAppMode.Preview ? start : null;
         permission = mode == ReplayAppMode.Apply ? preview : null;
         this.folder = folder;
-        Status = this.recheck != null ? "Reading the current option. No input will be sent." :
+        Status = this.recheck != null ? "Checking current settings. No input will be sent." :
             mode == ReplayAppMode.Position ? "Checking the window position…" :
             Teaching ? "Reading the starting state. Wait for Ready." :
             mode == ReplayAppMode.Suggest ? "Checking which learned actions fit this window…" :
@@ -210,14 +208,7 @@ internal sealed class ReplayAppRun : IDisposable
     bool Offer(ReplayAppSurface[] controls)
     {
         before = controls;
-        if (recheck != null)
-        {
-            var matches = controls.Where(c => c.Action == Lesson.Action).Take(2).ToArray();
-            if (matches.Length != 1 || !recheck.Same(matches[0]))
-                return End("The original option is no longer identifiable. Nothing sent.");
-            return End((matches[0].AtGoal(Lesson.Desired) ? "Already set" : "Not set") +
-                $" · {Lesson.Description}. Read only. History unchanged.");
-        }
+        if (recheck != null) return End(recheck.Read(controls));
         int profile = ReplayAppSurface.Profile(controls);
         bool suggesting = Mode == ReplayAppMode.Suggest, familiar = false;
         ReplayAppAction? omitted = null;

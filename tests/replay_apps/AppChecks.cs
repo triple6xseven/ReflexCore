@@ -681,6 +681,18 @@ internal sealed partial class ReplayLab
                 (int)Property(item, "Verified") == value && (int)Property(item, "SuggestedVerifications") == value &&
                 (int)Property(item, "Demonstrations") == 2), "follow_up_history");
         }
+        async Task Inspect(string expected, int wordChanges)
+        {
+            var preview = (Button)Get(Apps, "previewApp");
+            Require(!Busy && (string)preview.Content == "Check result" && !apply.IsEnabled, "pair_check_offer");
+            await Preview(false);
+            var current = State();
+            Require(Caption.StartsWith(expected) && (string)preview.Content == "Preview in app" &&
+                current["caseChanges"] == 1 && current["wordsChanges"] == wordChanges &&
+                current["matches"] == (wordChanges == 1 ? 10 : 30), "pair_check_result_" + Phase());
+            PressApp("refreshApp");
+            Counts(0);
+        }
         for (int i = 0; i < 2; ++i)
         {
             await Choose(true);
@@ -704,6 +716,25 @@ internal sealed partial class ReplayLab
             State()["matches"] == 30 && State()["wordsChanges"] == 0, "follow_up_stale_" + Phase());
         Counts(0);
         Note("PASS changed_view_no_follow_up");
+        await Inspect("1 of 2 match. Match case · on. Whole word · off.", 0);
+        Note("PASS partial_pair_read_only");
+        await Choose(false, "late-duplicate");
+        await Suggest(prefix, true);
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || State()["caseChanges"] == 1, "pair_check_first");
+        PressApp("stopApp");
+        File.WriteAllText(Evidence + ".duplicate", "1");
+        await WaitFor(() => State()["hasDuplicate"] == 1, "pair_check_duplicate");
+        await Inspect("An original option is no longer identifiable.", 0);
+        Require(State()["duplicateChanges"] == 0, "pair_duplicate_effect");
+        Note("PASS ambiguous_pair_no_readback");
+        await Choose(false);
+        await Suggest(prefix, true);
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || State()["wordsChanges"] == 1, "pair_check_second");
+        PressApp("stopApp");
+        await Inspect("2 of 2 match. Match case · on. Whole word · on.", 1);
+        Note("PASS completed_pair_read_only_no_credit");
         await Choose(false);
         await Suggest(prefix, true);
         Require(Caption.Contains(sequence) && (string)apply.Content == "Apply both", "follow_up_offer");

@@ -63,7 +63,7 @@ public sealed partial class StudioWindow
             ReplayAppStart appStart;
             ReplayLocalFile<ReplayAppMemory> appStore, navigationStore;
             ReplayAppPreview appPreview;
-            ReplayAppSurface optionToCheck;
+            ReplayAppPlan.ResultCheck resultCheck;
             long suggestedRevision;
             readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromSeconds(1) };
             bool appReady, changingApp;
@@ -135,12 +135,12 @@ public sealed partial class StudioWindow
             internal bool OfferResultCheck(ReplayAppRun run)
             {
                 if (!InApps || !ReferenceEquals(SelectedSkill, run.Lesson) || !run.Source.SameWindow(SelectedApp)) return false;
-                optionToCheck = run.UnconfirmedOption;
-                return optionToCheck != null;
+                resultCheck = run.UnconfirmedOptions;
+                return resultCheck != null;
             }
             void ClearAppPreview()
             {
-                optionToCheck = null;
+                resultCheck = null;
                 appExpiry.Stop();
                 if (appPreview == null && appStart == null) return;
                 appStart = null;
@@ -252,10 +252,10 @@ public sealed partial class StudioWindow
                 var skill = SelectedSkill;
                 appSkills.IsEnabled = forgetApp.IsEnabled = idle && appReady && skill != null;
                 previewApp.IsEnabled = selected && skill != null;
-                previewApp.Content = optionToCheck == null ? "Preview in app" : "Check result";
-                previewApp.ToolTip = optionToCheck == null ?
+                previewApp.Content = resultCheck == null ? "Preview in app" : "Check result";
+                previewApp.ToolTip = resultCheck == null ?
                     "If a search option is hidden, Replay can use a separate Open Settings lesson. Review both steps here." :
-                    "Read the original option again without sending input or counting a verified change.";
+                    "Read the original search settings without sending input or counting a verified change.";
                 suggestApp.IsEnabled = selected && appSkills.Items.Cast<ReplayAppLesson>().Any(e => e.CanSuggest);
                 applyApp.IsEnabled = selected && skill != null && appPreview?.Fits(skill, SelectedApp) == true;
                 extendApp.IsEnabled = selected && appStart?.Fits(skill, SelectedApp) == true;
@@ -322,7 +322,7 @@ public sealed partial class StudioWindow
                 var skill = SelectedSkill;
                 var preview = appPreview;
                 var start = appStart;
-                var recheck = optionToCheck;
+                var recheck = resultCheck;
                 ClearAppPreview();
                 if (!RefreshSelection(mode)) { RefreshApps(); return; }
                 ReplayAppLesson[] examples = null;

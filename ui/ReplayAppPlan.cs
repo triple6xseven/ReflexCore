@@ -24,6 +24,42 @@ internal sealed class ReplayAppPlan
     internal string Goal => FollowUp != null ? $"{Lesson.Description} → {FollowUp.Description}" :
         DirectOption ? ReplayAppLesson.Describe(Second.Action, StartGoal) : Lesson.Description;
 
+    // Keep only the original visible options and their goals after a stop.
+    // No dispatch permission, learned sequence or attribution survives.
+    internal sealed class ResultCheck
+    {
+        readonly (ReplayAppSurface Option, bool Goal)[] targets;
+
+        ResultCheck(params (ReplayAppSurface, bool)[] targets) => this.targets = targets;
+
+        internal static ResultCheck For(ReplayAppPlan plan)
+        {
+            if (plan?.First == null || !ReplayAppLesson.Search(plan.First.Action)) return null;
+            if (!plan.TwoSteps) return new((plan.First, plan.FirstGoal));
+            return plan.Second != null && ReplayAppLesson.Search(plan.Second.Action) ?
+                new((plan.First, plan.FirstGoal), (plan.Second, plan.SecondGoal)) : null;
+        }
+
+        internal string Read(ReplayAppSurface[] controls)
+        {
+            int matched = 0;
+            var states = new string[targets.Length];
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var (option, goal) = targets[i];
+                var found = controls.Where(c => c.Action == option.Action).Take(2).ToArray();
+                if (found.Length != 1 || !option.Same(found[0]))
+                    return "An original option is no longer identifiable. Nothing sent.";
+                if (found[0].AtGoal(goal)) matched++;
+                states[i] = ReplayAppLesson.Describe(option.Action, targets.Length == 1 ? goal : found[0].Checked);
+            }
+            string result = targets.Length == 1 ?
+                (matched == 1 ? "Already set" : "Not set") + " · " + states[0] :
+                $"{matched} of 2 match. {states[0]}. {states[1]}";
+            return result + ". Read only. History unchanged.";
+        }
+    }
+
     // This plan lasts for one preview. Keep the two original lessons intact.
     internal static ReplayAppPlan Suggest(ReplayAppLesson lesson, ReplayAppSurface[] state, ReplayAppMemory memory, int profile)
     {

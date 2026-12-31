@@ -10,7 +10,7 @@
 2. Pick the other window. Use **Suggest** or select the lesson and click **Preview in app**. Review the change. A preview expires after one minute.
 3. Click **Apply once**. Replay rechecks the target, asks Windows to change the control and checks the resulting state over several readings. Moving the mouse stops application. **Esc** stops the current run. A change already made can remain.
 
-If a single search toggle may have changed before a check stopped, **Check result** replaces **Preview in app**. It reads the same option twice without clicking it. **Already set** and **Not set** describe its current state. Neither counts as a successful application. If a change is still needed, preview again before applying. Changing the selected window or lesson clears the check.
+If you stop a change to one or two visible search options, **Check result** replaces **Preview in app**. It reads the original controls twice without clicking. A single option reports **Already set** or **Not set**. For a pair you see both current values and how many match the plan. Even **2 of 2 match** leaves the history unchanged. If a change is still needed, preview again before applying. Changing the selected window or lesson clears the check.
 
 In the window list, **(dialog)** identifies a standard Windows dialog separately from the program that opened it. [Try transferring a lesson between Windows Find and a WPF notebook](../tests/replay_apps/README.md#try-windows-find).
 
