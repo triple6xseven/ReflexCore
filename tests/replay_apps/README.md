@@ -11,6 +11,14 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Ask for a suggestion
+
+After teaching a single action in one sample window, choose **Tasks** and type **Suggest an app skill**. You can also use **Do what I showed you**, **Подбери навык**, **Сделай как я показывал** or **Сделай как я показывала**. Use these exact phrases. They also work in the Studio Overview composer.
+
+1. Press **Enter**. Check that the previous window is no longer selected. Cancel the picker with **Esc**. Selecting a window normally after cancelling should leave **Apply once** disabled.
+2. Enter the command again. Pick the other notebook. Expect a suggestion only after choosing the window. Its match count should still be unchanged.
+3. Check the proposal and click **Apply once** or **Apply both** if it fits. If there is no clear choice, select the lesson manually and click **Preview in app**.
+
 ## Try Windows Find
 
 Replace `-Manual` above with `-ManualWindows`. One notebook uses the standard [Windows Find dialog](https://learn.microsoft.com/en-us/windows/win32/dlgbox/find-and-replace-dialog-boxes). The other uses a Russian WPF search panel. The sample query is **fox**. Leave it unchanged.

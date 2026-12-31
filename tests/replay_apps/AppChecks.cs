@@ -670,6 +670,33 @@ internal sealed partial class ReplayLab
         Note("PASS learned_preference");
     }
 
+    async Task AskForSkill(string expected)
+    {
+        var apply = (Button)Get(Apps, "applyApp");
+        Require((bool)Call(desk, "CanPreview", "  Do what I showed you  ") &&
+            (bool)Call(desk, "CanPreview", "Подбери навык") &&
+            !(bool)Call(desk, "CanPreview", "suggest an app skill and apply"), "app_prompt_phrases");
+        PressApp("files");
+        ((TextBox)Get(Apps, "ask")).Text = "Сделай как я показывал";
+        PressApp("preview");
+        await WaitFor(() => AppWindows.IsDropDownOpen, "prompt_picker");
+        Require(!Busy && AppWindows.SelectedItem == null && !apply.IsEnabled, "prompt_reused_target");
+        Call(desk, "Stop");
+        await WaitFor(() => !AppWindows.IsDropDownOpen, "prompt_cancel_timeout");
+        AppWindows.SelectedItem = AppWindowFor(fixture);
+        Require(AppWindows.SelectedItem != null && !Busy && !apply.IsEnabled, "prompt_lingering");
+        Note("PASS prompt_cancel_no_later_read");
+        Require((bool)Call(desk, "OpenRequest", "suggest an app skill"), "prompt_request");
+        await WaitFor(() => AppWindows.IsDropDownOpen, "prompt_again");
+        Require(AppWindows.SelectedItem == null && !apply.IsEnabled, "prompt_current_window");
+        AppWindows.SelectedItem = AppWindowFor(fixture);
+        Require(AppWindows.SelectedItem != null && !Busy, "prompt_before_close");
+        AppWindows.IsDropDownOpen = false;
+        await WaitFor(() => !Busy && Caption.StartsWith(expected), "prompt_suggestion");
+        Require(apply.IsEnabled && State()["caseChanges"] == 0 && State()["wordsChanges"] == 0, "prompt_changed");
+        Note("PASS prompt_one_window_read_only");
+    }
+
     async Task FollowUpCases()
     {
         var picker = (ComboBox)Get(Apps, "appSkills");
@@ -701,7 +728,7 @@ internal sealed partial class ReplayLab
             await Teach("wordFlag", true, "Whole word");
         }
         await Choose(false, "late-scroll");
-        await Suggest(prefix, true);
+        await AskForSkill(prefix);
         Require(Caption.Contains(sequence) && (string)apply.Content == "Apply both" &&
             State()["matches"] == 70 && State()["first"] > 0, "follow_up_preview");
         await Preview();

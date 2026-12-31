@@ -6,6 +6,8 @@
 
 **Windows draft.** In **ReflexReplay → Apps**, show Replay what you want to change in a window. For example, two editors can both search for whole words even if the option is in a different place and uses another language. [Try two sample notebooks](../tests/replay_apps/README.md) with local test data.
 
+Already taught Replay a skill? Enter **Suggest an app skill** or **Подбери навык** in Overview or Replay → Tasks. Select a window to preview a suggestion. The request starts with no selected window, even if you just used one. Press **Esc** to cancel. A preview never changes the app. [Try the command](../tests/replay_apps/README.md#ask-for-a-suggestion).
+
 1. Open a search panel. In **Apps**, choose that window and click **Teach one action**. Wait for **Ready**, then turn on **Whole words only**. Wait for **Learned**.
 2. Pick the other window. Use **Suggest** or select the lesson and click **Preview in app**. Review the change. A preview expires after one minute.
 3. Click **Apply once**. Replay rechecks the target, asks Windows to change the control and checks the resulting state over several readings. Moving the mouse stops application. **Esc** stops the current run. A change already made can remain.

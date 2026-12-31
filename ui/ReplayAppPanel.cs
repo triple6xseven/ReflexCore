@@ -66,7 +66,7 @@ public sealed partial class StudioWindow
             ReplayAppPlan.ResultCheck resultCheck;
             long suggestedRevision;
             readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromSeconds(1) };
-            bool appReady, changingApp;
+            bool appReady, changingApp, suggestOnPick;
             internal bool InApps => appPane.Visibility == Visibility.Visible;
             VisionWindowSource SelectedApp => appWindow.SelectedItem as VisionWindowSource;
             ReplayAppLesson SelectedSkill => appSkills.SelectedItem as ReplayAppLesson;
@@ -88,6 +88,14 @@ public sealed partial class StudioWindow
                 };
                 appWindow.Margin = appSkills.Margin = new Thickness(0, 0, 8, 0);
                 appWindow.SelectionChanged += (_, _) => NewAppSelection(false);
+                appWindow.DropDownClosed += (_, _) =>
+                {
+                    if (!suggestOnPick) return;
+                    suggestOnPick = false;
+                    if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
+                    if (SelectedApp == null) appStatus.Text = "No window chosen. Choose a window and click Suggest to try again.";
+                    else RunApp(ReplayAppMode.Suggest);
+                };
                 appSkills.SelectionChanged += (_, _) => NewAppSelection(true);
                 refreshApp = desk.Button("Refresh", OpenApps);
                 var target = new Grid();
@@ -119,7 +127,7 @@ public sealed partial class StudioWindow
                 Space(card, Row(appCounts, extendApp), 5);
                 previewApp = desk.Button("Preview in app", () => RunApp(ReplayAppMode.Preview));
                 suggestApp = desk.Button("Suggest", () => RunApp(ReplayAppMode.Suggest));
-                suggestApp.ToolTip = "Use recent choices with similar controls, then verified manual choices and examples. A suggestion never starts an action.";
+                suggestApp.ToolTip = "Preview a learned action without applying it. From Overview or Tasks, try “Suggest an app skill”.";
                 applyApp = desk.Button("Apply once", () => RunApp(ReplayAppMode.Apply), true);
                 Space(card, Row(Detail("Review before applying."), suggestApp, previewApp, applyApp), 10);
                 Space(appPane, desk.studio.LivingCard(card), 14);
@@ -197,9 +205,20 @@ public sealed partial class StudioWindow
                 RefreshApps();
             }
 
-            internal void OpenApps()
+            void OpenApps() => OpenAppList(false);
+
+            void CancelAppRequest()
+            {
+                if (!suggestOnPick) return;
+                suggestOnPick = false;
+                appWindow.IsDropDownOpen = false;
+                appStatus.Text = "Suggestion cancelled. Nothing changed.";
+            }
+
+            internal void OpenAppList(bool suggest)
             {
                 if (!desk.CanSwitch) return;
+                CancelAppRequest();
                 desk.PausePreview();
                 ShowMode(false, true);
                 ((ScrollViewer)desk.panel.Content).ScrollToTop();
@@ -213,7 +232,7 @@ public sealed partial class StudioWindow
                     var previous = SelectedApp;
                     var open = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).ToList();
                     appWindow.ItemsSource = open;
-                    appWindow.SelectedItem = open.FirstOrDefault(w => w.SameWindow(previous));
+                    appWindow.SelectedItem = suggest ? null : open.FirstOrDefault(w => w.SameWindow(previous));
                     appStore = ReplayAppStore.For(desk.choiceFolder, false);
                     navigationStore = ReplayAppStore.For(desk.choiceFolder, true);
                     SetSkills(appStore.Load().Lessons.Concat(navigationStore.Load().Lessons).ToArray(), SelectedSkill);
@@ -223,6 +242,19 @@ public sealed partial class StudioWindow
                 }
                 catch (Exception) { appStatus.Text = "Could not load the app list or local lessons. Nothing changed."; }
                 finally { changingApp = false; RefreshMode(); }
+                if (!suggest || !appReady || appWindow.Items.Count == 0) return;
+                if (!CanSuggest)
+                {
+                    appStatus.Text = "No suggestions yet. Choose a window and teach an action first.";
+                    return;
+                }
+                // A request owns just this picker opening. Never reuse a previous
+                // window or inspect intermediate items while the user browses.
+                if (!desk.panel.IsActive) { appStatus.Text = "Choose a window and click Suggest."; return; }
+                appStatus.Text = "Choose one window for a suggestion. Nothing will run until you approve.";
+                appWindow.Focus();
+                suggestOnPick = true;
+                appWindow.IsDropDownOpen = true;
             }
 
             void SetSkills(ReplayAppLesson[] entries, ReplayAppLesson prefer)
@@ -240,6 +272,8 @@ public sealed partial class StudioWindow
                 SetSkills(entries, prefer);
             }
 
+            bool CanSuggest => appSkills.Items.Cast<ReplayAppLesson>().Any(e => e.CanSuggest);
+
             void RefreshApps()
             {
                 bool idle = desk.CanSwitch && !desk.blocked;
@@ -256,7 +290,7 @@ public sealed partial class StudioWindow
                 previewApp.ToolTip = resultCheck == null ?
                     "If a search option is hidden, Replay can use a separate Open Settings lesson. Review both steps here." :
                     "Read the original search settings without sending input or counting a verified change.";
-                suggestApp.IsEnabled = selected && appSkills.Items.Cast<ReplayAppLesson>().Any(e => e.CanSuggest);
+                suggestApp.IsEnabled = selected && CanSuggest;
                 applyApp.IsEnabled = selected && skill != null && appPreview?.Fits(skill, SelectedApp) == true;
                 extendApp.IsEnabled = selected && appStart?.Fits(skill, SelectedApp) == true;
                 extendApp.Visibility = extendApp.IsEnabled ? Visibility.Visible : Visibility.Collapsed;

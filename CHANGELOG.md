@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Ask Replay for an app skill](tests/replay_apps/README.md#ask-for-a-suggestion)** from Overview or Tasks. Type **Suggest an app skill**, choose a window and review the proposed change. Closing the picker without a selection cancels the request. Applying still takes a separate click.
+
 - **[Review two familiar choices together](tests/replay_apps/README.md#combine-two-familiar-choices)** in the Replay draft. Separately learned search options can now share one approval. Review both changes or narrow the preview to the first one. After a stop, **Check result** shows the current values of both options without changing them or adding credit.
 
 - **[Teach a search option in Windows Find and use it in another program](tests/replay_apps/README.md#try-windows-find)** in the Replay draft. The picker distinguishes a standard dialog from its owner. After an interrupted check, **Check result** reads the original option without toggling it again or crediting the attempt.

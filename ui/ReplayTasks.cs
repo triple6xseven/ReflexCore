@@ -22,10 +22,16 @@ public sealed partial class StudioWindow
         bool DoingTask => taskJob != null;
         bool CanSwitch => !Busy && !DoingTask && !choosingOutput && fileJob == null && !disposed;
 
-        static bool AppRequest(string text) => text?.Trim().ToLowerInvariant() is
-            "app skills" or "навыки программ" or "навыки приложений";
+        enum AppPrompt { None, Open, Suggest }
+        static AppPrompt AppRequest(string text) => text?.Trim().ToLowerInvariant() switch
+        {
+            "app skills" or "навыки программ" or "навыки приложений" => AppPrompt.Open,
+            "suggest an app skill" or "do what i showed you" or "подбери навык" or
+                "сделай как я показывал" or "сделай как я показывала" => AppPrompt.Suggest,
+            _ => AppPrompt.None
+        };
 
-        internal bool CanPreview(string text) => AppRequest(text) || ReplayTaskFile.HasHeading(text?.TrimStart()) ||
+        internal bool CanPreview(string text) => AppRequest(text) != AppPrompt.None || ReplayTaskFile.HasHeading(text?.TrimStart()) ||
             ReplayRequest.Parse(text, taskPanel?.Previous) != null;
 
         internal void ReviewTask(ReplayRequest task, string path = null)
@@ -37,11 +43,12 @@ public sealed partial class StudioWindow
 
         internal bool OpenRequest(string text)
         {
-            if (AppRequest(text))
+            var prompt = AppRequest(text);
+            if (prompt != AppPrompt.None)
             {
                 if (!CanSwitch) { studio.ShowLimitNotice("Finish the current Replay action first."); return true; }
                 Show();
-                taskPanel?.OpenApps();
+                taskPanel?.OpenAppList(prompt == AppPrompt.Suggest);
                 return true;
             }
             if (ReplayTaskFile.HasHeading(text))
@@ -127,14 +134,14 @@ public sealed partial class StudioWindow
                 Space(shell, AppPane(), 12);
                 work.Visibility = Visibility.Collapsed;
                 Space(shell, work, 12);
-                inputs.Children.Add(Detail("Ask in English or Russian. Press Enter to preview."));
+                inputs.Children.Add(Detail("Ask in English or Russian. Try “Suggest an app skill”. Press Enter to preview."));
                 preview = desk.Button("Preview", Preview, true);
                 ask.MaxLength = 4096;
                 ask.AcceptsReturn = true;
                 ask.MaxLines = 3;
                 ask.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 Space(inputs, Row(ask, preview), 8);
-                ask.ToolTip = "Copy .ipa from Downloads to Desktop   ·   Найди мне фото котиков   ·   Draft Reddit Hello world";
+                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Copy .ipa from Downloads to Desktop   ·   Найди мне фото котиков";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
                 ask.TextChanged += (_, _) =>
                 {
@@ -272,6 +279,7 @@ public sealed partial class StudioWindow
                 if (tasks == (work.Visibility == Visibility.Visible) && application == InApps) return;
                 var window = desk.panel;
                 bool previouslyCompact = work.Visibility == Visibility.Visible || InApps;
+                CancelAppRequest();
                 ClearAppPreview();
                 appPane.Visibility = application ? Visibility.Visible : Visibility.Collapsed;
                 recordPane.Visibility = tasks || application ? Visibility.Collapsed : Visibility.Visible;
@@ -383,7 +391,7 @@ public sealed partial class StudioWindow
                 if (!desk.CanSwitch) return;
                 if (draft != ask.Text)
                 {
-                    if (AppRequest(ask.Text) || ReplayTaskFile.HasHeading(ask.Text.Trim())) { desk.OpenRequest(ask.Text.Trim()); return; }
+                    if (AppRequest(ask.Text) != AppPrompt.None || ReplayTaskFile.HasHeading(ask.Text.Trim())) { desk.OpenRequest(ask.Text.Trim()); return; }
                     var parsed = ReplayRequest.Parse(ask.Text, Previous);
                     if (parsed == null)
                     {
@@ -420,6 +428,7 @@ public sealed partial class StudioWindow
 
             internal void Stop()
             {
+                CancelAppRequest();
                 if (InPicker) pickerCancelled = true;
                 if (appPreview != null || appStart != null)
                 {
