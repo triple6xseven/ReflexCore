@@ -432,6 +432,7 @@ internal sealed partial class ReplayAppSurface
             // A vote belongs to the reviewed context. A verified first step
             // may legitimately change that context before the second step.
             if ((preview != null && Profile(scan) != preview.Profile) ||
+                (preview?.Plan.Reveal == true && scan.Any(c => c.Action == preview.Plan.SecondAction)) ||
                 (preview?.Plan.DirectOption == true && scan.Any(c => c.Action == ReplayAppAction.SettingsTab)) ||
                 !StillPresent(scan) || partner?.StillPresent(scan) == false ||
                 (partner?.IsTab == true && !partner.OtherOptionsStable(initial, scan)) ||

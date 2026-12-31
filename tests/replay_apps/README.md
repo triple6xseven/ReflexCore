@@ -31,6 +31,16 @@ To transfer the lesson to a search panel without tabs, use `-ManualDirect` inste
 
 Use `-AllowInput -PagesOnly` without any manual switch to check both directions, delayed controls, an already open tab, an already satisfied toggle and extending **Open Settings** with **Whole word**. A missing, duplicate or unrelated control must leave both toggles unchanged and earn no verification. The same group checks the direct route in both directions and rejects a duplicate that appears after preview.
 
+## Combine separate lessons
+
+Start a fresh `-AllowInput -ManualDirect` run. Use **Teach one action** twice. Wait for **Ready** before each demonstration and for **Learned** afterwards.
+
+1. In **FindWpf**, turn on **Учитывать регистр**. In **FindForms**, open **Settings** and leave both options off. Click **Home** after learning finishes.
+2. Keep **FindForms** selected in Replay, choose **Match case · on** and click **Preview in app**. Check for **Two learned actions**. The Home tab should still show the original list.
+3. Click **Apply once**. Wait for **Verified** and check for 30 matches. Only the search option lesson should gain one verified change. There should still be two single lessons.
+
+The `-PagesOnly` check also covers a missing navigation lesson, an option already set, duplicates, an option outside the page and forgetting the route between preview and apply. It checks the notebook's own counters and reloads the lessons and preference history.
+
 ## Transfer a position without using tab names
 
 Add `-EdgesOnly` to the manual command above with a new scratch folder. Select **FindForms → Teach tab position**. Wait for **Ready**, then click **Done**. It is the rightmost of three tabs. After **Learned**, select **FindWpf** and preview the lesson. The panel should show **Tab 3 → 5 of 5** while **Лес** is still open. Choose **Apply once**. The Russian window should select **Итоги**. Its independent record uses zero-based indices, so expect `tab=4`, `tabCount=5` and `tabChanges=1`.

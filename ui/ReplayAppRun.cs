@@ -42,6 +42,9 @@ internal sealed class ReplayAppPreview
 
     internal bool Fits(ReplayAppLesson lesson, VisionWindowSource source) =>
         ReferenceEquals(lesson, Lesson) && Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
+
+    internal bool Current(ReplayAppMemory memory) =>
+        memory.Contains(Lesson) && (Plan?.Route == null || memory.Contains(Plan.Route));
 }
 
 internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend }
@@ -83,9 +86,11 @@ internal sealed class ReplayAppRun : IDisposable
         (Mode is ReplayAppMode.Preview or ReplayAppMode.Apply && Lesson?.IsTabEdge == true);
     internal VisionWindowSource TabContent => Mode == ReplayAppMode.TeachTabEdge ? before?.FirstOrDefault()?.TabContent : null;
     internal bool CoversControl(System.Windows.Rect popup) =>
-        (before ?? permission?.State)?.Any(control => control.UnderNotice(popup)) == true;
+        (after ?? pageReading ?? before ?? permission?.State)?.Any(control => control.UnderNotice(popup)) == true;
     internal ReplayAppPart FirstExample { get; private set; }
-    internal bool PairStarted => permission?.Plan?.Lesson.Steps != null && !permission.Plan.DirectOption && Attempted;
+    internal bool PairStarted => permission?.Plan?.TwoSteps == true && !permission.Plan.DirectOption && Attempted;
+    internal bool Composed => permission?.Plan?.Route != null;
+    internal bool OnlyOpened => Composed && pageAlreadySet;
     internal bool Navigation => Learned ? FirstExample?.Action == ReplayAppAction.SettingsTab || ByTabPosition :
         Lesson?.IsNavigation == true;
     internal string PageFailure { get; private set; }
@@ -96,12 +101,15 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool Restoring => permission?.Restore != null;
     internal bool Suggested => permission?.Suggested == true;
     internal string VerifiedGoal => permission?.Plan?.Goal ?? Lesson.Description;
-    internal string PairResult => permission.Plan.DirectOption ? "Used the visible option. No tab change needed." :
+    internal string PairResult => Composed ? "Opened Settings using the separate lesson." :
+        permission.Plan.DirectOption ? "Used the visible option. No tab change needed." :
         !permission.Plan.NeedFirst ? "Step 1 already set. Step 2 verified." :
         (permission.Plan.Reveal ? pageAlreadySet : !permission.Plan.NeedSecond) ?
             "Step 1 verified. Step 2 already set." : "Both steps checked in order.";
     readonly bool recheckingSuggestion;
-    internal int Profile => Navigation ? 0 : Teaching ? ReplayAppSurface.Profile(initialPair ?? before) : permission?.Profile ?? 0;
+    // The option was hidden in the approved view. This is not a vote for
+    // that option in other windows that happen to have a Settings tab.
+    internal int Profile => Navigation || Composed ? 0 : Teaching ? ReplayAppSurface.Profile(initialPair ?? before) : permission?.Profile ?? 0;
     internal ReplayAppPosition Position { get; private set; }
     internal ReplayAppAction Action => Placement ? ReplayAppAction.Position : observed.Action;
     internal bool Desired { get; private set; }
@@ -166,7 +174,7 @@ internal sealed class ReplayAppRun : IDisposable
 
     internal ReplayAppStart Extension(ReplayAppLesson saved)
     {
-        if (Mode is not (ReplayAppMode.Teach or ReplayAppMode.Apply) || Suggested || after == null ||
+        if (Mode is not (ReplayAppMode.Teach or ReplayAppMode.Apply) || Composed || Suggested || after == null ||
             saved == null || saved.Action != Action || Desired != saved.Desired || !CanContinue(saved.Action, before, after))
             return null;
         var changed = after.Single(c => c.Action == saved.Action);
@@ -181,6 +189,7 @@ internal sealed class ReplayAppRun : IDisposable
     // The suggestion itself is a preview and cannot count as experience.
     bool Offer(ReplayAppSurface[] controls)
     {
+        before = controls;
         int profile = ReplayAppSurface.Profile(controls);
         bool suggesting = Mode == ReplayAppMode.Suggest, familiar = false;
         if (suggesting)
@@ -191,7 +200,7 @@ internal sealed class ReplayAppRun : IDisposable
             Lesson = memory.Choose(candidates, profile, out familiar);
             if (Lesson == null) return End("Equally supported actions. Choose one and preview it.");
         }
-        var plan = new ReplayAppPlan(Lesson, controls);
+        var plan = new ReplayAppPlan(Lesson, controls, suggesting || recheckingSuggestion ? null : memory);
         if (plan.Problem != null) return End(plan.Problem);
         if (!plan.Pending)
         {
@@ -319,7 +328,8 @@ internal sealed class ReplayAppRun : IDisposable
                 {
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                     deadline.CancelAfter(3200);
-                    if (!permission.Fits(Lesson, Source) || !ReplayAppStore.For(folder, Lesson.IsNavigation).Load().Contains(Lesson)) return null;
+                    if (!permission.Fits(Lesson, Source) ||
+                        !permission.Current(ReplayAppStore.For(folder, Lesson.IsNavigation).Load())) return null;
                     Interlocked.Exchange(ref attempted, 1);
                     bool ok = Placement ? permission.Position.Move(GoalX, GoalY, mark, deadline.Token, permission.Restore) :
                         observed.Dispatch(Desired, mark, deadline.Token, before, partner,
@@ -375,10 +385,10 @@ internal sealed class ReplayAppRun : IDisposable
         {
             if (plan.Reveal)
             {
-                plan = new ReplayAppPlan(Lesson, result);
+                plan = plan.OnPage(result);
                 if (plan.Problem != null || plan.NeedFirst)
                 {
-                    if (now - lastGesture < 4500 && !result.Any(c => c.Action == Lesson.Steps[1].Action)) return false;
+                    if (now - lastGesture < 4500 && !result.Any(c => c.Action == plan.SecondAction)) return false;
                     PageFailure = "Settings opened. No unique available option on that page. Step 2 was skipped.";
                     return End(PageFailure);
                 }
@@ -389,7 +399,7 @@ internal sealed class ReplayAppRun : IDisposable
                 before = plan.Second.IsTab ? permission.State : result;
                 partner = current;
                 observed = plan.Second;
-                Desired = Lesson.Steps[1].State.Value;
+                Desired = plan.SecondGoal;
                 confirmedAt = -1;
                 sent = false;
                 Status = "Step 1 verified. Checking step 2…";
@@ -441,7 +451,7 @@ internal sealed class ReplayAppRun : IDisposable
         {
             if (reading == null)
             {
-                if (permission.Plan?.Lesson.Steps == null || !permission.Plan.NeedFirst || observed == permission.Plan.First)
+                if (permission.Plan?.TwoSteps != true || !permission.Plan.NeedFirst || observed == permission.Plan.First)
                     Volatile.Write(ref attempted, 0);
                 return End("The target or input changed. Preview again.");
             }

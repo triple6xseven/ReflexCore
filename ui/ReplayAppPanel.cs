@@ -117,6 +117,7 @@ public sealed partial class StudioWindow
                 extendApp.Visibility = Visibility.Collapsed;
                 Space(card, Row(appCounts, extendApp), 5);
                 previewApp = desk.Button("Preview in app", () => RunApp(ReplayAppMode.Preview));
+                previewApp.ToolTip = "If a search option is hidden, Replay can use a separate Open Settings lesson. Review both steps here.";
                 suggestApp = desk.Button("Suggest", () => RunApp(ReplayAppMode.Suggest));
                 suggestApp.ToolTip = "Use recent choices with similar controls, then verified manual choices and examples. A suggestion never starts an action.";
                 applyApp = desk.Button("Apply once", () => RunApp(ReplayAppMode.Apply), true);
@@ -321,7 +322,7 @@ public sealed partial class StudioWindow
                         bool suggest = mode == ReplayAppMode.Suggest;
                         memory = (!suggest && skill.IsNavigation ? navigationStore : appStore).Load();
                         if (suggest) examples = appSkills.Items.Cast<ReplayAppLesson>().Where(e => !e.IsNavigation).ToArray();
-                        if ((mode == ReplayAppMode.Apply && preview?.Fits(skill, SelectedApp) != true) ||
+                        if ((mode == ReplayAppMode.Apply && (preview?.Fits(skill, SelectedApp) != true || !preview.Current(memory))) ||
                             (mode == ReplayAppMode.Extend && start?.Fits(skill, SelectedApp) != true) ||
                             (!suggest && !memory.Contains(skill)) || (examples != null && (memory.Entries.Length != examples.Length ||
                             examples.Any(e => !memory.Contains(e)))))
@@ -350,6 +351,7 @@ public sealed partial class StudioWindow
                     return run.Preview?.Plan == null ? run.Status : $"{run.Status}  ·  {run.Preview.Source.Label}";
                 }
                 if (run.Restoring) return "Restored the original position. Window size verified.";
+                if (run.OnlyOpened) return $"Already set · {run.VerifiedGoal}. Opened Settings only. No option change counted.";
                 try
                 {
                     var memory = (run.Navigation ? navigationStore : appStore).Load();
@@ -367,7 +369,7 @@ public sealed partial class StudioWindow
                     OfferAppPreview(run.UndoMove(SelectedSkill), run.Extension(SelectedSkill));
                     if (appPreview != null) return "Position verified. Size unchanged. Undo is available for one minute.";
                     if (!run.Learned) return $"Verified · {run.VerifiedGoal}. " +
-                        (saved.Steps != null ? run.PairResult : appStart != null ?
+                        (saved.Steps != null || run.Composed ? run.PairResult : appStart != null ?
                             "Add a step here or use this action in another window." : "The new state held in the selected window.");
                     var prior = previous.FirstOrDefault(saved.SameIntent);
                     string detail = prior == null ? "" : saved.SameGoal(prior) ?

@@ -46,29 +46,31 @@ public sealed partial class StudioWindow
             if (message != null) message.Text = line;
             if (Exporting && panel != null) transferState.Text = line;
             if (UsingApp) taskPanel?.ShowAppStatus(line);
-            if (toast != null) UpdateNotice(line);
+            if (toast != null) UpdateNotice(line, UsingApp ? appRun : null);
         }
 
-        void UpdateNotice(string line)
+        void UpdateNotice(string line, ReplayAppRun app)
         {
             notice.Text = $"ReflexReplay  ·  {NoticeTitle}\n{line}{Footer}";
             if (!toast.IsVisible) toast.Show();
-            if (!UsingApp || appRun.Passive || !toast.IsLoaded) return;
+            if (app == null || !toast.IsLoaded) return;
             // Transparent notifications can still obscure the very header
             // that the operator needs to see. Compare screen pixels with
             // screen pixels, reserving room for the next wrapped instruction.
             double height = Math.Max(144, toast.ActualHeight);
             var top = toast.PointToScreen(new Point());
             var corner = toast.PointToScreen(new Point(toast.Width, height));
-            if (!appRun.CoversControl(new Rect(top, corner))) return;
+            if (!app.CoversControl(new Rect(top, corner))) return;
             var work = SystemParameters.WorkArea;
             double away = toast.Top < work.Top + work.Height / 2 ?
                 Math.Max(work.Top, work.Bottom - height - 24) : work.Top + 24;
             var shift = toast.PointToScreen(new Point(0, away - toast.Top)) - top;
-            if (!appRun.CoversControl(new Rect(top + shift, corner + shift))) toast.Top = away;
+            if (!app.CoversControl(new Rect(top + shift, corner + shift))) toast.Top = away;
         }
 
-        void Say(string line)
+        void Say(string line) => ShowNotice(line, UsingApp ? appRun : null);
+
+        void ShowNotice(string line, ReplayAppRun app)
         {
             if (disposed) return;
             status = line;
@@ -76,6 +78,7 @@ public sealed partial class StudioWindow
             if (Busy && Exporting && panel != null) transferState.Text = line;
             Refresh();
             hide.Stop();
+            if (app?.Passive == true && Busy && panel?.IsActive == true) { HideNotice(); return; }
             if (toast == null)
             {
                 notice = Detail("", 13);
@@ -84,7 +87,7 @@ public sealed partial class StudioWindow
                 hide.Tick -= Timeout;
                 hide.Tick += Timeout;
             }
-            UpdateNotice(line);
+            UpdateNotice(line, app);
             if (!Busy) hide.Start();
         }
 

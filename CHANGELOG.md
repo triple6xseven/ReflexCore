@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Combine two separate lessons](tests/replay_apps/README.md#combine-separate-lessons)** in the Replay draft. Show how to open Settings in one window and how to change a search option in another. Preview the combined steps before using them. Only a verified option change counts. The preview notice moves away from covered controls when there is room.
+
 - **[Transfer a tab action to and from Windows Calculator](tests/replay_apps/README.md#try-windows-calculator)** in the Replay draft. Show either end of a visible tab row and preview it in another app. Replay identifies supported apps inside Windows frames, moves its prompt away from the controls and lets you restore a minimized window before a fresh preview.
 
 - **[Teach a search option inside Settings](tests/replay_apps/README.md#open-settings-and-change-an-option-that-starts-hidden)** in the Windows draft. Replay can open the matching tab in another app and find an option that only appears there. When the destination has the same option directly on its search panel and no Settings tab, Replay offers to skip the first step. A native child panel taking focus no longer cancels the lesson.

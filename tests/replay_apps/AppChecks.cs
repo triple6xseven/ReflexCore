@@ -761,6 +761,16 @@ internal sealed partial class ReplayLab
     }
 
     // The target of step two can be inspected only after the requested page is open.
+    // Compare every persisted value in a fixed order. The framework JSON
+    // serializer does not promise a stable property order after a reload.
+    string LessonState(object lesson) => Json.Serialize(new object[] {
+        Property(lesson, "Revision"), Property(lesson, "Action"), Property(lesson, "State"),
+        Property(lesson, "Horizontal"), Property(lesson, "Vertical"),
+        (Property(lesson, "Steps") as Array)?.Cast<object>()
+            .Select(step => new[] { Property(step, "Action"), Property(step, "State") }).ToArray(),
+        Property(lesson, "Demonstrations"), Property(lesson, "Verified"), Property(lesson, "SuggestedVerifications")
+    });
+
     async Task PageCases()
     {
         const string enable = "Open Settings → Match case · on", disable = "Open Settings → Match case · off";
@@ -846,6 +856,57 @@ internal sealed partial class ReplayLab
             Note("PASS direct_setting_" + (reverse ? "off" : "on"));
         }
 
+        // Two independent examples. Neither one demonstrates a pair.
+        const string single = "Open Settings", match = "Match case · on";
+        object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
+        await Choose(true);
+        await Teach("caseFlag", true, match);
+        await Choose(false, "pages");
+        await Preview(false);
+        Require(Caption.Contains("Teach one action"), "compose_help");
+        Check("compose_no_route", 0, 0, 0, 0);
+        Note("PASS compose_needs_lesson");
+        await Teach("Настройки", true, single);
+        Check("compose_route_example", 1, 1, 0, 0);
+        string route = LessonState(Lesson(single));
+        var store = Get(Apps, "appStore");
+        string Votes() => Json.Serialize(((Array)Property(Call(store, "Load"), "Habits")).Cast<object>()
+            .Select(h => new[] { Property(h, "Profile"), Property(h, "Votes") }).ToArray());
+        var initialVotes = Votes();
+        foreach (var mode in new[] { "pages", "pages-on", "pages-duplicate", "pages-outside" })
+        {
+            await Choose(false, mode);
+            picker.SelectedItem = Lesson(match);
+            await Preview();
+            Require(Caption.StartsWith("Two learned actions") && Caption.Contains(enable), "compose_preview");
+            int on = mode == "pages-on" ? 1 : 0;
+            Check("compose_before", 0, 0, on, 0);
+            bool changes = mode == "pages";
+            await Apply(changes);
+            Check("compose_after", 1, 1, changes ? 1 : on, changes ? 1 : 0, duplicate: mode == "pages-duplicate");
+            if (on == 1) Require(Caption.StartsWith("Already set"), "compose_already_set");
+            PressApp("refreshApp");
+            Require(picker.Items.Count == 2 && LessonState(Lesson(single)) == route && Votes() == initialVotes &&
+                (int)Property(Lesson(match), "Verified") == 1 && (int)Property(Lesson(match), "Demonstrations") == 1,
+                "compose_credit_" + mode);
+            Note("PASS compose_" + mode);
+        }
+        await Choose(false, "pages");
+        await Suggest("Suggested", true);
+        Require(picker.SelectedItem == Lesson(single) && !Caption.Contains(match), "compose_no_auto_pair");
+        picker.SelectedItem = Lesson(match);
+        await Preview();
+        var changedMemory = Call(store, "Load");
+        Call(changedMemory, "Forget", Lesson(single));
+        Call(store, "Save", changedMemory);
+        await Apply(false);
+        Require(Caption.StartsWith("Preview expired"), "compose_route_removed");
+        Check("compose_stale", 0, 0, 0, 0);
+        PressApp("refreshApp");
+        PressApp("forgetApp");
+        Require(picker.Items.Count == 0, "compose_cleanup");
+        Note("PASS compose_forget_invalidates_approval");
+
         await Choose(true, "pages");
         Check("pages_hidden", 0, 0, 0, 0);
         await Teach("Settings", true, enable, "caseFlag", beforeSecond: () => Check("pages_ready", 1, 1, 0, 0));
@@ -896,13 +957,12 @@ internal sealed partial class ReplayLab
         Note("PASS pages_settings_then_case_off");
         await Direct(true);
 
-        const string single = "Open Settings", extended = "Open Settings → Whole word · on";
-        object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
-        string previous = Json.Serialize(Lesson(disable));
+        const string extended = "Open Settings → Whole word · on";
+        string previous = LessonState(Lesson(disable));
         await Choose(true, "pages");
         await Teach("Settings", true, single);
         Check("pages_single", 1, 1, 0, 0);
-        string example = Json.Serialize(Lesson(single));
+        string example = LessonState(Lesson(single));
         await BeginSecond();
         Check("pages_extend_ready", 1, 1, 0, 0);
         await Gesture("wordFlag", true);
@@ -915,7 +975,7 @@ internal sealed partial class ReplayLab
             Require(picker.Items.Count == 3 && picker.SelectedItem == Lesson(extended) &&
                 (int)Property(Lesson(extended), "Demonstrations") == 1 &&
                 (int)Property(Lesson(extended), "Verified") == verified &&
-                Json.Serialize(Lesson(single)) == example && Json.Serialize(Lesson(disable)) == previous,
+                LessonState(Lesson(single)) == example && LessonState(Lesson(disable)) == previous,
                 "pages_independent_lessons_" + verified);
         }
         CheckExtension(0);
@@ -958,7 +1018,7 @@ internal sealed partial class ReplayLab
         Require(picker.Items.Count == 0 && NoExtension(), "extend_dirty_store");
         await Choose(true);
         await Teach("caseFlag", true, single);
-        string example = Json.Serialize(Lesson(single));
+        string example = LessonState(Lesson(single));
         object offer = Get(Apps, "appStart");
         await Preview(false);
         Require(offer != null && ReferenceEquals(Get(Apps, "appStart"), offer) && extend.IsEnabled,
@@ -968,7 +1028,7 @@ internal sealed partial class ReplayLab
         await WaitFor(() => !Busy, "extend_stop_timeout");
         Require(NoExtension() && State()["caseChanges"] == 1 && State()["wordsChanges"] == 0, "extend_stop");
         await Choose(false, "showcase");
-        Require(NoExtension() && picker.Items.Count == 1 && Json.Serialize(Lesson(single)) == example,
+        Require(NoExtension() && picker.Items.Count == 1 && LessonState(Lesson(single)) == example,
             "extend_cancelled_inherited");
         Note("PASS extend_stop_after_demo");
 
@@ -979,7 +1039,7 @@ internal sealed partial class ReplayLab
         var applied = Lesson(single);
         Require((int)Property(applied, "Verified") == 1 && (int)Property(applied, "SuggestedVerifications") == 0,
             "extend_first_credit");
-        string before = Json.Serialize(applied);
+        string before = LessonState(applied);
         await BeginSecond();
         CheckNote("extend_no_repeat", 39, 1, 0);
         await Gesture("Предпросмотр", true);
@@ -989,7 +1049,7 @@ internal sealed partial class ReplayLab
         Require(State()["noteShown"] == 1, "extend_note_hidden");
         PressApp("refreshApp");
         var learned = Lesson(pair);
-        Require(picker.Items.Count == 2 && picker.SelectedItem == learned && Json.Serialize(Lesson(single)) == before &&
+        Require(picker.Items.Count == 2 && picker.SelectedItem == learned && LessonState(Lesson(single)) == before &&
             (int)Property(learned, "Demonstrations") == 1 && (int)Property(learned, "Verified") == 0,
             "extend_separate_lessons");
         Note("PASS extend_verified_search_with_preview");
@@ -1002,7 +1062,7 @@ internal sealed partial class ReplayLab
         CheckNote("extend_pair_result", 40, 1, 1);
         Require(NoExtension(), "extend_third_step");
         PressApp("refreshApp");
-        Require(Json.Serialize(Lesson(single)) == before && (int)Property(Lesson(pair), "Verified") == 1,
+        Require(LessonState(Lesson(single)) == before && (int)Property(Lesson(pair), "Verified") == 1,
             "extend_pair_credit");
         Note("PASS extend_return_transfer");
 
@@ -1037,14 +1097,7 @@ internal sealed partial class ReplayLab
         // which reflection enumerates the serializer's object properties.
         object[] Unrelated() => picker.Items.Cast<object>().Where(l =>
             l.ToString() != original && l.ToString() != corrected).ToArray();
-        string[] OtherLessons() => Unrelated().Select(l =>
-                Json.Serialize(new object[] {
-                    Property(l, "Revision"), Property(l, "Action"), Property(l, "State"),
-                    Property(l, "Horizontal"), Property(l, "Vertical"),
-                    (Property(l, "Steps") as Array)?.Cast<object>()
-                        .Select(step => new[] { Property(step, "Action"), Property(step, "State") }).ToArray(),
-                    Property(l, "Demonstrations"), Property(l, "Verified"), Property(l, "SuggestedVerifications")
-                })).ToArray();
+        string[] OtherLessons() => Unrelated().Select(LessonState).ToArray();
         long ReloadPair(string label, int verified)
         {
             var prior = picker.SelectedItem;

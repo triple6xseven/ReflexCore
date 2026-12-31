@@ -2,18 +2,23 @@ using System.Linq;
 
 namespace ReflexCore.Studio;
 
-// Only an explicitly taught Settings transition may defer binding the
-// second control. Its goal is always visible in the approved preview.
+// Only a learned Settings transition may defer binding a search option.
+// An explicit preview can combine two independent lessons for this run.
 internal sealed class ReplayAppPlan
 {
-    internal readonly ReplayAppLesson Lesson;
+    internal readonly ReplayAppLesson Lesson, Route;
     internal readonly ReplayAppSurface First, Second;
     internal readonly bool NeedFirst, NeedSecond;
     internal readonly string Problem;
     internal bool Pending => Problem == null && (NeedFirst || NeedSecond);
     internal ReplayAppSurface Start => NeedFirst ? First : Second;
-    internal bool StartGoal => Lesson.Steps == null ? Lesson.Desired : Lesson.Steps[NeedFirst ? 0 : 1].State.Value;
-    internal bool Reveal => Lesson.OpensSettings && NeedFirst;
+    internal bool TwoSteps => Lesson.Steps != null || Route != null;
+    internal ReplayAppAction SecondAction => Route != null ? Lesson.Action : Lesson.Steps[1].Action;
+    internal bool SecondGoal => Route != null ? Lesson.Desired : Lesson.Steps[1].State.Value;
+    bool FirstGoal => Route?.State ?? Lesson.Steps?[0].State ?? Lesson.Desired;
+    internal bool StartGoal => NeedFirst || !TwoSteps ? FirstGoal : SecondGoal;
+    bool UsesSettings => Lesson.OpensSettings || Route != null;
+    internal bool Reveal => UsesSettings && NeedFirst;
     internal bool DirectOption => Lesson.OpensSettings && First == null && Second != null;
     internal string Goal => DirectOption ? ReplayAppLesson.Describe(Second.Action, StartGoal) : Lesson.Description;
 
@@ -26,36 +31,60 @@ internal sealed class ReplayAppPlan
         return problem == null ? matches[0] : null;
     }
 
-    internal ReplayAppPlan(ReplayAppLesson lesson, ReplayAppSurface[] state)
+    // Rebind after the page opens using the reviewed route, never a new choice.
+    internal ReplayAppPlan OnPage(ReplayAppSurface[] state) => new(Lesson, state, null, Route);
+
+    internal ReplayAppPlan(ReplayAppLesson lesson, ReplayAppSurface[] state, ReplayAppMemory memory = null)
+        : this(lesson, state, memory, null) { }
+
+    ReplayAppPlan(ReplayAppLesson lesson, ReplayAppSurface[] state, ReplayAppMemory memory, ReplayAppLesson route)
     {
         Lesson = lesson;
+        Route = route;
+        // Only explicit previews supply memory. A visible, disabled or
+        // ambiguous option cannot be reinterpreted as a hidden one.
+        if (memory != null && ReplayAppLesson.Search(lesson.Action) && !state.Any(c => c.Action == lesson.Action))
+        {
+            var tab = Bind(state, ReplayAppAction.SettingsTab, out _);
+            if (tab != null && !tab.Checked)
+            {
+                Route = memory.Entries.SingleOrDefault(e => e.Action == ReplayAppAction.SettingsTab);
+                if (Route == null)
+                {
+                    Problem = "Option not visible. Use Teach one action to show how to open Settings.";
+                    return;
+                }
+            }
+        }
         var steps = lesson.Steps;
         // A flat search panel may expose the goal without a Settings tab.
         // Never reinterpret a missing, disabled or duplicate *option*, or
         // bypass a tab the destination actually exposes.
         if (!lesson.OpensSettings || state.Any(c => c.Action == ReplayAppAction.SettingsTab))
         {
-            First = Bind(state, steps == null ? lesson.Action : steps[0].Action, out Problem);
+            First = Bind(state, Route?.Action ?? steps?[0].Action ?? lesson.Action, out Problem);
             if (Problem != null) return;
-            NeedFirst = !First.AtGoal(steps == null ? lesson.Desired : steps[0].State.Value);
-            if (steps == null) return;
+            NeedFirst = !First.AtGoal(FirstGoal);
+            if (!TwoSteps) return;
             if (Reveal)
             {
-                if (state.Any(c => c.Action == steps[1].Action))
+                if (state.Any(c => c.Action == SecondAction))
                     Problem = "The option is already visible outside Settings. Nothing changed.";
                 return;
             }
         }
-        Second = Bind(state, steps[1].Action, out Problem);
-        if (lesson.OpensSettings && First != null && Second != null && !Second.OnSettingsPage)
+        Second = Bind(state, SecondAction, out Problem);
+        if (UsesSettings && First != null && Second != null && !Second.OnSettingsPage)
             Problem = "The option is outside the selected Settings page.";
-        NeedSecond = Second != null && !Second.AtGoal(steps[1].State.Value);
+        NeedSecond = Second != null && !Second.AtGoal(SecondGoal);
     }
 
     internal string Description
     {
         get
         {
+            if (Route != null)
+                return $"Two learned actions · {Route.Description} → {Lesson.Description}. If unavailable, Settings will stay open.";
             if (Reveal)
                 return $"{Lesson.Description}. After opening Settings, Replay will check for one matching option before changing it.";
             if (DirectOption)

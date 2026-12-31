@@ -596,6 +596,7 @@ public sealed partial class StudioWindow
 
         void Finish(string message, OperationalEvent result = OperationalEvent.ReplayStopped)
         {
+            var completedApp = UsingApp ? appRun : null;
             bool report = role != Remember && !Exporting && !UsingApp && !dispatched;
             if (UsingApp && taskPanel?.DropClosedApp(quick: true) == true && !appRun.Verified && !appRun.Learned)
                 message = AppWindowGone;
@@ -607,7 +608,7 @@ public sealed partial class StudioWindow
             Release();
             // Report the transition only. Names, gestures and UI messages stay private.
             if (report) studio.logs.Record(result);
-            Say(message);
+            ShowNotice(message, completedApp);
         }
 
         public void Dispose()
