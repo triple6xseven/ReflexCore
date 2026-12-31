@@ -12,7 +12,7 @@ namespace ReflexCore.Studio;
 
 // Worker-only UIA access. A snapshot holds neither a live provider nor any
 // text from the app. A new target always needs its own observation.
-internal sealed class ReplayAppSurface
+internal sealed partial class ReplayAppSurface
 {
     internal readonly ReplayAppAction Action;
     internal readonly bool Checked, Enabled;
@@ -70,7 +70,9 @@ internal sealed class ReplayAppSurface
     {
         internal readonly int Header;
         readonly int[] group, selected;
-        internal bool InGroup(TabBinding other) => other != null && group.SequenceEqual(other.group);
+        internal readonly TabOrder Order;
+        internal bool InGroup(TabBinding other) => other != null && group.SequenceEqual(other.group) &&
+            (Order == null ? other.Order == null : Order.Same(other.Order));
         internal bool SameSelection(TabBinding other) => InGroup(other) && selected.SequenceEqual(other.selected);
 
         static bool InContainer(AutomationElement item, AutomationElement container, int pid)
@@ -85,12 +87,17 @@ internal sealed class ReplayAppSurface
             return false;
         }
 
-        internal TabBinding(AutomationElement item, SelectionItemPattern selection, int pid, bool active)
+        internal TabBinding(AutomationElement item, SelectionItemPattern selection, int pid, bool active, TabOrder order)
         {
-            string name = item.Current.Name;
-            Header = Array.FindIndex(Headers, h => string.Equals(name, h.Caption, StringComparison.OrdinalIgnoreCase));
+            Order = order;
+            if (order == null)
+            {
+                string name = item.Current.Name;
+                Header = Array.FindIndex(Headers, h => string.Equals(name, h.Caption, StringComparison.OrdinalIgnoreCase));
+                if (Header < 0) throw new InvalidOperationException("The tab label changed.");
+            }
             var container = selection.Current.SelectionContainer;
-            if (Header < 0 || container == null || container.Current.ProcessId != pid ||
+            if (container == null || container.Current.ProcessId != pid ||
                 container.Current.ControlType != ControlType.Tab || !container.Current.IsEnabled ||
                 container.Current.IsOffscreen || container.Current.IsPassword || !InContainer(item, container, pid))
                 throw new InvalidOperationException("The tab group changed or is unavailable.");
@@ -103,6 +110,8 @@ internal sealed class ReplayAppSurface
                 Automation.Compare(chosen[0], item) != active)
                 throw new InvalidOperationException("The selected tab is ambiguous.");
             selected = Identity(chosen[0]);
+            if (order != null && !order.Matches(group, selected))
+                throw new InvalidOperationException("The tab order or selection changed.");
         }
     }
 
@@ -150,7 +159,7 @@ internal sealed class ReplayAppSurface
         (Condition)new PropertyCondition(AutomationElement.ControlTypeProperty, r)).ToArray());
 
     static ReplayAppSurface Observe(VisionWindowSource selected, Rectangle client, uint dpi, int[] root,
-        AutomationElement element, bool cached, out object pattern)
+        AutomationElement element, bool cached, out object pattern, TabOrder order = null)
     {
         pattern = null;
         var info = cached ? element.Cached : element.Current;
@@ -168,8 +177,8 @@ internal sealed class ReplayAppSurface
             var selection = (SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern);
             pattern = selection;
             value = selection.Current.IsSelected;
-            tab = new TabBinding(element, selection, selected.Pid, value);
-            action = Headers[tab.Header].Action;
+            tab = new TabBinding(element, selection, selected.Pid, value, order);
+            action = order == null ? Headers[tab.Header].Action : order.Edge(Identity(element));
         }
         else if (role == ControlType.CheckBox || role == ControlType.Button)
         {
@@ -214,7 +223,7 @@ internal sealed class ReplayAppSurface
     }
 
     static ReplayAppSurface[] Scan(VisionWindowSource selected, CancellationToken stop, ReplayAppAction? wanted,
-        out AutomationElement candidate)
+        out AutomationElement candidate, bool byPosition = false)
     {
         candidate = null;
         stop.ThrowIfCancellationRequested();
@@ -224,6 +233,18 @@ internal sealed class ReplayAppSurface
             root.Current.NativeWindowHandle != unchecked((int)selected.Window.ToInt64()))
             throw new InvalidOperationException("Window provider changed.");
         var id = Identity(root);
+        var result = byPosition ? ReadTabRow(root, selected, client, dpi, id, stop, wanted, out candidate) :
+            ReadNamedControls(root, selected, client, dpi, id, stop, wanted, out candidate);
+        stop.ThrowIfCancellationRequested();
+        if (!id.SequenceEqual(Identity(root)) || Geometry(selected, out var currentDpi) != client || currentDpi != dpi)
+            throw new InvalidOperationException("Window changed during observation.");
+        return result;
+    }
+
+    static ReplayAppSurface[] ReadNamedControls(AutomationElement root, VisionWindowSource selected, Rectangle client,
+        uint dpi, int[] id, CancellationToken stop, ReplayAppAction? wanted, out AutomationElement candidate)
+    {
+        candidate = null;
         var options = new AndCondition(Roles(ControlType.CheckBox, ControlType.Button),
             new PropertyCondition(AutomationElement.IsTogglePatternAvailableProperty, true));
         var scrolling = new AndCondition(Roles(ControlType.List, ControlType.Document, ControlType.Edit, ControlType.Pane,
@@ -253,10 +274,16 @@ internal sealed class ReplayAppSurface
             result.Add(surface);
             if (surface.Action == wanted) candidate = element;
         }
-        stop.ThrowIfCancellationRequested();
-        if (!id.SequenceEqual(Identity(root)) || Geometry(selected, out var currentDpi) != client || currentDpi != dpi)
-            throw new InvalidOperationException("Window changed during observation.");
         return result.ToArray();
+    }
+
+    // A close button or an overlay can change selection without being a tab.
+    // Check the demonstrated point against the header's transient UIA identity.
+    internal bool ReceivedClick(ReplayStep click, CancellationToken stop)
+    {
+        if (click == null || !IsTab || !Hit(click.X, click.Y)) return false;
+        using var pixels = new ReplayTarget.Physical();
+        return Exposed(null, new Point(client.X + click.X, client.Y + click.Y), stop);
     }
 
     bool Exposed(AutomationElement candidate, Point center, CancellationToken stop)
@@ -267,7 +294,7 @@ internal sealed class ReplayAppSurface
         {
             stop.ThrowIfCancellationRequested();
             if (hit.Current.ProcessId != source.Pid) return false;
-            if (Automation.Compare(hit, candidate)) return true;
+            if (candidate == null ? controlId.SequenceEqual(Identity(hit)) : Automation.Compare(hit, candidate)) return true;
             if (hit.Current.NativeWindowHandle == unchecked((int)source.Window.ToInt64())) return false;
             if (Action == ReplayAppAction.Scroll)
             {
@@ -299,6 +326,11 @@ internal sealed class ReplayAppSurface
     internal bool AtGoal(bool desired) => Action == ReplayAppAction.Scroll
         ? (desired ? Percent >= 99.99 : Percent <= 0.01)
         : Checked == desired;
+
+    // A provider can still report the old selection while processing Select.
+    // A third tab, or leaving a tab already observed, is a different action.
+    internal bool ExpectedSelection(ReplayAppSurface current, bool reached) =>
+        tab == null || current.Checked || !reached && tab.SameSelection(current.tab);
 
     // Two bits per supported control. Titles, app names, UIA identities,
     // values of text fields and exact scroll distances never leave this read.
@@ -357,7 +389,7 @@ internal sealed class ReplayAppSurface
             if (!Enabled || !Uninterrupted() || (tab != null && !desired) || AtGoal(desired))
                 return false;
             using var pixels = new ReplayTarget.Physical();
-            var scan = Scan(source, stop, Action, out var candidate);
+            var scan = Scan(source, stop, Action, out var candidate, tab?.Order != null);
             // A vote belongs to the reviewed context. A verified first step
             // may legitimately change that context before the second step.
             if ((startingProfile.HasValue && Profile(scan) != startingProfile.Value) ||
@@ -366,7 +398,7 @@ internal sealed class ReplayAppSurface
                 !OtherOptionsStable(initial, scan) || !Uninterrupted()) return false;
             var center = new Point(client.X + area.X + area.Width / 2, client.Y + area.Y + area.Height / 2);
             if (!Exposed(candidate, center, stop) ||
-                !Unchanged(Observe(source, client, dpi, rootId, candidate, false, out pattern)) ||
+                !Unchanged(Observe(source, client, dpi, rootId, candidate, false, out pattern, tab?.Order)) ||
                 !Uninterrupted()) return false;
             if (role == ControlType.List && pattern is ScrollPattern && ListEdge(candidate, desired) is { } edge)
                 pattern = edge;

@@ -25,7 +25,9 @@ internal sealed partial class ReplayLab
 {
     internal static int CheckApps(string[] args)
     {
-        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--position" or "--tabs" or "--pairs" or "--choices" or "--scroll") || !File.Exists(args[1]) ||
+        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--manual-edges" or
+                "--position" or "--tabs" or "--edges" or "--pairs" or "--correction" or "--extend" or
+                "--choices" or "--scroll") || !File.Exists(args[1]) ||
             !Directory.Exists(args[2]) || Directory.EnumerateFileSystemEntries(args[2]).Any()) return 2;
         string run = Path.GetFullPath(args[2]);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -37,13 +39,16 @@ internal sealed partial class ReplayLab
             {
                 host = new ReplayLab(Path.GetFullPath(args[1]), run, run, false, false);
                 host.Open();
-                if (args[0] == "--manual") await host.LearnByHand();
+                if (args[0] is "--manual" or "--manual-edges") await host.LearnByHand(args[0] == "--manual-edges");
                 else
                 {
                     await host.Consent();
                     if (args[0] == "--position") { host.PressApp("apps"); await host.PositionCases(); }
                     else if (args[0] == "--tabs") await host.TabCases();
+                    else if (args[0] == "--edges") { host.PressApp("apps"); await host.TabEdgeCases(); }
                     else if (args[0] == "--pairs") { host.PressApp("apps"); await host.PairCases(); }
+                    else if (args[0] == "--correction") { host.PressApp("apps"); await host.CorrectionCases(); }
+                    else if (args[0] == "--extend") { host.PressApp("apps"); await host.ExtendCases(); }
                     else if (args[0] == "--choices") { host.PressApp("apps"); await host.ProfileCases(); }
                     else if (args[0] == "--scroll") { host.PressApp("apps"); await host.ScrollCases(); }
                     else await host.AppCases();
@@ -75,7 +80,7 @@ internal sealed partial class ReplayLab
     object Apps => Get(desk, "taskPanel");
     // Let an operator demonstrate real clicks and scrolling using the same
     // two example apps. This path supplies no gesture samples or commands.
-    async Task LearnByHand()
+    async Task LearnByHand(bool tabPositions)
     {
         var panel = (Window)Get(desk, "panel");
         var examples = new List<Process>();
@@ -84,7 +89,7 @@ internal sealed partial class ReplayLab
             foreach (string name in new[] { "FindForms", "FindWpf" })
             {
                 string path = Path.Combine(scratch, name + ".json");
-                examples.Add(Process.Start(new ProcessStartInfo(Bin(name), "\"" + path + "\" showcase")
+                examples.Add(Process.Start(new ProcessStartInfo(Bin(name), "\"" + path + "\" " + (tabPositions ? "try-edges" : "try-notes"))
                     { UseShellExecute = false, WorkingDirectory = scratch }));
                 await WaitFor(() => File.Exists(path), "example_timeout");
             }
@@ -160,11 +165,10 @@ internal sealed partial class ReplayLab
         finally { fixture.Dispose(); fixture = null; }
     }
 
-    async Task Choose(bool forms, string mode = "normal")
+    async Task OpenAppFixture(string name, string mode)
     {
         CloseAppFixture();
         Evidence = Path.Combine(scratch, (++appId).ToString() + ".json");
-        var name = forms ? "FindForms" : "FindWpf";
         fixture = Process.Start(new ProcessStartInfo(Bin(name), "\"" + Evidence + "\" " + mode)
             { UseShellExecute = false, WorkingDirectory = scratch });
         await WaitFor(() =>
@@ -174,9 +178,17 @@ internal sealed partial class ReplayLab
             return File.Exists(Evidence) && fixture.MainWindowHandle != IntPtr.Zero;
         }, "not_ready_" + name);
         await Task.Delay(220);
+    }
+
+    object AppWindowFor(Process child) => AppWindows.Items.Cast<object>().SingleOrDefault(w =>
+        (int)Property(w, "Pid") == child.Id && (IntPtr)Property(w, "Window") == child.MainWindowHandle);
+
+    async Task Choose(bool forms, string mode = "normal")
+    {
+        var name = forms ? "FindForms" : "FindWpf";
+        await OpenAppFixture(name, mode);
         PressApp("refreshApp");
-        var target = AppWindows.Items.Cast<object>().SingleOrDefault(w =>
-            (int)Property(w, "Pid") == fixture.Id && (IntPtr)Property(w, "Window") == fixture.MainWindowHandle);
+        var target = AppWindowFor(fixture);
         Require(target != null, "window_missing_" + name);
         AppWindows.SelectedItem = target;
         Note("window_" + name + "_" + mode + "_front_" + Method("ControlWindow", "Foreground", target) +
@@ -186,21 +198,24 @@ internal sealed partial class ReplayLab
         Note("controls_" + string.Join("_", controls.Cast<object>().Select(c => Get(c, "Action").ToString())));
     }
 
-    Dictionary<string, int> State(string suffix = "")
+    Dictionary<string, int> State(string suffix = "") => ReadAppState(Evidence + suffix);
+
+    static Dictionary<string, int> ReadAppState(string path)
     {
         for (int i = 0; ; ++i)
         {
-            try { return Json.Deserialize<Dictionary<string, int>>(File.ReadAllText(Evidence + suffix)); }
+            try { return Json.Deserialize<Dictionary<string, int>>(File.ReadAllText(path)); }
             catch (IOException) when (i < 5) { Thread.Sleep(20); }
         }
     }
 
     [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr w, ref System.Drawing.Point p);
 
-    async Task Teach(string kind, bool desired, string goal, string next = null)
+    async Task Teach(string kind, bool desired, string goal, string next = null, bool edge = false,
+        bool nextDesired = true)
     {
         Note("teach_" + kind + "_" + desired);
-        PressApp(next == null ? "teachApp" : "teachPair");
+        PressApp(edge ? "teachTabEdge" : next == null ? "teachApp" : "teachPair");
         await Task.Delay(420);
         Note("focus_" + Method("ControlWindow", "Foreground", AppWindows.SelectedItem));
         await WaitFor(() => !Busy || Caption.StartsWith("Ready ·"), "wait_ready", 14000);
@@ -210,7 +225,7 @@ internal sealed partial class ReplayLab
         {
             await WaitFor(() => !Busy || Caption.StartsWith("Ready · Step 2"), "first_timeout");
             Require(Busy, "first_failed_" + Phase());
-            await Gesture(next, true);
+            await Gesture(next, nextDesired);
         }
         await WaitFor(() => !Busy, "lesson_timeout", 7000);
         Require(Caption.StartsWith("Learned · " + goal), "lesson_" + kind + "_" + Phase());
@@ -260,8 +275,18 @@ internal sealed partial class ReplayLab
             }
             else if (scroll) ((ScrollPattern)a.GetCurrentPattern(ScrollPattern.Pattern))
                 .SetScrollPercent(ScrollPattern.NoScroll, desired ? 100 : 0);
-            else if (kind == "Preview") ((SelectionItemPattern)a.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-            else ((TogglePattern)a.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
+            else if (kind == "EdgeOverlay")
+            {
+                Require(a.Current.ControlType == ControlType.Button, "overlay_not_button");
+                ((InvokePattern)a.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            }
+            else if (a.Current.ControlType == ControlType.TabItem) ((SelectionItemPattern)a.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            else
+            {
+                var toggle = (TogglePattern)a.GetCurrentPattern(TogglePattern.Pattern);
+                Require(toggle.Current.ToggleState == (desired ? ToggleState.Off : ToggleState.On), "source_toggle_state");
+                toggle.Toggle();
+            }
         });
         Require(Busy && Get(desk, "appRun") == run, "lesson_interrupted_" + Phase() +
             "_front_" + Method("ControlWindow", "Foreground", item) + "_quiet_" + (InputMark() == input));
@@ -272,7 +297,7 @@ internal sealed partial class ReplayLab
     {
         var root = AutomationElement.FromHandle(hwnd);
         Require(root.Current.ProcessId == pid, "wrong_fixture");
-        if (kind == "Preview")
+        if (kind is "Preview" or "Предпросмотр" or "Done" or "Маршрут")
         {
             var items = root.FindAll(TreeScope.Descendants, new AndCondition(
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
@@ -346,6 +371,18 @@ internal sealed partial class ReplayLab
             restored["x"] == initial["x"] && restored["y"] == initial["y"] &&
             !((Button)Get(Apps, "applyApp")).IsEnabled, "position_undo_" + Phase());
         Note("PASS undo_position");
+
+        // The restored window is eligible for a fresh preview. Close it
+        // without applying again or explicitly refreshing the window list.
+        await Preview();
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        var lesson = picker.SelectedItem;
+        CloseAppFixture();
+        await WaitFor(() => AppWindows.SelectedItem == null, "closed_window_selected", 3000);
+        Require(!Busy && lesson != null && picker.SelectedItem == lesson && Get(Apps, "appPreview") == null &&
+            !((Button)Get(Apps, "applyApp")).IsEnabled && !((Button)Get(Apps, "teachApp")).IsEnabled &&
+            !((Button)Get(Apps, "previewApp")).IsEnabled, "closed_window_approval");
+        Note("PASS closed_window_clears_preview");
     }
 
     async Task Suggest(string prefix, bool offer)
@@ -363,19 +400,187 @@ internal sealed partial class ReplayLab
         var picker = (ComboBox)Get(Apps, "appSkills");
         Require(picker.IsVisible && !Busy, "composer_panel");
         Note("PASS app_command");
-        await Choose(true, "tabs");
-        await Teach("Preview", true, "Open Preview");
-        Require(State()["tab"] == 1 && State()["tabChanges"] == 1, "tab_source");
-        await Choose(false, "tabs");
-        if (picker.Items.Count > 1) picker.SelectedIndex = 1;
-        await Suggest("Suggested", true);
-        Require(picker.SelectedItem.ToString() == "Open Preview" && State()["tab"] == 0 &&
-            State()["tabChanges"] == 0, "tab_suggestion");
-        await Apply(true);
-        Require(State()["tab"] == 1 && State()["tabChanges"] == 1, "tab_transfer");
-        await Suggest("No pending", false);
-        Require(State()["tabChanges"] == 1, "tab_repeat");
+        await TransferTabBetweenOpenWindows(picker);
         Note("PASS tab_forms_wpf");
+        await TabEdgeCases();
+    }
+
+    async Task TabEdgeCases()
+    {
+        await Choose(true, "edges");
+        Require(State()["tabCount"] == 3 && State()["tab"] == 1, "edge_source");
+        await Teach("Done", true, "Open rightmost tab", edge: true);
+        Require(State()["tab"] == 2 && State()["tabChanges"] == 1, "right_source");
+        await Choose(false, "edges");
+        await Preview();
+        Require(Caption.Contains("Tab 3 → 5 of 5") && State()["tab"] == 2 && State()["tabChanges"] == 0, "edge_read_only");
+        await Apply(true);
+        Require(State()["tab"] == 4 && State()["tabCount"] == 5 && State()["tabChanges"] == 1, "right_target");
+        await Preview(false);
+        Require(Caption.StartsWith("Already set") && State()["tabChanges"] == 1, "right_no_repeat");
+        Note("PASS right_edge_3_to_5");
+
+        await RejectTabEdge("edges-stale");
+        await RejectTabEdge("edges-reorder");
+        await RejectTabEdge("edges-bounce");
+        await RejectTabOverlay();
+
+        await Choose(false, "edges");
+        await Teach("Маршрут", true, "Open leftmost tab", edge: true);
+        Require(State()["tab"] == 0 && State()["tabChanges"] == 1, "left_source");
+        await Choose(true, "edges");
+        await Preview();
+        Require(Caption.Contains("Tab 2 → 1 of 3") && State()["tab"] == 1 && State()["tabChanges"] == 0, "left_preview");
+        await Apply(true);
+        Require(State()["tab"] == 0 && State()["tabChanges"] == 1, "left_target");
+        Note("PASS left_edge_5_to_3");
+    }
+
+    // The sample lands on a separate button, inside the tab's bounds but
+    // away from its center. Both controls belong to the same WPF window.
+    static Rect CheckTabOverlay(IntPtr hwnd, int pid)
+    {
+        var button = TeachingControl(hwnd, pid, "EdgeOverlay");
+        var tab = TeachingControl(hwnd, pid, "Totals");
+        var box = button.Current.BoundingRectangle;
+        var header = tab.Current.BoundingRectangle;
+        var point = new Point((int)(box.X + box.Width / 2), (int)(box.Y + box.Height / 2));
+        Require(button.Current.ControlType == ControlType.Button && tab.Current.ControlType == ControlType.TabItem &&
+            header.Contains(point) && point.X > header.X + header.Width / 2 && point.Y < header.Y + header.Height / 2 &&
+            !box.Contains(new Point(header.X + header.Width / 2, header.Y + header.Height / 2)) &&
+            Automation.Compare(button, AutomationElement.FromPoint(point)), "overlay_hit");
+        return box;
+    }
+
+    async Task RejectTabOverlay()
+    {
+        await Choose(false, "edges-overlay");
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        var lesson = picker.SelectedItem;
+        Require(lesson?.ToString() == "Open rightmost tab" && State()["tab"] == 2 &&
+            State()["buttonClicks"] == 0, "overlay_setup");
+        var target = AppWindows.SelectedItem;
+        IntPtr hwnd = fixture.MainWindowHandle;
+        int pid = fixture.Id;
+        PressApp("teachTabEdge");
+        await WaitFor(() => !Busy || Caption.StartsWith("Ready ·"), "overlay_ready", 14000);
+        Require(Busy && target == AppWindowFor(fixture) && (bool)Method("ControlWindow", "Foreground", target),
+            "overlay_foreground");
+        var box = await Task.Run(() => CheckTabOverlay(hwnd, pid));
+        await Gesture("EdgeOverlay", true);
+        await WaitFor(() => State()["buttonClicks"] == 1, "overlay_effect");
+        var final = State();
+        Require(final["tab"] == 4 && final["tabId"] == 4 && final["tabChanges"] == 1 &&
+            await Task.Run(() => CheckTabOverlay(hwnd, pid)) == box, "overlay_moved");
+        await WaitFor(() => !Busy, "overlay_timeout");
+        Require(Caption.StartsWith("The click"), "overlay_status_" + Phase());
+        PressApp("refreshApp");
+        var saved = picker.SelectedItem;
+        Require(saved != lesson && saved?.ToString() == "Open rightmost tab" &&
+            (long)Property(saved, "Revision") == (long)Property(lesson, "Revision") &&
+            (int)Property(saved, "Demonstrations") == (int)Property(lesson, "Demonstrations") &&
+            (int)Property(saved, "Verified") == (int)Property(lesson, "Verified"), "overlay_credit");
+        Note("PASS button_over_tab_no_credit");
+    }
+
+    async Task RejectTabEdge(string mode)
+    {
+        await Choose(false, mode);
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        var lesson = picker.SelectedItem;
+        Require(lesson?.ToString() == "Open rightmost tab" && (int)Property(lesson, "Verified") == 1, mode + "_lesson");
+        var revision = (long)Property(lesson, "Revision");
+        await Preview();
+        var initial = State();
+        Require(Caption.Contains("Tab 3 → 5 of 5") && initial["tab"] == 2 && initial["tabChanges"] == 0 &&
+            initial["tabCount"] == 5 && initial["reordered"] == 0, mode + "_preview");
+        if (mode == "edges-stale")
+        {
+            // Ask only this fixture to select a different interior page. Both edges stay unselected.
+            using (new FileStream(Evidence + ".switch", FileMode.CreateNew, FileAccess.Write)) { }
+            await WaitFor(() => State()["tabChanges"] == 1, "stale_selection_timeout");
+            Require(State()["tab"] == 1, "stale_selection_setup");
+        }
+        Require(!fixture.HasExited && AppWindows.SelectedItem != null &&
+            AppWindows.SelectedItem == AppWindowFor(fixture), mode + "_owner");
+        await Apply(false);
+        Require(Caption.StartsWith(mode == "edges-stale" ? "The target" : "Could not verify"), mode + "_status");
+        // A correct verifier can stop while the wrong page is still selected.
+        if (mode == "edges-bounce") await WaitFor(() => State()["tabChanges"] >= 3, "bounce_return_timeout", 4000);
+        PressApp("refreshApp");
+        var saved = picker.SelectedItem;
+        Require(saved != lesson && saved?.ToString() == "Open rightmost tab" &&
+            (long)Property(saved, "Revision") == revision && (int)Property(saved, "Verified") == 1, mode + "_credit");
+        var final = State();
+        if (mode == "edges-stale")
+        {
+            Require(final["tab"] == 1 && final["tabId"] == 1 && final["tabChanges"] == 1 &&
+                final["reordered"] == 0, "stale_selection_dispatch");
+            Note("PASS changed_selection_before_apply_no_credit");
+        }
+        else if (mode == "edges-reorder")
+        {
+            Require(final["tabId"] == 4 && final["tab"] == 3 && final["reordered"] == 1 &&
+                final["tabChanges"] == 1, "changed_tab_order");
+            Note("PASS reorder_after_click_no_credit");
+        }
+        else
+        {
+            Require(final["firstChange"] == 4 && final["secondChange"] == 1 && final["tabId"] == 4 &&
+                final["tab"] == 4 && final["tabChanges"] == 3 && final["reordered"] == 0, "tab_bounce");
+            Note("PASS returned_target_no_credit");
+        }
+    }
+
+    async Task TransferTabBetweenOpenWindows(ComboBox picker)
+    {
+        // One list contains both windows before teaching. Keep the source
+        // alive through application and check each app's own change count.
+        await OpenAppFixture("FindWpf", "tabs");
+        var destination = fixture;
+        string destinationPath = Evidence;
+        fixture = null;
+        try
+        {
+            await Choose(true, "tabs");
+            var source = AppWindows.SelectedItem;
+            var target = AppWindowFor(destination);
+            Require(target != null && source != null && target != source, "tab_windows");
+            await Teach("Preview", true, "Open Preview");
+            Require(State()["tab"] == 1 && State()["tabChanges"] == 1, "tab_source");
+            AppWindows.SelectedItem = target;
+            if (picker.Items.Count > 1) picker.SelectedIndex = 1;
+            await Suggest("Suggested", true);
+            var lesson = picker.SelectedItem;
+            int suggested = (int)Property(lesson, "SuggestedVerifications");
+            var apply = (Button)Get(Apps, "applyApp");
+            string label = (string)Property(target, "Label");
+            Require(lesson.ToString() == "Open Preview" && Caption.Contains(label), "tab_suggestion");
+            AppWindows.SelectedItem = source;
+            Require(!apply.IsEnabled && Get(Apps, "appPreview") == null, "tab_stale_approval");
+            Require(Get(desk, "toast") == null && !((string)Get(desk, "status")).Contains(label) &&
+                !((TextBlock)Get(desk, "message")).Text.Contains(label), "tab_stale_offer");
+            AppWindows.SelectedItem = target;
+            Require(!apply.IsEnabled && picker.SelectedItem == lesson, "tab_reused_approval");
+            await Preview();
+            var before = ReadAppState(destinationPath);
+            Require(Caption.StartsWith("Suggested") && Caption.Contains(label) &&
+                before["tab"] == 0 && before["tabChanges"] == 0, "tab_recheck");
+            await Apply(true);
+            var after = ReadAppState(destinationPath);
+            Require(after["tab"] == 1 && after["tabChanges"] == 1 && !fixture.HasExited &&
+                State()["tab"] == 1 && State()["tabChanges"] == 1, "tab_transfer");
+            Require((int)Property(picker.SelectedItem, "SuggestedVerifications") == suggested + 1,
+                "tab_suggestion_credit");
+            Note("PASS retarget_keeps_suggestion");
+            await Suggest("No pending", false);
+            Require(ReadAppState(destinationPath)["tabChanges"] == 1, "tab_repeat");
+        }
+        finally
+        {
+            try { CloseAppFixture(); }
+            finally { fixture = destination; Evidence = destinationPath; }
+        }
     }
 
     async Task RankCases()
@@ -499,6 +704,186 @@ internal sealed partial class ReplayLab
         Note("PASS search_then_preview");
     }
 
+    // Isolated store: an accepted suggestion must not become the first step of a new example.
+    async Task ExtendCases()
+    {
+        const string single = "Match case · on", pair = "Match case · on → Open Preview";
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        var extend = (Button)Get(Apps, "extendApp");
+        bool NoExtension() => !extend.IsVisible && Get(Apps, "appStart") == null;
+        object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
+        async Task BeginSecond()
+        {
+            Require(!fixture.HasExited && AppWindows.SelectedItem != null &&
+                AppWindows.SelectedItem == AppWindowFor(fixture), "extend_owner");
+            PressApp("extendApp");
+            await WaitFor(() => !Busy || Caption.StartsWith("Ready · Step 2"), "extend_ready_timeout", 14000);
+            Require(Busy && (bool)Method("ControlWindow", "Foreground", AppWindows.SelectedItem),
+                "extend_not_ready_" + Phase());
+        }
+        void CheckNote(string id, int selection, int match, int tab)
+        {
+            var state = State();
+            Require(state["selection"] == selection && state["caseOn"] == match && state["caseChanges"] == match &&
+                state["wordsOn"] == 0 && state["wordsChanges"] == 0 && state["matches"] == (match == 1 ? 30 : 70) &&
+                state["tab"] == tab && state["tabChanges"] == tab, id);
+        }
+
+        Require(picker.Items.Count == 0 && NoExtension(), "extend_dirty_store");
+        await Choose(true);
+        await Teach("caseFlag", true, single);
+        string example = Json.Serialize(Lesson(single));
+        object offer = Get(Apps, "appStart");
+        await Preview(false);
+        Require(offer != null && ReferenceEquals(Get(Apps, "appStart"), offer) && extend.IsEnabled,
+            "preview_lost_or_renewed_extension");
+        await BeginSecond();
+        PressApp("stopApp");
+        await WaitFor(() => !Busy, "extend_stop_timeout");
+        Require(NoExtension() && State()["caseChanges"] == 1 && State()["wordsChanges"] == 0, "extend_stop");
+        await Choose(false, "showcase");
+        Require(NoExtension() && picker.Items.Count == 1 && Json.Serialize(Lesson(single)) == example,
+            "extend_cancelled_inherited");
+        Note("PASS extend_stop_after_demo");
+
+        await Preview();
+        CheckNote("extend_first_preview", 39, 0, 0);
+        await Apply(true);
+        CheckNote("extend_first_result", 39, 1, 0);
+        var applied = Lesson(single);
+        Require((int)Property(applied, "Verified") == 1 && (int)Property(applied, "SuggestedVerifications") == 0,
+            "extend_first_credit");
+        string before = Json.Serialize(applied);
+        await BeginSecond();
+        CheckNote("extend_no_repeat", 39, 1, 0);
+        await Gesture("Предпросмотр", true);
+        await WaitFor(() => !Busy, "extend_lesson_timeout", 7000);
+        Require(Caption.StartsWith("Learned · " + pair) && NoExtension(), "extend_lesson_" + Phase());
+        CheckNote("extend_second_result", 39, 1, 1);
+        Require(State()["noteShown"] == 1, "extend_note_hidden");
+        PressApp("refreshApp");
+        var learned = Lesson(pair);
+        Require(picker.Items.Count == 2 && picker.SelectedItem == learned && Json.Serialize(Lesson(single)) == before &&
+            (int)Property(learned, "Demonstrations") == 1 && (int)Property(learned, "Verified") == 0,
+            "extend_separate_lessons");
+        Note("PASS extend_verified_search_with_preview");
+
+        await Choose(true, "showcase");
+        await Preview();
+        Require(Caption.Contains("Both steps"), "extend_pair_preview");
+        CheckNote("extend_pair_start", 40, 0, 0);
+        await Apply(true);
+        CheckNote("extend_pair_result", 40, 1, 1);
+        Require(NoExtension(), "extend_third_step");
+        PressApp("refreshApp");
+        Require(Json.Serialize(Lesson(single)) == before && (int)Property(Lesson(pair), "Verified") == 1,
+            "extend_pair_credit");
+        Note("PASS extend_return_transfer");
+
+        // This window has no Preview tab. Only the original search lesson fits.
+        await Choose(false, "simple");
+        await Suggest("Suggested", true);
+        Require(picker.SelectedItem == Lesson(single) && State()["caseChanges"] == 0, "extend_suggestion");
+        await Apply(true);
+        Require(NoExtension() && State()["caseChanges"] == 1 && State()["matches"] == 30, "extend_from_suggestion");
+        PressApp("refreshApp");
+        Require(picker.Items.Count == 2 && (int)Property(Lesson(single), "Verified") == 2 &&
+            (int)Property(Lesson(single), "SuggestedVerifications") == 1 &&
+            (int)Property(Lesson(pair), "Verified") == 1, "extend_suggestion_credit");
+        Note("PASS extend_suggestion_excluded");
+    }
+
+    async Task CorrectionCases()
+    {
+        const string single = "Match case · on";
+        const string original = "Whole word · on → Match case · on";
+        const string corrected = "Whole word · on → Match case · off";
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        void Check(string id, int match, int word, int caseChanges, int wordChanges, int matches)
+        {
+            Require(!fixture.HasExited && AppWindows.SelectedItem != null &&
+                AppWindows.SelectedItem == AppWindowFor(fixture), id + "_owner");
+            var state = State();
+            Require(state["caseOn"] == match && state["wordsOn"] == word && state["matches"] == matches &&
+                state["caseChanges"] == caseChanges && state["wordsChanges"] == wordChanges, id);
+        }
+        string OtherLessons() => Json.Serialize(picker.Items.Cast<object>().Where(l =>
+            l.ToString() != original && l.ToString() != corrected).ToArray());
+        long ReloadPair(string label, int verified)
+        {
+            var prior = picker.SelectedItem;
+            PressApp("refreshApp");
+            var saved = picker.SelectedItem;
+            Require(saved != prior && saved?.ToString() == label && (int)Property(saved, "Demonstrations") == 1 &&
+                (int)Property(saved, "Verified") == verified && (int)Property(saved, "SuggestedVerifications") == 0,
+                "pair_reload_" + verified);
+            return (long)Property(saved, "Revision");
+        }
+
+        await Choose(true);
+        await Teach("caseFlag", true, single);
+        Check("correction_single", 1, 0, 1, 0, 30);
+        var singleRevision = (long)Property(picker.SelectedItem, "Revision");
+        var singleVerified = (int)Property(picker.SelectedItem, "Verified");
+        int count = picker.Items.Count;
+        // The full suite already has the reverse pair. It must survive this correction too.
+        string unchanged = OtherLessons();
+        await Choose(true);
+        await Teach("wordFlag", true, original, "caseFlag");
+        Check("original_example", 1, 1, 1, 1, 10);
+        var oldRevision = ReloadPair(original, 0);
+        await Choose(false);
+        await Preview();
+        Check("original_preview", 0, 0, 0, 0, 70);
+        await Apply(true);
+        Check("original_transfer", 1, 1, 1, 1, 10);
+        Require(ReloadPair(original, 1) == oldRevision, "original_credit");
+        Note("PASS original_pair_transfer");
+
+        await Choose(false, "case-on");
+        Check("correction_start", 1, 0, 0, 0, 30);
+        await Teach("WholeToken", true, corrected, "RespectCase", nextDesired: false);
+        Require(Caption.StartsWith($"Learned · {corrected}. Replaced {original}."), "correction_notice");
+        Check("correction_example", 0, 1, 1, 1, 40);
+        var revision = ReloadPair(corrected, 0);
+        Require(revision > oldRevision && picker.Items.Count == count + 1 &&
+            !picker.Items.Cast<object>().Any(l => l.ToString() == original) && OtherLessons() == unchanged,
+            "correction_replaced_wrong_lesson");
+        Note("PASS correction_new_revision_no_credit");
+
+        await Choose(true, "pair-on");
+        await Preview();
+        Require(Caption.Contains("Only step 2"), "correction_skip_preview");
+        Check("correction_skip_start", 1, 1, 0, 0, 10);
+        await Apply(true);
+        Check("correction_skip_result", 0, 1, 1, 0, 40);
+        Require(ReloadPair(corrected, 1) == revision, "correction_skip_credit");
+        Note("PASS correction_only_second_step");
+
+        await Choose(true, "case-on");
+        await Preview();
+        Require(Caption.Contains("Both steps"), "correction_both_preview");
+        Check("correction_both_start", 1, 0, 0, 0, 30);
+        await Apply(true);
+        Check("correction_both_result", 0, 1, 1, 1, 40);
+        Require(ReloadPair(corrected, 2) == revision && OtherLessons() == unchanged, "correction_both_credit");
+        Note("PASS correction_return_transfer");
+
+        await Choose(false);
+        picker.SelectedItem = picker.Items.Cast<object>().Single(l => l.ToString() == single);
+        await Preview();
+        Check("original_single_preview", 0, 0, 0, 0, 70);
+        await Apply(true);
+        Check("original_single_result", 1, 0, 1, 0, 30);
+        PressApp("refreshApp");
+        var pair = picker.Items.Cast<object>().Single(l => l.ToString() == corrected);
+        Require((long)Property(picker.SelectedItem, "Revision") == singleRevision &&
+            (int)Property(picker.SelectedItem, "Verified") == singleVerified + 1 &&
+            (long)Property(pair, "Revision") == revision && (int)Property(pair, "Verified") == 2,
+            "correction_independent_credit");
+        Note("PASS correction_preserves_single");
+    }
+
     async Task AppCases()
     {
         PressApp("apps");
@@ -563,6 +948,7 @@ internal sealed partial class ReplayLab
         await TabCases();
         await PositionCases();
         await PairCases();
+        await CorrectionCases();
     }
 
     async Task ScrollCases()

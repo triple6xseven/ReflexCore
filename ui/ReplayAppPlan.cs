@@ -45,7 +45,7 @@ internal sealed class ReplayAppPlan
                 return $"{Lesson.Description}. {change} will run.";
             }
             string start = First.Action == ReplayAppAction.Scroll ? $"{First.Percent:0}% down → " :
-                First.IsTab ? "" : First.Checked ? "on → " : "off → ";
+                First.IsTab ? First.TabMove : First.Checked ? "on → " : "off → ";
             return start + Lesson.Description + ".";
         }
     }

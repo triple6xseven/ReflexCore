@@ -14,6 +14,7 @@ public sealed partial class StudioWindow
     sealed partial class ReplayDesk
     {
         const int AppTransfer = 9;
+        const string AppWindowGone = "The selected window closed or changed. Choose another window or refresh.";
         ReplayAppRun appRun;
         CancellationTokenSource handoff;
         bool UsingApp => role == AppTransfer && appRun != null;
@@ -57,11 +58,13 @@ public sealed partial class StudioWindow
             readonly ComboBox appWindow = Picker("App window"), appSkills = Picker("Learned action");
             readonly TextBlock appStatus = Detail("", 13), appCounts = Detail("", 12);
             readonly TextBlock windowHint = Detail("Select an app window…", 13);
-            Button teachApp, teachPair, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
-            ReplayAppStore appStore;
+            Button teachApp, teachPair, teachTabEdge, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
+            Button extendApp;
+            ReplayAppStart appStart;
+            ReplayLocalFile<ReplayAppMemory> appStore, tabStore;
             ReplayAppPreview appPreview;
             long suggestedRevision;
-            readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromMinutes(1) };
+            readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromSeconds(1) };
             bool appReady, changingApp;
             internal bool InApps => appPane.Visibility == Visibility.Visible;
             VisionWindowSource SelectedApp => appWindow.SelectedItem as VisionWindowSource;
@@ -71,15 +74,20 @@ public sealed partial class StudioWindow
             {
                 appPane.Children.Add(Heading("Use a skill in another app", 18));
                 Space(appPane, Detail("Choose a window to teach a skill or use one you’ve already shown."), 4);
+                desk.panel.Activated += (_, _) => { if (InApps && desk.CanSwitch) DropClosedApp(); };
                 appExpiry.Tick += (_, _) =>
                 {
+                    if (DropClosedApp(quick: true) || appPreview?.Fits(SelectedSkill, SelectedApp) == true ||
+                        appStart?.Fits(SelectedSkill, SelectedApp) == true) return;
+                    bool extending = appStart != null;
                     ClearAppPreview();
-                    appStatus.Text = "Preview expired. Check the window again.";
+                    appStatus.Text = extending ? "Step 1 is saved. To add a step later, use the action again." :
+                        "Preview expired. Check the window again.";
                     RefreshApps();
                 };
                 appWindow.Margin = appSkills.Margin = new Thickness(0, 0, 8, 0);
-                appWindow.SelectionChanged += (_, _) => NewAppSelection();
-                appSkills.SelectionChanged += (_, _) => NewAppSelection();
+                appWindow.SelectionChanged += (_, _) => NewAppSelection(false);
+                appSkills.SelectionChanged += (_, _) => NewAppSelection(true);
                 refreshApp = desk.Button("Refresh", OpenApps);
                 var target = new Grid();
                 target.Children.Add(appWindow);
@@ -95,13 +103,19 @@ public sealed partial class StudioWindow
                 Space(appPane, Row(Heading("Show Replay", 15), teachApp, teachPair, stopApp), 14);
                 Space(appPane, Detail("Wait for Ready. Click a search option, switch tabs or scroll to an edge. For two steps, start with a search option and wait for the next prompt."), 6);
                 rememberPosition = desk.Button("Remember position", () => RunApp(ReplayAppMode.Position));
-                Space(appPane, Row(Detail("Arrange the window first. Other windows keep their own size and monitor."), rememberPosition), 8);
+                rememberPosition.ToolTip = "Arrange this window first. Other windows keep their own size and monitor.";
+                teachTabEdge = desk.Button("Teach tab position", () => RunApp(ReplayAppMode.TeachTabEdge));
+                teachTabEdge.ToolTip = "Click the leftmost or rightmost tab. The other app can use different names and have more tabs.";
+                Space(appPane, Row(Detail("By position"), teachTabEdge, rememberPosition), 8);
 
                 var card = new StackPanel { Margin = new Thickness(14) };
                 card.Children.Add(Heading("Learned actions", 15));
                 forgetApp = desk.Button("Forget action", ForgetApp);
                 Space(card, Row(appSkills, forgetApp), 8);
-                Space(card, appCounts, 5);
+                extendApp = desk.Button("Add a step", () => RunApp(ReplayAppMode.Extend));
+                extendApp.ToolTip = "Keep this change and show what comes next in the same window. Available for one minute.";
+                extendApp.Visibility = Visibility.Collapsed;
+                Space(card, Row(appCounts, extendApp), 5);
                 previewApp = desk.Button("Preview in app", () => RunApp(ReplayAppMode.Preview));
                 suggestApp = desk.Button("Suggest", () => RunApp(ReplayAppMode.Suggest));
                 suggestApp.ToolTip = "Use recent choices with similar controls, then verified manual choices and examples. A suggestion never starts an action.";
@@ -112,7 +126,7 @@ public sealed partial class StudioWindow
                 appStatus.MinHeight = 38;
                 Space(appPane, appStatus, 12);
                 Space(appPane, Detail("Esc stops the run. Moving the mouse stops Apply. Supported English and Russian controls include Preview, Settings, History, Match case, Whole word, Wrap search and Regex.", 12), 6);
-                Space(appPane, Detail("Replay saves goals, counts and recent choices by control state, encrypted for this Windows user. No search terms or window names. Forget action clears its history.", 12), 6);
+                Space(appPane, Detail("Show the same setting again to correct it. Replay encrypts lessons and recent choices for this Windows user. It saves no search terms or window names. Forget action clears its history.", 12), 6);
                 return appPane;
             }
 
@@ -120,23 +134,58 @@ public sealed partial class StudioWindow
             void ClearAppPreview()
             {
                 appExpiry.Stop();
+                if (appPreview == null && appStart == null) return;
+                appStart = null;
+                extendApp.Visibility = Visibility.Collapsed;
                 appPreview = null;
+                applyApp.IsEnabled = false;
+                // Say also shows the offer in the recorder and the floating
+                // notice. A later Replay action may already own those surfaces.
+                string offer = appStatus.Text;
+                appStatus.Text = "";
+                if (desk.message != null && desk.message.Text == offer) desk.message.Text = "";
+                if (desk.status != offer) return;
+                desk.status = "";
+                desk.HideNotice();
+                desk.notice = null;
             }
 
-            void OfferAppPreview(ReplayAppPreview preview)
+            void OfferAppPreview(ReplayAppPreview preview, ReplayAppStart start = null)
             {
                 ClearAppPreview();
                 appPreview = preview;
-                if (preview != null) appExpiry.Start();
+                appStart = start;
+                if (preview != null || start != null) appExpiry.Start();
             }
 
-            void NewAppSelection()
+            // Revalidate the exact selection without enumerating other windows
+            // or substituting another window of the same process.
+            internal bool DropClosedApp(bool quick = false)
+            {
+                var selected = SelectedApp;
+                if (selected == null) return false;
+                try
+                {
+                    if (ReplayTarget.WindowPresent(selected) && (quick || selected.SameWindow(
+                        VisionFrameSession.Bind(selected.Pid, selected.Window, selected.Label)))) return false;
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
+                                           System.ComponentModel.Win32Exception) { }
+                ClearAppPreview();
+                appWindow.SelectedItem = null;
+                appStatus.Text = AppWindowGone;
+                return true;
+            }
+
+            void NewAppSelection(bool skillChanged)
             {
                 if (changingApp || desk.Busy) return;
                 ClearAppPreview();
-                appStatus.Text = SelectedApp == null ? "Choose an app window." :
-                    SelectedSkill == null ? "Ready to teach an action." : "Suggest checks which lessons fit this window. Preview checks the selected action.";
-                suggestedRevision = 0;
+                // Changing the destination is not a new choice of lesson.
+                if (skillChanged) suggestedRevision = 0;
+                else if (DropClosedApp()) return;
+                appStatus.Text = SelectedApp == null ? "Choose an app window." : SelectedSkill == null ?
+                    "Ready to teach an action." : $"Use {SelectedSkill.Description} in this window. Choose Preview in app, then Apply once.";
                 RefreshApps();
             }
 
@@ -157,8 +206,9 @@ public sealed partial class StudioWindow
                     var open = ObservationWindows.Choices();
                     appWindow.ItemsSource = open;
                     appWindow.SelectedItem = open.FirstOrDefault(w => w.SameWindow(previous));
-                    appStore = new ReplayAppStore(desk.choiceFolder);
-                    SetSkills(appStore.Load(), SelectedSkill);
+                    appStore = ReplayAppStore.For(desk.choiceFolder, false);
+                    tabStore = ReplayAppStore.For(desk.choiceFolder, true);
+                    SetSkills(appStore.Load().Lessons.Concat(tabStore.Load().Lessons).ToArray(), SelectedSkill);
                     appReady = true;
                     appStatus.Text = open.Count == 0 ? "Open an app and refresh the list." :
                         "Choose a window. Only Teach, Apply and Undo switch to it.";
@@ -167,12 +217,19 @@ public sealed partial class StudioWindow
                 finally { changingApp = false; RefreshMode(); }
             }
 
-            void SetSkills(ReplayAppMemory memory, ReplayAppLesson prefer)
+            void SetSkills(ReplayAppLesson[] entries, ReplayAppLesson prefer)
             {
-                var entries = memory.Lessons;
                 var selected = entries.FirstOrDefault(e => e.SameIntent(prefer)) ?? entries.FirstOrDefault();
                 appSkills.ItemsSource = entries;
                 appSkills.SelectedItem = selected;
+            }
+
+            void SaveSkills(ReplayAppMemory memory, bool edges, ReplayAppLesson prefer)
+            {
+                var other = appSkills.Items.Cast<ReplayAppLesson>().Where(e => e.IsTabEdge != edges);
+                var entries = memory.Lessons.Concat(other).ToArray();
+                (edges ? tabStore : appStore).Save(memory);
+                SetSkills(entries, prefer);
             }
 
             void RefreshApps()
@@ -182,13 +239,18 @@ public sealed partial class StudioWindow
                 appWindow.IsEnabled = idle && appReady;
                 windowHint.Visibility = SelectedApp == null ? Visibility.Visible : Visibility.Collapsed;
                 refreshApp.IsEnabled = idle;
-                teachApp.IsEnabled = teachPair.IsEnabled = rememberPosition.IsEnabled = selected;
+                teachApp.IsEnabled = teachPair.IsEnabled = teachTabEdge.IsEnabled = rememberPosition.IsEnabled = selected;
                 stopApp.IsEnabled = desk.UsingApp;
                 var skill = SelectedSkill;
                 appSkills.IsEnabled = forgetApp.IsEnabled = idle && appReady && skill != null;
                 previewApp.IsEnabled = selected && skill != null;
-                suggestApp.IsEnabled = selected && appSkills.Items.Cast<ReplayAppLesson>().Any(e => e.Action != ReplayAppAction.Position);
+                suggestApp.IsEnabled = selected && appSkills.Items.Cast<ReplayAppLesson>().Any(e => e.CanSuggest);
                 applyApp.IsEnabled = selected && skill != null && appPreview?.Fits(skill, SelectedApp) == true;
+                extendApp.IsEnabled = selected && appStart?.Fits(skill, SelectedApp) == true;
+                extendApp.Visibility = extendApp.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+                extendApp.SetResourceReference(StyleProperty, extendApp.IsEnabled ? "LivingPrimary" : "LivingButton");
+                previewApp.SetResourceReference(StyleProperty, previewApp.IsEnabled && !applyApp.IsEnabled && !extendApp.IsEnabled ?
+                    "LivingPrimary" : "LivingButton");
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
                 applyApp.Content = appPreview?.Restore == null ? "Apply once" : "Undo move";
                 appCounts.Text = skill == null ? "No lessons yet. Teach one action to start." :
@@ -202,10 +264,10 @@ public sealed partial class StudioWindow
                 ClearAppPreview();
                 try
                 {
-                    var memory = appStore.Load();
+                    bool edges = SelectedSkill.IsTabEdge;
+                    var memory = (edges ? tabStore : appStore).Load();
                     memory.Forget(SelectedSkill);
-                    appStore.Save(memory);
-                    SetSkills(memory, null);
+                    SaveSkills(memory, edges, null);
                     appStatus.Text = "Forgot the action on this PC.";
                 }
                 catch (Exception) { appStatus.Text = "Could not forget the action. Refresh to reload your lessons."; }
@@ -214,28 +276,31 @@ public sealed partial class StudioWindow
 
             void RunApp(ReplayAppMode mode)
             {
-                if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null) return;
+                if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null || DropClosedApp()) return;
                 var skill = SelectedSkill;
                 var preview = appPreview;
+                var start = appStart;
                 ClearAppPreview();
                 ReplayAppLesson[] examples = null;
                 ReplayAppMemory memory = null;
-                if (mode is ReplayAppMode.Preview or ReplayAppMode.Apply or ReplayAppMode.Suggest)
+                if (mode is ReplayAppMode.Preview or ReplayAppMode.Apply or ReplayAppMode.Suggest or ReplayAppMode.Extend)
                 {
                     if (skill == null) return;
                     try
                     {
-                        memory = appStore.Load();
-                        if (mode == ReplayAppMode.Suggest) examples = appSkills.Items.Cast<ReplayAppLesson>().ToArray();
+                        bool suggest = mode == ReplayAppMode.Suggest;
+                        memory = (!suggest && skill.IsTabEdge ? tabStore : appStore).Load();
+                        if (suggest) examples = appSkills.Items.Cast<ReplayAppLesson>().Where(e => !e.IsTabEdge).ToArray();
                         if ((mode == ReplayAppMode.Apply && preview?.Fits(skill, SelectedApp) != true) ||
-                            !memory.Contains(skill) || (examples != null && (memory.Entries.Length != examples.Length ||
+                            (mode == ReplayAppMode.Extend && start?.Fits(skill, SelectedApp) != true) ||
+                            (!suggest && !memory.Contains(skill)) || (examples != null && (memory.Entries.Length != examples.Length ||
                             examples.Any(e => !memory.Contains(e)))))
                         { appStatus.Text = "Preview expired or lesson changed. Refresh and preview again."; RefreshApps(); return; }
                     }
                     catch (Exception) { appStatus.Text = "Could not read the lesson. Refresh and preview again."; RefreshApps(); return; }
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
-                    mode == ReplayAppMode.Preview && skill?.Revision == suggestedRevision);
+                    mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();
                 RefreshApps();
@@ -251,13 +316,16 @@ public sealed partial class StudioWindow
                         // Reopening a preview is not an independent choice.
                         suggestedRevision = run.Lesson.Revision;
                     }
-                    OfferAppPreview(run.Preview);
-                    return run.Status;
+                    OfferAppPreview(run.Preview, run.UnchangedStart);
+                    return run.Preview?.Plan == null ? run.Status : $"{run.Status}  ·  {run.Preview.Source.Label}";
                 }
                 if (run.Restoring) return "Restored the original position. Window size verified.";
                 try
                 {
-                    var memory = appStore.Load();
+                    bool edges = run.Action is ReplayAppAction.LeftmostTab or ReplayAppAction.RightmostTab;
+                    var memory = (edges ? tabStore : appStore).Load();
+                    if (!run.PreviousStepCurrent(memory)) return "Step 1 expired or changed. No pair saved.";
+                    var previous = memory.Entries;
                     ReplayAppLesson saved;
                     if (run.Mode == ReplayAppMode.Position)
                         saved = memory.TeachPosition(run.Position.Horizontal, run.Position.Vertical);
@@ -265,13 +333,18 @@ public sealed partial class StudioWindow
                         saved = memory.TeachPair(first.Action, first.State.Value, run.Action, run.Desired, run.Profile);
                     else if (run.Learned) saved = memory.Teach(run.Action, run.Desired, run.Profile);
                     else { saved = run.Lesson; memory.Confirm(saved, run.Profile, run.Suggested); }
-                    appStore.Save(memory);
-                    SetSkills(memory, saved);
-                    OfferAppPreview(run.UndoMove(SelectedSkill));
+                    SaveSkills(memory, edges, saved);
+                    OfferAppPreview(run.UndoMove(SelectedSkill), run.Extension(SelectedSkill));
                     if (appPreview != null) return "Position verified. Size unchanged. Undo is available for one minute.";
-                    return run.Learned ? $"Learned · {saved.Description}. Pick another window to preview." :
-                        saved.Steps != null ? $"Verified · {saved.Description}. {run.PairResult}" :
-                        $"Verified · {saved.Description}. The new state held in the selected window.";
+                    if (!run.Learned) return $"Verified · {saved.Description}. " +
+                        (saved.Steps != null ? run.PairResult : appStart != null ?
+                            "Add a step here or use this action in another window." : "The new state held in the selected window.");
+                    var prior = previous.FirstOrDefault(saved.SameIntent);
+                    string detail = prior == null ? "" : saved.SameGoal(prior) ?
+                        $" {ReplayTake.Count(saved.Demonstrations, "example")}." :
+                        $" Replaced {prior.Description}. Its history was reset.";
+                    return $"Learned · {saved.Description}.{detail} " +
+                        (appStart != null ? "Add a step or preview in another window." : "Pick another window to preview.");
                 }
                 catch (Exception)
                 {

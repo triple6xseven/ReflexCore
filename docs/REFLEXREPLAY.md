@@ -12,11 +12,17 @@
 
 **Teach two steps** starts with a search option. Wait for the second prompt, then change another search option, switch tabs or scroll to the top or bottom. Both controls must be visible to Windows from the start. Replay skips steps that are already satisfied. If step one fails its check, step two stays untouched.
 
+**Add a step** lets you build on a single action. Teach **Match case** or select that lesson yourself and apply it. Within a minute, click **Add a step** in the same window. Wait for **Ready · Step 2** and open the **Preview** tab. Replay saves the two steps as a separate lesson. Your original shortcut and its history stay available. The button appears only when there is a second supported control. Accepting a suggestion does not start a new lesson.
+
+To correct a pair, demonstrate the same actions in the same order with the outcome you want. Replay names the replaced lesson and resets its history. A different pair, the reverse order and single actions retain their history.
+
 Supported search options include match case, whole word, wrap and regular expressions. Supported tab names include Preview, Settings and History. The reader recognizes specific English and Russian labels through Windows UI Automation. A scroll lesson remembers which end of the list you reached. **Remember position** separately learns a window’s relative placement. Applying it keeps the target’s size and monitor, with **Undo move** available for a minute.
+
+**Teach tab position** learns which end of a tab row you chose. For example, show Replay the rightmost tab in a three-tab planner. In a five-tab notebook, previewing the same lesson picks the fifth tab. Names can change. Select this lesson explicitly and check the position before applying it. Windows must expose one horizontal row of 2–16 fully visible tabs. If the selection changes after preview, preview again. Replay checks the selected tab, without inferring that the page finished loading.
 
 **Suggest** first looks for a recent habit. Two choices out of the last three in the same control state take priority. For a new layout, Replay can also compare two views where only one control differs. If you consistently choose different search options in those views, Replay can suggest the matching one even when the new app adds a setting or tab. The preview tells you whether it used recent choices or similar windows. [See the comparison and its limits](../tests/replay_apps/README.md#checking-the-choice-without-a-desktop).
 
-When there is no matching habit, Replay ranks compatible lessons by verified manual uses and then demonstrations. A tie or conflicting comparisons require your choice. Accepting a suggestion adds to the verified count without reinforcing the preference. This still holds if you reopen the preview before applying it.
+When there is no matching habit, Replay ranks compatible lessons by verified manual uses and then demonstrations. A tie or conflicting comparisons require your choice. Accepting a suggestion adds to the verified count without reinforcing the preference. Switching windows cancels the previous approval. Returning to the original window and previewing the same suggestion still counts it as a suggestion. Closing the target preserves the lesson.
 
 One lesson per action or ordered pair is stored locally, encrypted for your Windows user, along with counts and up to three recent choices for each of twelve control configurations. Teaching a different outcome for the same action replaces that preference. **Forget action** removes the lesson and its votes. App lessons do not store search text, screenshots, window names or cursor paths.
 

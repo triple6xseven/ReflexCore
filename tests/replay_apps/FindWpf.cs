@@ -35,15 +35,23 @@ internal sealed class FindWpf : Window
     {
         if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
         string mode = args.Length == 1 ? "normal" : args[1];
+        bool interactive = mode == "try-edges" || mode == "try-notes";
+        if (interactive) mode = mode == "try-edges" ? "edges" : "showcase";
         switch (mode)
         {
             case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
             case "position": case "tabs": case "showcase": case "late-scroll":
-            case "normal-plus": case "simple-plus":
+            case "normal-plus": case "simple-plus": case "edges": case "edges-reorder":
+            case "edges-stale": case "edges-bounce": case "edges-overlay":
             case "pair-on": case "pair-loss": case "pair-break": case "simple": break;
             default: return 2;
         }
-        return new Application().Run(new FindWpf(Path.GetFullPath(args[0]), mode));
+        var app = new Application();
+        var window = new FindWpf(Path.GetFullPath(args[0]), mode);
+        if (interactive) window.Loaded += delegate {
+            new WindowBounds(new System.Windows.Interop.WindowInteropHelper(window).Handle, 0.02, 0.975);
+        };
+        return app.Run(window);
     }
 
     FindWpf(string path, string mode)
@@ -57,6 +65,8 @@ internal sealed class FindWpf : Window
         FontSize = 14;
         Content = page;
         Closed += delegate { poll.Stop(); revert.Stop(); };
+        if (mode == "edges" || mode == "edges-reorder" || mode == "edges-stale" || mode == "edges-bounce" || mode == "edges-overlay")
+        { ShowEdges(); return; }
         if (mode == "tabs") { ShowPages(); return; }
         if (mode == "position")
         {
@@ -124,6 +134,98 @@ internal sealed class FindWpf : Window
         AutomationProperties.SetAutomationId(item, id);
         AutomationProperties.SetName(item, caption);
         return item;
+    }
+
+    void ShowEdges()
+    {
+        Title = "\u041f\u0443\u0442\u0435\u0432\u043e\u0439 \u0434\u043d\u0435\u0432\u043d\u0438\u043a";
+        var tabs = new TabControl { Width = 504, Height = 374, TabStripPlacement = Dock.Bottom };
+        AutomationProperties.SetAutomationId(tabs, "TripStops");
+        tabs.Items.Add(WorkspacePage(0, "Route", "\u041c\u0430\u0440\u0448\u0440\u0443\u0442", "8 \u043a\u043c"));
+        tabs.Items.Add(WorkspacePage(1, "Bridge", "\u041c\u043e\u0441\u0442", "09:15"));
+        tabs.Items.Add(WorkspacePage(2, "Forest", "\u041b\u0435\u0441", "10:20"));
+        tabs.Items.Add(WorkspacePage(3, "Lake", "\u041e\u0437\u0435\u0440\u043e", "11:30"));
+        tabs.Items.Add(WorkspacePage(4, "Totals", "\u0418\u0442\u043e\u0433\u0438", "2 \u0447 15 \u043c\u0438\u043d"));
+        tabs.SelectedIndex = 2;
+        Place(tabs, 18, 18);
+        ContentRendered += delegate {
+            if (poll.IsEnabled) return;
+            tabCode = (int)((TabItem)tabs.SelectedItem).Tag;
+            bool reordered = false, moving = false;
+            int firstChange = -1, secondChange = -1;
+            int buttonClicks = 0;
+            if (mode == "edges-overlay")
+            {
+                // A separate control overlaps only the corner of the tab.
+                // Keep it fixed on the Canvas when the selected header expands.
+                var header = (TabItem)tabs.Items[4];
+                var corner = header.TranslatePoint(new Point(header.ActualWidth - 19, 4), page);
+                var button = new Button { Width = 14, Height = 14, Background = Brushes.DarkOrange };
+                AutomationProperties.SetAutomationId(button, "EdgeOverlay");
+                AutomationProperties.SetName(button, "Show totals");
+                button.Click += delegate { buttonClicks++; tabs.SelectedIndex = 4; };
+                Place(button, (int)Math.Round(corner.X), (int)Math.Round(corner.Y));
+                page.UpdateLayout();
+            }
+            Action sample = delegate {
+                var selected = tabs.SelectedItem as TabItem;
+                if (moving || selected == null) return;
+                int code = (int)selected.Tag;
+                if (code != tabCode)
+                {
+                    tabCode = code;
+                    tabChanges++;
+                    if (mode == "edges-bounce")
+                    {
+                        if (tabChanges == 1) firstChange = code;
+                        if (tabChanges == 2) secondChange = code;
+                        if (tabChanges == 1 && code == 4) revert.Start();
+                    }
+                    if (mode == "edges-reorder" && !reordered)
+                    {
+                        revert.Stop();
+                        if (tabs.SelectedIndex == 0 || tabs.SelectedIndex == tabs.Items.Count - 1) revert.Start();
+                    }
+                }
+                string changes = mode == "edges-bounce" ? string.Format(CultureInfo.InvariantCulture,
+                    ",\"firstChange\":{0},\"secondChange\":{1}", firstChange, secondChange) : "";
+                if (mode == "edges-overlay") changes = ",\"buttonClicks\":" + buttonClicks.ToString(CultureInfo.InvariantCulture);
+                WriteState(string.Format(CultureInfo.InvariantCulture,
+                    "{{\"tab\":{0},\"tabChanges\":{1},\"tabCount\":{2},\"tabId\":{3},\"reordered\":{4}{5}}}",
+                    tabs.SelectedIndex, tabChanges, tabs.Items.Count, code, reordered ? 1 : 0, changes));
+            };
+            revert.Tick += delegate {
+                revert.Stop();
+                if (mode == "edges-bounce")
+                {
+                    // The original target returns before Replay's final read, with no change in tab order.
+                    if (tabChanges == 1 && tabCode == 4) { tabs.SelectedIndex = 1; revert.Start(); }
+                    else if (tabChanges == 2 && tabCode == 1) tabs.SelectedIndex = 4;
+                    return;
+                }
+                int edge = tabs.SelectedIndex;
+                if (edge != 0 && edge != tabs.Items.Count - 1) return;
+                // Move a neighbour past the selection. The same page stays open but loses its edge.
+                var selected = tabs.SelectedItem;
+                int neighbour = edge == 0 ? 1 : edge - 1;
+                var other = tabs.Items[neighbour];
+                moving = true;
+                tabs.Items.RemoveAt(neighbour);
+                tabs.Items.Insert(edge, other);
+                tabs.SelectedItem = selected;
+                moving = false;
+                reordered = true;
+                sample();
+            };
+            tabs.SelectionChanged += delegate { sample(); };
+            poll.Tick += delegate {
+                if (mode == "edges-stale" && tabChanges == 0 && File.Exists(path + ".switch"))
+                    tabs.SelectedIndex = 1;
+                if (dirty) sample();
+            };
+            sample();
+            poll.Start();
+        };
     }
 
     void LakeNotes(TabControl tabs, TabItem home)

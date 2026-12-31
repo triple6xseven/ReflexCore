@@ -12,7 +12,10 @@ $type = $studio.GetType('ReflexCore.Studio.ReplayAppMemory', $true)
 $action = $studio.GetType('ReflexCore.Studio.ReplayAppAction', $true)
 $flags = [Reflection.BindingFlags]'Instance,NonPublic'
 $teach = $type.GetMethod('Teach', $flags)
+$teachPair = $type.GetMethod('TeachPair', $flags)
 $choose = $type.GetMethod('Choose', $flags)
+$confirm = $type.GetMethod('Confirm', $flags)
+$forget = $type.GetMethod('Forget', $flags)
 $validate = $type.GetMethod('Validate', $flags)
 $lessons = $type.GetProperty('Lessons', $flags)
 
@@ -43,22 +46,114 @@ $fixture = [ordered]@{
         }
     )
     conflict_probes = @(4101,4869) # Settings, with and without the list
+    # Add a third pending lesson. Each pair turns on MatchCase then WholeWord.
+    mixed = [ordered]@{
+        unrelated = [ordered]@{
+            basis = 'forward'; extra = [ordered]@{ WrapSearch = @(16,16,16) }
+            expect = [ordered]@{ '21' = 'MatchCase'; '789' = 'WholeWord' }
+        }
+        unrelated_reverse = [ordered]@{
+            basis = 'reverse'; extra = [ordered]@{ WrapSearch = @(16,16,16) }
+            expect = [ordered]@{ '21' = 'WholeWord'; '789' = 'MatchCase' }
+        }
+        third_conflict = [ordered]@{
+            basis = 'conflict'; extra = [ordered]@{ MatchCase = @(5); WrapSearch = @(16) }
+            expect = [ordered]@{ '21' = $null; '789' = $null }
+        }
+        pair_conflict = [ordered]@{
+            basis = 'forward'; extra = [ordered]@{ Pair = @(21,21); WholeWord = @(789,789) }
+            expect = [ordered]@{ '21' = 'Pair'; '1045' = $null; '4117' = $null }
+        }
+    }
+    suggestions = @(21,1029,21)
+    # Same demonstrations in two orders. Here Pair means WholeWord then WrapSearch.
+    orders = [ordered]@{
+        late = @('WholeWord','WholeWord','WrapSearch','Pair')
+        early = @('WrapSearch','WholeWord','WholeWord','Pair')
+    }
+    checkpoints = [ordered]@{}
 }
-$fixtureHash = Get-Digest ($fixture | ConvertTo-Json -Depth 6 -Compress)
 $stores = [ordered]@{}
-foreach ($key in $fixture.histories.Keys) {
+foreach ($key in @($fixture.histories.Keys) + @($fixture.mixed.Keys)) {
     $memory = [Activator]::CreateInstance($type, $true)
+    $scenario = $fixture.mixed[$key]
+    $base = if ($scenario) { $scenario.basis } else { $key }
     $i = 0
-    foreach ($mask in $fixture.histories[$key]) {
+    foreach ($mask in $fixture.histories[$base]) {
         $kind = [Enum]::Parse($action, $fixture.actions[$i % 2])
         [void]$teach.Invoke($memory, @($kind,$fixture.desired,$mask))
         $i++
+    }
+    if ($scenario) {
+        foreach ($name in $scenario.extra.Keys) {
+            foreach ($mask in $scenario.extra[$name]) {
+                if ($name -eq 'Pair') {
+                    $first = [Enum]::Parse($action, $fixture.actions[0])
+                    $second = [Enum]::Parse($action, $fixture.actions[1])
+                    [void]$teachPair.Invoke($memory, @($first,$true,$second,$true,$mask))
+                } else {
+                    [void]$teach.Invoke($memory, @([Enum]::Parse($action,$name),$true,$mask))
+                }
+            }
+        }
     }
     $saved = $json.Serialize($memory)
     $stores[$key] = $json.Deserialize($saved, $type)
     [void]$validate.Invoke($stores[$key], $null)
     if ($saved -cne $json.Serialize($stores[$key])) { throw "Round trip changed $key." }
 }
+
+# Freeze each stage independently. A later manual use cannot change an earlier test.
+function Save-Checkpoint([string]$key, [int]$mask, $expected) {
+    $stores[$key] = $json.Deserialize($json.Serialize($history), $type)
+    [void]$validate.Invoke($stores[$key], $null)
+    $fixture.checkpoints[$key] = [ordered]@{ "$mask" = $expected }
+}
+foreach ($basis in 'forward','reverse') {
+    $history = $json.Deserialize($json.Serialize($stores[$basis]), $type)
+    $target = $fixture.rows[0][$basis]
+    $popular = ($history.Entries | Where-Object { $_.Action.ToString() -ne $target }).PSObject.BaseObject
+    foreach ($i in 1,2) { [void]$confirm.Invoke($history, @($popular,773,$false)) }
+    Save-Checkpoint "$basis-control" 21 $target
+    $prior = $json.Serialize($history.Habits)
+    foreach ($mask in $fixture.suggestions) {
+        $parameters = @($lessons.GetValue($history,$null),$mask,$false)
+        $pick = $choose.Invoke($history, $parameters)
+        if (!$parameters[2] -or $pick.Action.ToString() -cne $target) { throw 'Unexpected starting choice.' }
+        [void]$confirm.Invoke($history, @($pick,$mask,$true))
+    }
+    $used = $history.Entries | Where-Object { $_.Action.ToString() -eq $target }
+    if ($used.Verified -ne 3 -or $used.SuggestedVerifications -ne 3 -or $prior -cne $json.Serialize($history.Habits)) {
+        throw 'Accepted suggestions changed independent evidence.'
+    }
+    Save-Checkpoint "$basis-accepted" 21 $target
+    foreach ($name in $fixture.actions) {
+        $history = $json.Deserialize($json.Serialize($stores["$basis-accepted"]), $type)
+        $manual = ($history.Entries | Where-Object { $_.Action.ToString() -eq $name }).PSObject.BaseObject
+        [void]$confirm.Invoke($history, @($manual,21,$false))
+        $first = if ($name -eq $target) { $target }
+        Save-Checkpoint "$basis-$name-once" 21 $first
+        [void]$confirm.Invoke($history, @($manual,21,$false))
+        Save-Checkpoint "$basis-$name-twice" 21 $name
+    }
+}
+foreach ($order in $fixture.orders.Keys) {
+    $history = $json.Deserialize($json.Serialize($stores.forward), $type)
+    $word = [Enum]::Parse($action,'WholeWord')
+    $wrap = [Enum]::Parse($action,'WrapSearch')
+    foreach ($name in $fixture.orders[$order]) {
+        if ($name -eq 'Pair') {
+            Save-Checkpoint "$order-before" 1045 $null
+            $pair = $teachPair.Invoke($history, @($word,$true,$wrap,$true,21))
+        } else {
+            [void]$teach.Invoke($history, @([Enum]::Parse($action,$name),$true,21))
+        }
+    }
+    Save-Checkpoint "$order-after" 1045 $null
+    [void]$forget.Invoke($history, @($pair))
+    Save-Checkpoint "$order-forgotten" 1045 $null
+}
+$fixtureHash = Get-Digest ($fixture | ConvertTo-Json -Depth 6 -Compress)
 
 function Get-MemoryDigest {
     $records = foreach ($store in $stores.Values) { $json.Serialize($store) }
@@ -126,6 +221,32 @@ foreach ($key in @($abstentions.Keys)) {
         $abstentions[$key]++
     }
 }
+$mixed = [ordered]@{ correct = 0; abstained = 0; errors = 0 }
+$updated = [ordered]@{ correct = 0; abstained = 0; errors = 0 }
+$failures = @()
+foreach ($key in @($fixture.mixed.Keys) + @($fixture.checkpoints.Keys)) {
+    $store = $stores[$key]
+    $eligible = $lessons.GetValue($store, $null)
+    if ($fixture.mixed.Contains($key)) {
+        if ($eligible.Length -ne 3) { throw "Expected three eligible actions for $key." }
+        $expected = $fixture.mixed[$key].expect
+        $bucket = $mixed
+    } else {
+        $expected = $fixture.checkpoints[$key]
+        $bucket = $updated
+    }
+    foreach ($mask in $expected.Keys) {
+        $parameters = @($eligible,[int]$mask,$false)
+        $pick = $choose.Invoke($store, $parameters)
+        $actual = if ($null -ne $pick) { $pick.Action.ToString() }
+        if ($actual -cne $expected[$mask] -or $parameters[2] -ne ($null -ne $expected[$mask]) -or
+            ($null -ne $pick -and $pick -notin $eligible)) {
+            $bucket.errors++
+            $failures += "$key at $mask expected '$($expected[$mask])', got '$actual' familiar=$($parameters[2])"
+        } elseif ($null -eq $pick) { $bucket.abstained++ }
+        else { $bucket.correct++ }
+    }
+}
 $after = Get-MemoryDigest
 if ($after -cne $before) { throw 'Preview changed memory.' }
 if ($scores.transfer.learned.hits -ne 16 -or $scores.exact.learned.hits -ne 4 -or
@@ -139,4 +260,9 @@ if ($scores.transfer.learned.hits -ne 16 -or $scores.exact.learned.hits -ne 4 -o
     memory_after_sha256 = $after
     scores = $scores
     required_abstentions = $abstentions
+    mixed_candidates = $mixed
+    history_updates = $updated
 } | ConvertTo-Json -Depth 6 -Compress
+if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
+if ($mixed.correct -ne 5 -or $mixed.abstained -ne 4) { throw 'Incomplete mixed cases.' }
+if ($updated.correct -ne 10 -or $updated.abstained -ne 8) { throw 'Incomplete history checks.' }

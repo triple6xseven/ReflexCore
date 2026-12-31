@@ -27,16 +27,20 @@ internal sealed class FindForms : Form
     {
         if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
         string mode = args.Length == 1 ? "normal" : args[1];
+        bool interactive = mode == "try-edges" || mode == "try-notes";
+        if (interactive) mode = mode == "try-edges" ? "edges" : "showcase";
         switch (mode)
         {
             case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
-            case "normal-plus": case "simple-plus":
+            case "normal-plus": case "simple-plus": case "edges":
             case "position": case "tabs": case "showcase": case "pair-on": case "simple": case "simple-on": break;
             case "sibling": if (File.Exists(args[0] + ".sibling")) return 2; break;
             default: return 2;
         }
         Application.EnableVisualStyles();
         var first = new FindForms(Path.GetFullPath(args[0]), mode);
+        // Keep both notebooks visible beside Replay on a full-height desktop.
+        if (interactive) first.Shown += delegate { new WindowBounds(first.Handle, 0.02, 0.025); };
         if (mode == "sibling")
         {
             using (var second = new FindForms(first.path + ".sibling", mode, true))
@@ -61,6 +65,7 @@ internal sealed class FindForms : Form
         ClientSize = new Size(540, 410);
         Font = new Font("Segoe UI", 10);
         FormClosed += delegate { poll.Dispose(); revert.Dispose(); };
+        if (mode == "edges") { ShowEdges(); return; }
         if (mode == "tabs") { ShowPages(); return; }
         summary.SetBounds(18, 12, 500, 26);
         Controls.Add(summary);
@@ -116,6 +121,31 @@ internal sealed class FindForms : Form
         var page = new TabPage(caption) { Name = id, Tag = code, UseVisualStyleBackColor = true };
         page.Controls.Add(new Label { Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter });
         return page;
+    }
+
+    void ShowEdges()
+    {
+        Text = "Task board";
+        var tabs = new TabControl { Name = "boardPages", AccessibleName = "Tasks" };
+        tabs.SetBounds(18, 18, 504, 374);
+        tabs.TabPages.Add(NotePage(0, "boardInbox", "Inbox", "Plan the walking route"));
+        tabs.TabPages.Add(NotePage(1, "boardToday", "Today", "Check the trail map"));
+        tabs.TabPages.Add(NotePage(2, "boardDone", "Done", "Pack the compass"));
+        Controls.Add(tabs);
+        tabs.SelectedIndex = 1;
+        Shown += delegate {
+            tabCode = tabs.SelectedIndex;
+            Action sample = delegate {
+                if (tabs.SelectedIndex < 0) return;
+                if (tabs.SelectedIndex != tabCode) { tabCode = tabs.SelectedIndex; tabChanges++; }
+                WriteState(string.Format(CultureInfo.InvariantCulture,
+                    "{{\"tab\":{0},\"tabChanges\":{1},\"tabCount\":{2}}}", tabCode, tabChanges, tabs.TabCount));
+            };
+            tabs.SelectedIndexChanged += delegate { sample(); };
+            poll.Tick += delegate { sample(); };
+            sample();
+            poll.Start();
+        };
     }
 
     void FieldNotes(TabControl tabs)

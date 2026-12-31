@@ -194,6 +194,7 @@ public sealed partial class StudioWindow
         {
             ReplayAppMemory.SelfTest();
             ReplayAppPosition.SelfTest();
+            ReplayAppSurface.CheckTabOrder();
             if (ReplayAppRun.TeachingExpired(39000, 25000) || !ReplayAppRun.TeachingExpired(39000, 8000) ||
                 !ReplayAppRun.TeachingExpired(120001, 119000))
                 throw new InvalidOperationException("Replay lesson progress limits failed.");

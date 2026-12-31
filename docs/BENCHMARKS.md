@@ -4,6 +4,17 @@
 
 The [Replay preference check](../tests/replay_apps/README.md#checking-the-choice-without-a-desktop) holds the two available search actions constant and changes the visible controls. In the Windows draft, comparison of previous choices gave 16 correct suggestions on 16 synthetic cases. Exact lookup alone made none. Always choosing the same action gave eight correct and eight incorrect. Replay abstained on all twelve separate ambiguous cases. These are decisions on structured inputs. See [the interactive procedure](../tests/replay_apps/README.md) to check Windows actions separately.
 
+The expanded check on 31 December 2026 covered 59 expectations. The four familiar views, sixteen changed views and twelve ambiguous views above are part of that total. The remaining cases include competing lessons, corrected examples and changes to recent choices.
+
+| Synthetic cases | Correct suggestion | Correctly left to user | Wrong decision |
+| --- | ---: | ---: | ---: |
+| Familiar or changed views | 20 | 0 | 0 |
+| Split or conflicting choices | 0 | 12 | 0 |
+| Mixed single and paired actions | 5 | 4 | 0 |
+| Updates to choice history | 10 | 8 | 0 |
+
+These are regression cases used during development. A previous version missed eight of nine mixed cases. An intermediate version still missed six of eighteen history updates. The final check kept the same memory digest before and after scoring. It measures the choice of a lesson, independently of target recognition and execution.
+
 ## Watching an export until the deadline
 
 On 30 December 2026 two local Windows apps accepted 138 exports and zero unintended previews across 160 starts. A separate observer confirmed 89 of 90 ordinary exports. All 129 uninterrupted observation windows sampled the screen in the final 650 ms. On the same 48 held-out WPF recordings, checking both sources through the last pair of reads resolved 26 successes and six mismatches. The original observation schedule resolved none. Learning the reading order tied the fixed schedule. [Results, cancellations and limits](../tests/replay_export/RESULTS.md#second-windows-panel)

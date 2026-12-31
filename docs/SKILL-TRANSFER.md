@@ -9,9 +9,14 @@ The [Apps panel in the Replay draft](REFLEXREPLAY.md#teach-an-action-in-one-app-
 | Component | Responsibility |
 | --- | --- |
 | [Surface](../ui/ReplayAppSurface.cs) and [position](../ui/ReplayAppPosition.cs) | Read supported controls through Windows UI Automation or relative placement through Win32. Bind a fresh target before each change. |
+| [Tab position](../ui/ReplayAppTabs.cs) | Transfer the leftmost or rightmost selection across different tab counts. Keep the destination’s row order and control identities in memory during the attempt. Save only the direction as the goal. |
 | [Memory](../ui/ReplayAppMemory.cs) | Keep goals and choice counts for the current Windows user. Recent choices are grouped by which options, tab states and scroll edges were visible. No executable name or window title is part of the key. |
 | [Plan](../ui/ReplayAppPlan.cs) and [run](../ui/ReplayAppRun.cs) | Resolve each goal once, skip satisfied steps, observe the outcome and stop on ambiguity. A failed second step leaves the first change in place without awarding the pair a success. |
 | [Panel](../ui/ReplayAppPanel.cs) | Select the window, teach one or two steps, preview a suggestion, approve a single use or forget a lesson. |
+
+After a direct demonstration or an explicitly chosen search action, **Add a step** retains the original window and control states in memory for up to one minute. Starting the second lesson checks that the first change still holds. A fresh teaching timeout then applies. Saving requires the same first lesson revision. The ordered pair has its own history. Replaying a suggestion cannot create a new training example this way.
+
+The two tab positions have a separate encrypted store (`replay-tab-edges-v1.bin`). Earlier drafts can continue to read `replay-apps-v1.bin`. Neither tab position takes part in suggestions. During the demonstration, the reader checks the actual click point against the header during readback. A button covering the click point can change the selection without qualifying as a demonstration.
 
 [Windows examples](../tests/replay_apps/README.md) include different layouts, two languages and destination-side counters. Suggestions use bounded local counts. They do not update model weights.
 

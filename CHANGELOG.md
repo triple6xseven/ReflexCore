@@ -1,6 +1,6 @@
 ## Unreleased
 
-- **[Teach Replay an action in one Windows app and use it in another](docs/REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another)** in the draft branch. Show a search option, tab change, list edge or window position. Combine two actions, preview each transfer and let Replay suggest a lesson from your previous choices. [Try it with two local notebooks](tests/replay_apps/README.md).
+- **[Teach Replay an action in one Windows app and use it in another](docs/REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another)** in the draft branch. Use **Add a step** to extend an existing search action while keeping the original. Replay can also find the leftmost or rightmost tab when names and counts change. Correcting a pair resets only its history. Conflicting examples can block a suggestion. Closing the target cancels its preview. [Try it with two local notebooks](tests/replay_apps/README.md).
 
 - **[Replay keeps up to three report checks](docs/REFLEXREPLAY.md#learn-from-your-choices)** in the Windows draft. A new reference selects the check by column count for review. Each ordered rule has separate file preferences, so choosing the largest price list can coexist with choosing the newest build report. Refresh pending suggestions across both panels when the underlying lesson changes. [Results with five Windows jobs and three orders files](tests/replay_export/RESULTS.md#keeping-a-second-report-check).
 

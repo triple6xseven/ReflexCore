@@ -257,6 +257,7 @@ public sealed partial class StudioWindow
                 }
                 if (!listening)
                 {
+                    if (UsingApp && !ReplayTarget.WindowPresent(target.Source)) { Finish(AppWindowGone); return; }
                     if (now > 10000) { Finish("Timed out waiting for the selected window."); return; }
                     if (!target.Foreground || Mouse.Modified || Mouse.AnyButton) { readyAt = -1; return; }
                     if (readyAt < 0) readyAt = now;
@@ -594,6 +595,8 @@ public sealed partial class StudioWindow
         void Finish(string message, OperationalEvent result = OperationalEvent.ReplayStopped)
         {
             bool report = role != Remember && !Exporting && !UsingApp && !dispatched;
+            if (UsingApp && taskPanel?.DropClosedApp(quick: true) == true && !appRun.Verified && !appRun.Learned)
+                message = AppWindowGone;
             if (UsingApp && appRun.Attempted && !appRun.Verified)
                 message = appRun.PairStarted ? "Could not verify both steps. Check the window. No retry." :
                     "Could not verify the action. No retry.";

@@ -5,7 +5,10 @@ param([Parameter(Mandatory)][string]$Scratch,
       [switch]$AllowInput,
       [switch]$PositionOnly,
       [switch]$TabsOnly,
+      [switch]$EdgesOnly,
       [switch]$PairsOnly,
+      [switch]$CorrectionOnly,
+      [switch]$ExtendOnly,
       [switch]$ChoicesOnly,
       [switch]$ScrollOnly,
       [switch]$Manual)
@@ -33,7 +36,11 @@ Get-FileHash -LiteralPath "$root/AppChecks.exe"
 if (!$AllowInput) { Write-Output 'Built only. Use -AllowInput on a free interactive desktop to test the two owned windows.'; return }
 if (![Environment]::UserInteractive) { throw 'An interactive desktop is required.' }
 $session = [IO.Directory]::CreateDirectory("$root/session").FullName
-$mode = if ($Manual) { '--manual' } elseif ($PositionOnly) { '--position' } elseif ($TabsOnly) { '--tabs' }
+$mode = if ($Manual -and $EdgesOnly) { '--manual-edges' } elseif ($Manual) { '--manual' }
+        elseif ($PositionOnly) { '--position' } elseif ($TabsOnly) { '--tabs' }
+        elseif ($EdgesOnly) { '--edges' }
+        elseif ($CorrectionOnly) { '--correction' }
+        elseif ($ExtendOnly) { '--extend' }
         elseif ($PairsOnly) { '--pairs' } elseif ($ChoicesOnly) { '--choices' }
         elseif ($ScrollOnly) { '--scroll' } else { '--allow-owned-apps' }
 & "$root/AppChecks.exe" $mode $studio $session

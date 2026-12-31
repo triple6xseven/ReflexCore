@@ -44,7 +44,27 @@ internal sealed class ReplayAppPreview
         ReferenceEquals(lesson, Lesson) && Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
 }
 
-internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply }
+internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend }
+
+// Only a single demonstrated or verified search change can start a pair.
+// The second gesture needs a new opt-in. The first is never dispatched again.
+internal sealed class ReplayAppStart
+{
+    readonly Stopwatch age = Stopwatch.StartNew();
+    readonly VisionWindowSource window;
+    internal readonly ReplayAppLesson Lesson;
+    internal readonly ReplayAppSurface[] Before, After;
+    internal readonly ReplayAppSurface Changed;
+
+    internal ReplayAppStart(ReplayAppLesson lesson, VisionWindowSource source, ReplayAppSurface[] before,
+        ReplayAppSurface[] after, ReplayAppSurface changed)
+    { Lesson = lesson; window = source; Before = before; After = after; Changed = changed; }
+
+    internal bool Matches(ReplayAppLesson lesson, VisionWindowSource source) =>
+        ReferenceEquals(lesson, Lesson) && window.SameWindow(source);
+    internal bool Fits(ReplayAppLesson lesson, VisionWindowSource source) =>
+        Matches(lesson, source) && age.ElapsedMilliseconds < 60000;
+}
 
 internal sealed class ReplayAppRun : IDisposable
 {
@@ -54,8 +74,13 @@ internal sealed class ReplayAppRun : IDisposable
     readonly ReplayAppMemory memory;
     internal readonly VisionWindowSource Source;
     internal ReplayAppPreview Preview { get; private set; }
+    internal ReplayAppStart UnchangedStart { get; private set; }
     internal bool Passive => Mode is ReplayAppMode.Preview or ReplayAppMode.Position or ReplayAppMode.Suggest;
-    internal bool Teaching => Mode is ReplayAppMode.Teach or ReplayAppMode.TeachPair;
+    internal bool Teaching => Mode is ReplayAppMode.Teach or ReplayAppMode.TeachPair or ReplayAppMode.TeachTabEdge or ReplayAppMode.Extend;
+    readonly ReplayAppStart prior;
+    ReplayAppSurface[] after;
+    bool ByTabPosition => Mode == ReplayAppMode.TeachTabEdge ||
+        (Mode is ReplayAppMode.Preview or ReplayAppMode.Apply && Lesson?.IsTabEdge == true);
     internal ReplayAppPart FirstExample { get; private set; }
     internal bool PairStarted => permission?.Plan?.Second != null && Attempted;
     bool Placement => Mode == ReplayAppMode.Position ||
@@ -84,6 +109,7 @@ internal sealed class ReplayAppRun : IDisposable
     {
         internal ReplayAppSurface[] Controls;
         internal ReplayAppPosition Placement;
+        internal bool WrongHeader;
     }
     Task<Reading> work;
     internal Task InFlight => Mode == ReplayAppMode.Apply && !sent && work?.IsCompleted == false ? work : null;
@@ -97,7 +123,7 @@ internal sealed class ReplayAppRun : IDisposable
 
     internal ReplayAppRun(ReplayAppMode mode, VisionWindowSource source,
                           ReplayAppLesson lesson, ReplayAppPreview preview, string folder,
-                          ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion)
+                          ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start)
     {
         Mode = mode;
         Source = source;
@@ -105,6 +131,7 @@ internal sealed class ReplayAppRun : IDisposable
         this.examples = examples;
         this.memory = memory;
         this.recheckingSuggestion = recheckingSuggestion;
+        prior = mode is ReplayAppMode.Extend or ReplayAppMode.Preview ? start : null;
         permission = mode == ReplayAppMode.Apply ? preview : null;
         this.folder = folder;
         Status = mode == ReplayAppMode.Position ? "Checking the window position…" :
@@ -115,6 +142,21 @@ internal sealed class ReplayAppRun : IDisposable
 
     bool End(string message) { Status = message; return true; }
 
+    internal ReplayAppStart Extension(ReplayAppLesson saved)
+    {
+        if (Mode is not (ReplayAppMode.Teach or ReplayAppMode.Apply) || Suggested || after == null ||
+            saved == null || !ReplayAppLesson.Search(saved.Action) || saved.Action != Action || Desired != saved.Desired)
+            return null;
+        if (!after.Any(c => c.Enabled && c.Action != saved.Action && after.Count(x => x.Action == c.Action) == 1 &&
+            c.StillPresent(before) && (!c.IsTab || !c.Checked && c.OtherOptionsStable(before, after)))) return null;
+        var changed = after.Single(c => c.Action == saved.Action);
+        return new ReplayAppStart(saved, Source, before, after, changed);
+    }
+
+    internal bool PreviousStepCurrent(ReplayAppMemory memory) =>
+        Mode != ReplayAppMode.Extend || prior?.Matches(Lesson, Source) == true && memory.Contains(Lesson) &&
+        FirstExample?.Action == Lesson.Action && FirstExample.State == Lesson.State;
+
     // Rank only goals this window can still satisfy unambiguously.
     // The suggestion itself is a preview and cannot count as experience.
     bool Offer(ReplayAppSurface[] controls)
@@ -123,7 +165,7 @@ internal sealed class ReplayAppRun : IDisposable
         bool suggesting = Mode == ReplayAppMode.Suggest, familiar = false;
         if (suggesting)
         {
-            var candidates = examples.Where(e => e.Action != ReplayAppAction.Position &&
+            var candidates = examples.Where(e => e.CanSuggest &&
                 new ReplayAppPlan(e, controls).Pending).ToArray();
             if (candidates.Length == 0) return End("No pending action has a single match here.");
             Lesson = memory.Choose(candidates, profile, out familiar);
@@ -131,7 +173,13 @@ internal sealed class ReplayAppRun : IDisposable
         }
         var plan = new ReplayAppPlan(Lesson, controls);
         if (plan.Problem != null) return End(plan.Problem);
-        if (!plan.Pending) return End($"Already set · {Lesson.Description}. No action needed.");
+        if (!plan.Pending)
+        {
+            if (prior?.Fits(Lesson, Source) == true && ReplayAppSurface.SameView(prior.After, controls))
+                UnchangedStart = prior; // Keep the original deadline.
+            return End($"Already set · {Lesson.Description}. " +
+                (UnchangedStart == null ? "No action needed." : "Add a step to show what comes next."));
+        }
         Preview = new ReplayAppPreview(plan, Source, controls, profile, suggesting || recheckingSuggestion);
         string prefix = familiar ? memory.IsExact(Lesson, profile) ? "Suggested from your recent choices · " :
             "Suggested from similar windows · " : Preview.Suggested ? "Suggested · " : "";
@@ -153,7 +201,7 @@ internal sealed class ReplayAppRun : IDisposable
         int now = step.Ms, wheel = step.Wheel;
         var hits = before.Where(s => (s.Action == ReplayAppAction.Scroll) == scroll && s.Hit(step.X, step.Y)).ToArray();
         if (hits.Length != 1 || before.Count(s => s.Action == hits[0].Action) != 1)
-            return End("Choose one supported option, tab or scroll area.");
+            return End(ByTabPosition ? "Click the leftmost or rightmost tab." : "Choose one supported option, tab or scroll area.");
         var hit = hits[0];
         if (Mode == ReplayAppMode.TeachPair && FirstExample == null && !ReplayAppLesson.Search(hit.Action))
             return End("Start with a search option. Nothing learned.");
@@ -233,6 +281,8 @@ internal sealed class ReplayAppRun : IDisposable
             return End("A previous window is still responding. Try again later.");
         began = now;
         var token = cancel.Token;
+        var header = Teaching && observed?.IsTab == true && lastGesture >= 0 ? observed : null;
+        var click = header == null ? null : down;
         work = Task.Run(() =>
         {
             try
@@ -242,15 +292,18 @@ internal sealed class ReplayAppRun : IDisposable
                 {
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                     deadline.CancelAfter(3200);
-                    if (!permission.Fits(Lesson, Source) || !new ReplayAppStore(folder).Load().Contains(Lesson)) return null;
+                    if (!permission.Fits(Lesson, Source) || !ReplayAppStore.For(folder, Lesson.IsTabEdge).Load().Contains(Lesson)) return null;
                     Interlocked.Exchange(ref attempted, 1);
                     bool ok = Placement ? permission.Position.Move(GoalX, GoalY, mark, deadline.Token, permission.Restore) :
                         observed.Dispatch(Desired, mark, deadline.Token, before, partner,
                             observed == permission.Plan.Start ? permission.Profile : (int?)null);
                     return ok ? new Reading() : null;
                 }
-                return Placement ? new Reading { Placement = ReplayAppPosition.Read(Source) } :
-                    new Reading { Controls = ReplayAppSurface.Read(Source, token) };
+                if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source) };
+                var controls = ByTabPosition ? ReplayAppSurface.ReadTabEdges(Source, token) :
+                    ReplayAppSurface.Read(Source, token);
+                return new Reading { Controls = controls,
+                    WrongHeader = header != null && !header.ReceivedClick(click, token) };
             }
             finally { Volatile.Write(ref providerBusy, 0); }
         });
@@ -289,6 +342,7 @@ internal sealed class ReplayAppRun : IDisposable
         }
         Learned = Teaching;
         Verified = !Teaching;
+        after = result;
         return true;
     }
 
@@ -322,7 +376,8 @@ internal sealed class ReplayAppRun : IDisposable
         {
             _ = work.Exception;
             return End(Attempted ? "Could not verify the action. No retry." : Placement ?
-                "Choose a restored window fully inside one desktop work area." : "Could not read the selected controls.");
+                "Choose a restored window fully inside one desktop work area." : ByTabPosition ?
+                "Show a single row of 2 to 16 fully visible tabs." : "Could not read the selected controls.");
         }
         var reading = work.Result;
         work = null;
@@ -346,13 +401,25 @@ internal sealed class ReplayAppRun : IDisposable
         if (Passive) return Offer(result);
         if (teaching && before == null)
         {
+            if (Mode == ReplayAppMode.Extend)
+            {
+                // The offer was accepted on time. Teaching now has its own idle deadline.
+                if (prior?.Matches(Lesson, Source) != true || !ReplayAppLesson.Search(Lesson.Action) ||
+                    !ReplayAppSurface.SameView(prior.After, result) || !prior.Changed.StillPresent(result))
+                    return End("Step 1 changed. Show both steps to teach a new pair.");
+                initialPair = prior.Before;
+                partner = prior.Changed;
+                FirstExample = new ReplayAppPart { Action = Lesson.Action, State = Lesson.State };
+            }
             if (result.Length == 0) return End("No supported option, tab or vertical scroll area is visible here.");
             if (Mode == ReplayAppMode.TeachPair && !result.Any(c => ReplayAppLesson.Search(c.Action)))
                 return End("Show a search option first. None is visible in this window.");
             before = result;
             progressAt = now;
             nextRead = now + 800;
-            Status = Mode == ReplayAppMode.TeachPair ? "Ready · Step 1. Change one search option and wait for step 2." :
+            Status = Mode == ReplayAppMode.Extend ? "Ready · Step 2. Change a different option, switch tabs or scroll to the top or bottom." :
+                Mode == ReplayAppMode.TeachPair ? "Ready · Step 1. Change one search option and wait for step 2." :
+                ByTabPosition ? "Ready · Click the leftmost or rightmost tab. Choose a different tab from the current one." :
                 "Ready · Click a search option, switch tabs or scroll to the top or bottom.";
             return false;
         }
@@ -366,6 +433,7 @@ internal sealed class ReplayAppRun : IDisposable
             return false;
         }
         if (teaching && began <= lastGesture) return false;
+        if (reading.WrongHeader) return End("The click did not match the visible tab. Nothing learned.");
         var action = Action;
         var matches = result.Where(s => s.Action == action).ToArray();
         if (matches.Length != 1)
@@ -374,6 +442,8 @@ internal sealed class ReplayAppRun : IDisposable
         var current = matches[0];
         if (!observed.Same(current))
             return End(sent ? "Control replaced. Result unknown. No retry." : "Control replaced. Nothing learned.");
+        if (!observed.ExpectedSelection(current, confirmedAt >= 0))
+            return End("Another tab was selected. No single change confirmed.");
         // A tab can hide the first option. Its change was verified before
         // selecting that tab. A still-visible option must remain unchanged.
         if (partner?.StillPresent(result, current.IsTab && current.Checked) == false ||

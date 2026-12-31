@@ -421,10 +421,11 @@ public sealed partial class StudioWindow
             internal void Stop()
             {
                 if (InPicker) pickerCancelled = true;
-                if (appPreview != null)
+                if (appPreview != null || appStart != null)
                 {
+                    bool extending = appStart != null;
                     ClearAppPreview();
-                    appStatus.Text = "Preview cleared.";
+                    appStatus.Text = extending ? "Step 1 kept. No pair added." : "Preview cleared.";
                     if (desk.panel != null) RefreshApps();
                 }
                 if (!desk.DoingTask) return;

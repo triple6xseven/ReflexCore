@@ -21,6 +21,11 @@ internal sealed class ReplayTarget : IDisposable
     internal IntPtr Window => source.Window;
     internal VisionWindowSource Source => source;
     internal bool Foreground => GetForegroundWindow() == Window;
+    // Cheap liveness check while awaiting focus or an approval. Binding and
+    // dispatch also verify the process start time. A sibling need not be main.
+    internal static bool WindowPresent(VisionWindowSource choice) =>
+        GetWindowThreadProcessId(choice.Window, out uint pid) != 0 && pid == choice.Pid &&
+        GetAncestor(choice.Window, 2) == choice.Window;
     internal static IntPtr Front => GetForegroundWindow();
     internal bool Held { get; private set; }
     internal int Width { get; private set; }

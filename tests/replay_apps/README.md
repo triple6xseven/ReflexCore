@@ -19,19 +19,35 @@ Use a new scratch path for each run. **Manual** opens the Apps panel and two sam
 
 Replay checks the selected tab again about 2.6 seconds after applying the action. The notebook independently records its state in `$scratch/session/FindWpf.json`. On this first switch, expect `tab=1` and `tabChanges=1`. Inspect the note contents visually.
 
+## Transfer a position without using tab names
+
+Add `-EdgesOnly` to the manual command above with a new scratch folder. Select **FindForms → Teach tab position**. Wait for **Ready**, then click **Done**. It is the rightmost of three tabs. After **Learned**, select **FindWpf** and preview the lesson. The panel should show **Tab 3 → 5 of 5** while **Лес** is still open. Choose **Apply once**. The Russian window should select **Итоги**. Its independent record uses zero-based indices, so expect `tab=4`, `tabCount=5` and `tabChanges=1`.
+
+The automated `-AllowInput -EdgesOnly` check also goes in the opposite direction. A change to the starting selection invalidates the preview. Two other cases move a tab or temporarily switch away from it. Both must leave the saved verification count unchanged.
+
 ## Teach two steps
 
 Return both notebooks to **Home** / **Главная**. Start with both search options off. Choose **FindForms** and **Teach two steps**. At **Ready**, enable **Match case**. Wait for **Ready · Step 2**, then enable **Whole words only**. A supported tab switch or scrolling to the top or bottom can also be the second step.
 
 Preview the pair in **FindWpf** and apply it once. For the two search options, the count should fall from 70 to 10. Check that `caseChanges` and `wordsChanges` each equal 1. Close the Apps panel to end the manual session.
 
+## Add a step after applying a lesson
+
+1. Start a fresh `-Manual` session. In **FindForms**, choose **Teach one action**. Wait for **Ready**, then enable **Match case**.
+2. Select **FindWpf** and the learned action. Choose **Preview in app** and **Apply once**. After **Verified**, click **Add a step** within one minute. Wait for **Ready · Step 2**, then click **Предпросмотр** in the same window.
+3. After **Learned**, turn **Match case** off in **FindForms**. Preview the new pair there and apply it once. Expect **Preview** to open with 30 matches. The original one-step lesson should still be available.
+
 ## Automated checks
 
-Omit both switches to build only. Use `-AllowInput` alone for the full interactive checks, or add `-TabsOnly`, `-PairsOnly`, `-ChoicesOnly`, `-ScrollOnly` or `-PositionOnly` for one group. Click **Run app checks** and leave the desktop free. See `$scratch/session/checks.log` for results.
+Omit both switches to build only. For automated checks, drop `-Manual` and keep `-AllowInput`. Click **Run app checks** and leave the desktop free. See `$scratch/session/checks.log` for results. Use one group switch per run, such as `-TabsOnly`, `-EdgesOnly`, `-PairsOnly`, `-ChoicesOnly`, `-ScrollOnly` or `-PositionOnly`.
+
+Use `-CorrectionOnly` to isolate the correction check from the full suite. A new demonstration in FindWpf changes the second step from **Match case on** to **Match case off**. Expect a new revision with zero verified uses. In FindForms, the corrected pair should yield 40 matches whether **Whole words only** starts on or off. If already on, only the second step should run. The separate **Match case on** lesson should still yield 30.
+
+`-ExtendOnly` runs separately with an empty store. After the new pair returns to FindForms, expect `caseChanges=1`, `tabChanges=1`, `wordsChanges=0` and one verified use per lesson. Stopping at **Ready · Step 2** must leave the single lesson intact. Accepting a suggestion must leave **Add a step** hidden.
 
 **ChoicesOnly** starts with an empty store. It demonstrates **Whole words only** twice with a list visible and **Match case** twice with only the options visible. Four Russian windows start at 70 matches. The two with an extra **Поиск по кругу** option run first. The destination checks for 40 matches with the list and 30 without it. The extra option must stay off. The full run also exercises earlier lessons and contested choices.
 
-[AppChecks](AppChecks.cs) supplies gesture samples directly to Replay during teaching. It changes the example control using Windows UI Automation. Applying a lesson in either direction uses the normal Replay path. The checker reads the sample apps’ own records, including ambiguous controls, loss of focus and a delayed reversal. Only the manual exercise covers the mouse input hook.
+[AppChecks](AppChecks.cs) supplies synthetic gesture samples to Replay and changes the example controls through Windows UI Automation. It applies lessons through the normal Replay path and reads each app’s own state. Only `-Manual` exercises the mouse input hook with your clicks.
 
 ## Checking the choice without a desktop
 
@@ -48,3 +64,5 @@ Two simulated users have opposite preferences. Each shows two choices with a lis
 | Compare demonstrated preferences | 16 | 0 | 0 |
 
 All four unchanged views matched with either exact lookup or comparison. Replay withheld a suggestion for ten split votes and two conflicting comparisons. The serialized examples had the same digest before and after the run. The set covers a narrow change to known controls. It measures recommendations only. It cannot establish how often Windows exposes the right control or whether an action succeeded in another app.
+
+Two regression sets check how the choice changes as examples accumulate. With a third option or a two-step lesson present, the earlier rule missed eight of nine expectations. With new manual votes, accepted suggestions and forgotten lessons, the next version missed six of eighteen. The revised comparison requires a majority to support a transfer and considers contradictory choices even before they reach a majority. The approved examples retain their own suggestion count. The check expects five recommendations and four abstentions in the first set, then ten recommendations and eight abstentions in the second.
