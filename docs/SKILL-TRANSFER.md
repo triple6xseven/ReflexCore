@@ -14,9 +14,13 @@ The [Apps panel in the Replay draft](REFLEXREPLAY.md#teach-an-action-in-one-app-
 | [Plan](../ui/ReplayAppPlan.cs) and [run](../ui/ReplayAppRun.cs) | Resolve each goal once, skip satisfied steps, observe the outcome and stop on ambiguity. A failed second step leaves the first change in place without awarding the pair a success. |
 | [Panel](../ui/ReplayAppPanel.cs) | Select the window, teach one or two steps, preview a suggestion, approve a single use or forget a lesson. |
 
-After a direct demonstration or an explicitly chosen search action, **Add a step** retains the original window and control states in memory for up to one minute. Starting the second lesson checks that the first change still holds. A fresh teaching timeout then applies. Saving requires the same first lesson revision. The ordered pair has its own history. Replaying a suggestion cannot create a new training example this way.
+After a direct demonstration or an explicitly chosen search action or Settings switch, **Add a step** retains the original window and control states in memory for up to one minute. Starting the second lesson checks that the first change still holds. A fresh teaching timeout then applies. Saving requires the same first lesson revision. The ordered pair has its own history. Replaying a suggestion cannot create a new training example this way.
 
-The two tab positions have a separate encrypted store (`replay-tab-edges-v1.bin`). Earlier drafts can continue to read `replay-apps-v1.bin`. Neither tab position takes part in suggestions. During the demonstration, the reader checks the actual click point against the header during readback. A button covering the click point can change the selection without qualifying as a demonstration.
+The two tab positions and four Settings sequences have a separate encrypted store (`replay-navigation-v1.bin`). They require explicit selection and never vote in suggestions. Earlier drafts can continue to read `replay-apps-v1.bin`. During a tab demonstration, Replay checks the click point against the header on readback. A button covering the click point can change the selection without qualifying as a demonstration.
+
+Only the Settings sequence can resolve a hidden second step. It learns a newly exposed toggle for case, whole word, regular expression or wrap. After selecting Settings, Replay waits for repeated stable readings. A candidate must belong to the selected tab or its visible native pane in the same tab group. Replay checks that relationship again before toggling and on readback. When the option is already correct, Replay leaves it alone. A partial change earns no verification.
+
+Foreground handoff requires the selected top-level window. During an Apps gesture, Windows may activate a native child pane. Replay accepts a descendant of the same root on the same thread and process. A sibling top-level window or owned dialog interrupts the run.
 
 [Windows examples](../tests/replay_apps/README.md) include different layouts, two languages and destination-side counters. Suggestions use bounded local counts. They do not update model weights.
 

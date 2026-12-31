@@ -2,8 +2,8 @@ using System.Linq;
 
 namespace ReflexCore.Studio;
 
-// Resolve a recipe against one live observation before offering it. Every
-// constituent must be unique, even the ones the user has already satisfied.
+// Only an explicitly taught Settings transition may defer binding the
+// second control. Its goal is always visible in the approved preview.
 internal sealed class ReplayAppPlan
 {
     internal readonly ReplayAppLesson Lesson;
@@ -12,7 +12,8 @@ internal sealed class ReplayAppPlan
     internal readonly string Problem;
     internal bool Pending => Problem == null && (NeedFirst || NeedSecond);
     internal ReplayAppSurface Start => NeedFirst ? First : Second;
-    internal bool StartGoal => Second == null ? Lesson.Desired : Lesson.Steps[NeedFirst ? 0 : 1].State.Value;
+    internal bool StartGoal => Lesson.Steps == null ? Lesson.Desired : Lesson.Steps[NeedFirst ? 0 : 1].State.Value;
+    internal bool Reveal => Lesson.OpensSettings && NeedFirst;
 
     static ReplayAppSurface Bind(ReplayAppSurface[] state, ReplayAppAction action, out string problem)
     {
@@ -31,7 +32,15 @@ internal sealed class ReplayAppPlan
         if (Problem != null) return;
         NeedFirst = !First.AtGoal(steps == null ? lesson.Desired : steps[0].State.Value);
         if (steps == null) return;
+        if (Reveal)
+        {
+            if (state.Any(c => c.Action == steps[1].Action))
+                Problem = "The option is already visible outside Settings. Nothing changed.";
+            return;
+        }
         Second = Bind(state, steps[1].Action, out Problem);
+        if (lesson.OpensSettings && Second != null && !Second.OnSettingsPage)
+            Problem = "The option is outside the selected Settings page.";
         NeedSecond = Second != null && !Second.AtGoal(steps[1].State.Value);
     }
 
@@ -39,6 +48,8 @@ internal sealed class ReplayAppPlan
     {
         get
         {
+            if (Reveal)
+                return $"{Lesson.Description}. After opening Settings, Replay will check for one matching option before changing it.";
             if (Second != null)
             {
                 string change = NeedFirst && NeedSecond ? "Both steps" : NeedFirst ? "Only step 1" : "Only step 2";

@@ -25,9 +25,9 @@ internal sealed partial class ReplayLab
 {
     internal static int CheckApps(string[] args)
     {
-        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--manual-edges" or
+        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--manual-edges" or "--manual-pages" or
                 "--position" or "--tabs" or "--edges" or "--pairs" or "--correction" or "--extend" or
-                "--choices" or "--scroll") || !File.Exists(args[1]) ||
+                "--choices" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
             !Directory.Exists(args[2]) || Directory.EnumerateFileSystemEntries(args[2]).Any()) return 2;
         string run = Path.GetFullPath(args[2]);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -39,7 +39,9 @@ internal sealed partial class ReplayLab
             {
                 host = new ReplayLab(Path.GetFullPath(args[1]), run, run, false, false);
                 host.Open();
-                if (args[0] is "--manual" or "--manual-edges") await host.LearnByHand(args[0] == "--manual-edges");
+                if (args[0] == "--manual") await host.LearnByHand("try-notes");
+                else if (args[0] == "--manual-edges") await host.LearnByHand("try-edges");
+                else if (args[0] == "--manual-pages") await host.LearnByHand("try-pages");
                 else
                 {
                     await host.Consent();
@@ -49,6 +51,7 @@ internal sealed partial class ReplayLab
                     else if (args[0] == "--pairs") { host.PressApp("apps"); await host.PairCases(); }
                     else if (args[0] == "--correction") { host.PressApp("apps"); await host.CorrectionCases(); }
                     else if (args[0] == "--extend") { host.PressApp("apps"); await host.ExtendCases(); }
+                    else if (args[0] == "--pages") { host.PressApp("apps"); await host.PageCases(); }
                     else if (args[0] == "--choices") { host.PressApp("apps"); await host.ProfileCases(); }
                     else if (args[0] == "--scroll") { host.PressApp("apps"); await host.ScrollCases(); }
                     else await host.AppCases();
@@ -80,7 +83,7 @@ internal sealed partial class ReplayLab
     object Apps => Get(desk, "taskPanel");
     // Let an operator demonstrate real clicks and scrolling using the same
     // two example apps. This path supplies no gesture samples or commands.
-    async Task LearnByHand(bool tabPositions)
+    async Task LearnByHand(string mode)
     {
         var panel = (Window)Get(desk, "panel");
         var examples = new List<Process>();
@@ -89,7 +92,7 @@ internal sealed partial class ReplayLab
             foreach (string name in new[] { "FindForms", "FindWpf" })
             {
                 string path = Path.Combine(scratch, name + ".json");
-                examples.Add(Process.Start(new ProcessStartInfo(Bin(name), "\"" + path + "\" " + (tabPositions ? "try-edges" : "try-notes"))
+                examples.Add(Process.Start(new ProcessStartInfo(Bin(name), "\"" + path + "\" " + mode)
                     { UseShellExecute = false, WorkingDirectory = scratch }));
                 await WaitFor(() => File.Exists(path), "example_timeout");
             }
@@ -210,25 +213,43 @@ internal sealed partial class ReplayLab
     }
 
     [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr w, ref System.Drawing.Point p);
+    [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr parent, uint command);
+
+    // On interruption classify only the owned windows. Keep other apps private.
+    string ActiveSurface()
+    {
+        var front = (IntPtr)StudioType("ReplayTarget").GetProperty("Front", Static).GetValue(null);
+        bool Is(Window w) => w != null && new System.Windows.Interop.WindowInteropHelper(w).Handle == front;
+        if (front == IntPtr.Zero) return "none";
+        if (Is((Window)Get(desk, "panel"))) return "panel";
+        if (Is((Window)Get(desk, "toast"))) return "notice";
+        if (Is(shell)) return "studio";
+        if (fixture == null || fixture.HasExited) return "closed";
+        if (fixture.MainWindowHandle == front) return "example";
+        return IsChild(fixture.MainWindowHandle, front) ? "content" : "other";
+    }
 
     async Task Teach(string kind, bool desired, string goal, string next = null, bool edge = false,
-        bool nextDesired = true)
+        bool nextDesired = true, Action beforeSecond = null)
     {
         Note("teach_" + kind + "_" + desired);
         PressApp(edge ? "teachTabEdge" : next == null ? "teachApp" : "teachPair");
         await Task.Delay(420);
         Note("focus_" + Method("ControlWindow", "Foreground", AppWindows.SelectedItem));
         await WaitFor(() => !Busy || Caption.StartsWith("Ready ·"), "wait_ready", 14000);
-        Require(Busy && Caption.StartsWith("Ready ·"), "not_armed_" + Phase());
+        if (!Busy || !Caption.StartsWith("Ready ·")) throw new InvalidDataException("not_armed_" + Phase() + "_" + ActiveSurface());
         await Gesture(kind, desired);
         if (next != null)
         {
             await WaitFor(() => !Busy || Caption.StartsWith("Ready · Step 2"), "first_timeout");
             Require(Busy, "first_failed_" + Phase());
+            beforeSecond?.Invoke();
             await Gesture(next, nextDesired);
         }
         await WaitFor(() => !Busy, "lesson_timeout", 7000);
-        Require(Caption.StartsWith("Learned · " + goal), "lesson_" + kind + "_" + Phase());
+        if (!Caption.StartsWith("Learned · " + goal))
+            throw new InvalidDataException("lesson_" + kind + "_" + Phase() + "_" + ActiveSurface());
     }
 
     async Task Gesture(string kind, bool desired)
@@ -288,8 +309,8 @@ internal sealed partial class ReplayLab
                 toggle.Toggle();
             }
         });
-        Require(Busy && Get(desk, "appRun") == run, "lesson_interrupted_" + Phase() +
-            "_front_" + Method("ControlWindow", "Foreground", item) + "_quiet_" + (InputMark() == input));
+        if (!Busy || Get(desk, "appRun") != run)
+            throw new InvalidDataException("lesson_interrupted_" + Phase() + "_" + ActiveSurface() + "_quiet_" + (InputMark() == input));
         if (!scroll) Sample(2);
     }
 
@@ -297,7 +318,7 @@ internal sealed partial class ReplayLab
     {
         var root = AutomationElement.FromHandle(hwnd);
         Require(root.Current.ProcessId == pid, "wrong_fixture");
-        if (kind is "Preview" or "Предпросмотр" or "Done" or "Маршрут")
+        if (kind is "Preview" or "Предпросмотр" or "Done" or "Маршрут" or "Settings" or "Настройки")
         {
             var items = root.FindAll(TreeScope.Descendants, new AndCondition(
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
@@ -335,7 +356,8 @@ internal sealed partial class ReplayLab
     {
         PressApp("applyApp");
         await WaitFor(() => !Busy, "apply_timeout", 16000);
-        Require(Caption.StartsWith("Verified ·") == success, "apply_" + Phase());
+        if (Caption.StartsWith("Verified ·") != success)
+            throw new InvalidDataException("apply_" + Phase() + "_" + ActiveSurface());
         Require(!((Button)Get(Apps, "applyApp")).IsEnabled, "repeated_approval");
         await Task.Delay(200);
     }
@@ -684,6 +706,13 @@ internal sealed partial class ReplayLab
             (IntPtr)Property(w, "Window") == new IntPtr(other));
         AppWindows.SelectedItem = target;
         Require(!(bool)Method("ControlWindow", "Current", target), "expected_secondary");
+        var owned = new IntPtr(other);
+        var child = GetWindow(owned, 5); // GW_CHILD
+        var siblingChild = GetWindow(fixture.MainWindowHandle, 5);
+        bool InSelectedRoot(IntPtr active) => (bool)Method("ReplayTarget", "AppFocus", target, active);
+        Require(child != IntPtr.Zero && siblingChild != IntPtr.Zero && InSelectedRoot(owned) && InSelectedRoot(child) &&
+            !InSelectedRoot(IntPtr.Zero) && !InSelectedRoot(fixture.MainWindowHandle) && !InSelectedRoot(siblingChild),
+            "focus_wrong_root");
         await Preview();
         await Apply(true);
         Require(State(other == first ? "" : ".sibling")["matches"] == 10 &&
@@ -704,6 +733,144 @@ internal sealed partial class ReplayLab
         Note("PASS search_then_preview");
     }
 
+    // The target of step two can be inspected only after the requested page is open.
+    async Task PageCases()
+    {
+        const string enable = "Open Settings → Match case · on", disable = "Open Settings → Match case · off";
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        Require(picker.Items.Count == 0, "pages_dirty_store");
+        void Check(string id, int tab, int switches, int enabled, int changes,
+            bool missing = false, bool duplicate = false, int words = 0)
+        {
+            Require(!fixture.HasExited && AppWindows.SelectedItem != null &&
+                AppWindows.SelectedItem == AppWindowFor(fixture), id + "_owner");
+            var state = State();
+            Require(state["tab"] == tab && state["tabChanges"] == switches && state["wordsVisible"] == tab &&
+                state["caseVisible"] == (missing ? 0 : tab) && state["caseOn"] == enabled &&
+                state["caseChanges"] == changes && state["matches"] == (words == 1 ? 40 : enabled == 1 ? 30 : 70) &&
+                state["wordsOn"] == words && state["wordsChanges"] == words && state["duplicateOn"] == 0 &&
+                state["duplicateChanges"] == 0 && (tab == 0 || state["hasDuplicate"] == (duplicate ? 1 : 0)), id);
+        }
+        long Reload(string label, int verified)
+        {
+            var old = picker.SelectedItem;
+            PressApp("refreshApp");
+            var saved = picker.SelectedItem;
+            Require(picker.Items.Count == 1 && saved != old && saved?.ToString() == label &&
+                (int)Property(saved, "Verified") == verified && (int)Property(saved, "Demonstrations") == 1 &&
+                (int)Property(saved, "SuggestedVerifications") == 0, "pages_credit_" + verified);
+            return (long)Property(saved, "Revision");
+        }
+        async Task Transfer(string mode, bool reverse = false)
+        {
+            bool open = mode == "pages-open", missing = mode == "pages-missing", duplicate = mode == "pages-duplicate";
+            bool success = !missing && !duplicate && mode != "pages-outside";
+            int start = mode == "pages-on" ? 1 : 0, end = success && !reverse ? 1 : 0;
+            await Choose(reverse, mode);
+            int priorCredit = (int)Property(picker.SelectedItem, "Verified");
+            long priorRevision = (long)Property(picker.SelectedItem, "Revision");
+            Check(mode + "_start", open ? 1 : 0, 0, start, 0);
+            await Preview();
+            Require(Caption.Contains(reverse ? disable : enable) &&
+                Caption.Contains(open ? "Only step 2" : "After opening Settings"), mode + "_description");
+            Check(mode + "_preview", open ? 1 : 0, 0, start, 0);
+            if (mode == "pages-outside") Require(State()["caseOutside"] == 0, "outside_visible_in_preview");
+            var applying = Apply(success);
+            // Sample the fixture's own record while the single approved run is still checking step one.
+            bool sawFirst = false;
+            while (!applying.IsCompleted && !open && start != end && !sawFirst)
+            {
+                var middle = State();
+                sawFirst = middle["tab"] == 1 && middle["tabChanges"] == 1 &&
+                    middle["caseOn"] == start && middle["caseChanges"] == 0;
+                if (!sawFirst) await Task.WhenAny(applying, Task.Delay(50));
+            }
+            await applying;
+            Require(open || start == end || sawFirst, mode + "_missing_first_step");
+            Check(mode + "_result", 1, open ? 0 : 1, end, start == end ? 0 : 1, missing, duplicate);
+            if (mode == "pages-outside") Require(State()["caseOutside"] == 1, "outside_not_exposed");
+            if (open || mode == "pages-on")
+            {
+                await Preview(false);
+                Require(Caption.StartsWith("Already set"), mode + "_repeat");
+            }
+            Require(Reload(reverse ? disable : enable, priorCredit + (success ? 1 : 0)) == priorRevision,
+                mode + "_revision");
+            Check(mode + "_reloaded", 1, open ? 0 : 1, end, start == end ? 0 : 1, missing, duplicate);
+        }
+
+        await Choose(true, "pages");
+        Check("pages_hidden", 0, 0, 0, 0);
+        await Teach("Settings", true, enable, "caseFlag", beforeSecond: () => Check("pages_ready", 1, 1, 0, 0));
+        Check("pages_demonstration", 1, 1, 1, 1);
+        var revision = Reload(enable, 0);
+        await Transfer("pages");
+        Require((int)Property(picker.SelectedItem, "Verified") == 1, "pages_first_credit");
+        Note("PASS pages_settings_then_case");
+        foreach (var mode in new[] { "pages-duplicate", "pages-missing", "pages-outside" })
+        {
+            await Transfer(mode);
+            Note("PASS " + mode + "_no_credit");
+        }
+        foreach (var mode in new[] { "pages-open", "pages-on", "pages-delay" })
+        {
+            await Transfer(mode);
+            Note("PASS " + mode);
+        }
+
+        await Choose(false, "pages-on");
+        Check("pages_reverse_hidden", 0, 0, 1, 0);
+        await Teach("Настройки", true, disable, "RespectCase", nextDesired: false,
+            beforeSecond: () => Check("pages_reverse_ready", 1, 1, 1, 0));
+        Check("pages_reverse_example", 1, 1, 0, 1);
+        var corrected = Reload(disable, 0);
+        Require(corrected > revision, "pages_reverse_revision");
+        await Transfer("pages-on", reverse: true);
+        Note("PASS pages_settings_then_case_off");
+
+        const string single = "Open Settings", extended = "Open Settings → Whole word · on";
+        object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
+        string previous = Json.Serialize(Lesson(disable));
+        await Choose(true, "pages");
+        await Teach("Settings", true, single);
+        Check("pages_single", 1, 1, 0, 0);
+        string example = Json.Serialize(Lesson(single));
+        await BeginSecond();
+        Check("pages_extend_ready", 1, 1, 0, 0);
+        await Gesture("wordFlag", true);
+        await WaitFor(() => !Busy, "pages_extend_timeout", 7000);
+        Require(Caption.StartsWith("Learned · " + extended), "pages_extend_" + Phase());
+        Check("pages_extend_example", 1, 1, 0, 0, words: 1);
+        void CheckExtension(int verified)
+        {
+            PressApp("refreshApp");
+            Require(picker.Items.Count == 3 && picker.SelectedItem == Lesson(extended) &&
+                (int)Property(Lesson(extended), "Demonstrations") == 1 &&
+                (int)Property(Lesson(extended), "Verified") == verified &&
+                Json.Serialize(Lesson(single)) == example && Json.Serialize(Lesson(disable)) == previous,
+                "pages_independent_lessons_" + verified);
+        }
+        CheckExtension(0);
+        await Choose(false, "pages");
+        await Preview();
+        Require(Caption.Contains(extended) && Caption.Contains("After opening Settings"), "pages_extend_preview");
+        Check("pages_extend_start", 0, 0, 0, 0);
+        await Apply(true);
+        Check("pages_extend_transfer", 1, 1, 0, 0, words: 1);
+        CheckExtension(1);
+        Note("PASS pages_extend_settings_then_word");
+    }
+
+    async Task BeginSecond()
+    {
+        Require(!fixture.HasExited && AppWindows.SelectedItem != null &&
+            AppWindows.SelectedItem == AppWindowFor(fixture), "extend_owner");
+        PressApp("extendApp");
+        await WaitFor(() => !Busy || Caption.StartsWith("Ready · Step 2"), "extend_ready_timeout", 14000);
+        Require(Busy && (bool)Method("ControlWindow", "Foreground", AppWindows.SelectedItem),
+            "extend_not_ready_" + Phase());
+    }
+
     // Isolated store: an accepted suggestion must not become the first step of a new example.
     async Task ExtendCases()
     {
@@ -712,15 +879,6 @@ internal sealed partial class ReplayLab
         var extend = (Button)Get(Apps, "extendApp");
         bool NoExtension() => !extend.IsVisible && Get(Apps, "appStart") == null;
         object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
-        async Task BeginSecond()
-        {
-            Require(!fixture.HasExited && AppWindows.SelectedItem != null &&
-                AppWindows.SelectedItem == AppWindowFor(fixture), "extend_owner");
-            PressApp("extendApp");
-            await WaitFor(() => !Busy || Caption.StartsWith("Ready · Step 2"), "extend_ready_timeout", 14000);
-            Require(Busy && (bool)Method("ControlWindow", "Foreground", AppWindows.SelectedItem),
-                "extend_not_ready_" + Phase());
-        }
         void CheckNote(string id, int selection, int match, int tab)
         {
             var state = State();

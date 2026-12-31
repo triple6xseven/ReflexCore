@@ -9,6 +9,8 @@ param([Parameter(Mandatory)][string]$Scratch,
       [switch]$PairsOnly,
       [switch]$CorrectionOnly,
       [switch]$ExtendOnly,
+      [switch]$PagesOnly,
+      [switch]$ManualPages,
       [switch]$ChoicesOnly,
       [switch]$ScrollOnly,
       [switch]$Manual)
@@ -36,7 +38,9 @@ Get-FileHash -LiteralPath "$root/AppChecks.exe"
 if (!$AllowInput) { Write-Output 'Built only. Use -AllowInput on a free interactive desktop to test the two owned windows.'; return }
 if (![Environment]::UserInteractive) { throw 'An interactive desktop is required.' }
 $session = [IO.Directory]::CreateDirectory("$root/session").FullName
-$mode = if ($Manual -and $EdgesOnly) { '--manual-edges' } elseif ($Manual) { '--manual' }
+$mode = if ($ManualPages -or ($Manual -and $PagesOnly)) { '--manual-pages' }
+        elseif ($Manual -and $EdgesOnly) { '--manual-edges' } elseif ($Manual) { '--manual' }
+        elseif ($PagesOnly) { '--pages' }
         elseif ($PositionOnly) { '--position' } elseif ($TabsOnly) { '--tabs' }
         elseif ($EdgesOnly) { '--edges' }
         elseif ($CorrectionOnly) { '--correction' }
@@ -47,5 +51,5 @@ $mode = if ($Manual -and $EdgesOnly) { '--manual-edges' } elseif ($Manual) { '--
 $rc = $LASTEXITCODE
 if (Test-Path -LiteralPath "$session/checks.log") { Get-Content -LiteralPath "$session/checks.log" }
 if ($rc -ne 0 -or (Get-FileHash -LiteralPath $studio).Hash -cne $studioHash) { throw "Application checks failed ($rc)." }
-if ($Manual) { Write-Output 'Manual example windows closed. Inspect their outcome records separately.' }
+if ($Manual -or $ManualPages) { Write-Output 'Manual example windows closed. Inspect their outcome records separately.' }
 else { Write-Output 'PASS owned WinForms and WPF windows with supplied gesture samples. No physical input hook tested.' }

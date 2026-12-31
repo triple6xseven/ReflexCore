@@ -10,9 +10,11 @@
 2. Pick the other window. Use **Suggest** or select the lesson and click **Preview in app**. Review the change. A preview expires after one minute.
 3. Click **Apply once**. Replay rechecks the target, asks Windows to change the control and checks the resulting state over several readings. Moving the mouse stops application. **Esc** stops the current run. A change already made can remain.
 
-**Teach two steps** starts with a search option. Wait for the second prompt, then change another search option, switch tabs or scroll to the top or bottom. Both controls must be visible to Windows from the start. Replay skips steps that are already satisfied. If step one fails its check, step two stays untouched.
+**Teach two steps** can start with a visible search option. Wait for the second prompt, then change another search option, switch tabs or scroll to the top or bottom. For this sequence, Windows must expose both controls from the start. Replay skips steps that are already satisfied. If step one fails its check, step two stays untouched.
 
-**Add a step** lets you build on a single action. Teach **Match case** or select that lesson yourself and apply it. Within a minute, click **Add a step** in the same window. Wait for **Ready · Step 2** and open the **Preview** tab. Replay saves the two steps as a separate lesson. Your original shortcut and its history stay available. The button appears only when there is a second supported control. Accepting a suggestion does not start a new lesson.
+**If the option is inside Settings**, teach Replay to open the **Settings** tab first. Wait for **Ready · Step 2**, then change an option that appeared on that page. In the next app, choose this lesson explicitly. The preview names both steps and leaves the page closed. **Apply once** opens Settings if necessary and checks the new page for one matching option. A missing, ambiguous or unrelated control stops the attempt. Settings may stay open.
+
+**Add a step** lets you build on a single action. Teach **Match case** or select that lesson yourself and apply it. Within a minute, click **Add a step** in the same window. Wait for **Ready · Step 2** and open the **Preview** tab. You can also extend **Open Settings** with a newly visible search option. Replay saves the two steps as a separate lesson. Your original shortcut and its history stay available. The button appears only when there is a second supported control. Accepting a suggestion does not start a new lesson.
 
 To correct a pair, demonstrate the same actions in the same order with the outcome you want. Replay names the replaced lesson and resets its history. A different pair, the reverse order and single actions retain their history.
 

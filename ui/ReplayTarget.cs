@@ -27,6 +27,19 @@ internal sealed class ReplayTarget : IDisposable
         GetWindowThreadProcessId(choice.Window, out uint pid) != 0 && pid == choice.Pid &&
         GetAncestor(choice.Window, 2) == choice.Window;
     internal static IntPtr Front => GetForegroundWindow();
+
+    // A native checkbox provider can temporarily activate its TabPage HWND.
+    // After the foreground handoff, accept only descendants of that exact
+    // root on its UI thread. Owned dialogs and sibling windows have other roots.
+    internal static bool AppFocus(VisionWindowSource choice, IntPtr front)
+    {
+        if (front == IntPtr.Zero || choice == null) return false;
+        if (front == choice.Window) return true;
+        if (GetAncestor(front, 2) != choice.Window) return false;
+        uint thread = GetWindowThreadProcessId(front, out uint pid);
+        return thread != 0 && pid == choice.Pid &&
+            GetWindowThreadProcessId(choice.Window, out uint rootPid) == thread && rootPid == pid;
+    }
     internal bool Held { get; private set; }
     internal int Width { get; private set; }
     internal int Height { get; private set; }
@@ -92,10 +105,10 @@ internal sealed class ReplayTarget : IDisposable
         return hash == 0 ? 1 : hash;
     }
 
-    internal ReplayStep Sample(ReplayOp op, int at, int wheel)
+    internal ReplayStep Sample(ReplayOp op, int at, int wheel, bool appGesture = false)
     {
         using var dpi = new Physical();
-        if (!Foreground || !Measure(true) || !GetCursorPos(out var p)) return null;
+        if (!(appGesture ? AppFocus(source, Front) : Foreground) || !Measure(true) || !GetCursorPos(out var p)) return null;
         int x = p.X - origin.X, y = p.Y - origin.Y;
         if ((uint)x >= Width || (uint)y >= Height) return null;
         int control = Surface(p);

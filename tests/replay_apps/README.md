@@ -19,6 +19,16 @@ Use a new scratch path for each run. **Manual** opens the Apps panel and two sam
 
 Replay checks the selected tab again about 2.6 seconds after applying the action. The notebook independently records its state in `$scratch/session/FindWpf.json`. On this first switch, expect `tab=1` and `tabChanges=1`. Inspect the note contents visually.
 
+## Open Settings and change an option that starts hidden
+
+Replace `-Manual` with `-ManualPages` in the command above and use a fresh scratch path. Both notebooks start on Home.
+
+1. Select **FindForms** and **Teach two steps**. At the first prompt click **Settings**. At **Ready · Step 2** turn on **Match case**. Wait for **Learned**.
+2. Select **FindWpf** and the learned pair. Choose **Preview in app**. The second notebook should still be on **Главная** with 70 matches.
+3. Choose **Apply once**. Wait for **Verified**. The notebook should open **Настройки**, enable **Учитывать регистр** and show 30 matches. Check both JSON records for `tabChanges=1`, `caseChanges=1`, `wordsChanges=0` and `matches=30`.
+
+Use `-AllowInput -PagesOnly` without any manual switch to check both directions, delayed controls, an already open tab, an already satisfied toggle and extending **Open Settings** with **Whole word**. A missing, duplicate or unrelated control must leave both toggles unchanged and earn no verification.
+
 ## Transfer a position without using tab names
 
 Add `-EdgesOnly` to the manual command above with a new scratch folder. Select **FindForms → Teach tab position**. Wait for **Ready**, then click **Done**. It is the rightmost of three tabs. After **Learned**, select **FindWpf** and preview the lesson. The panel should show **Tab 3 → 5 of 5** while **Лес** is still open. Choose **Apply once**. The Russian window should select **Итоги**. Its independent record uses zero-based indices, so expect `tab=4`, `tabCount=5` and `tabChanges=1`.
@@ -39,7 +49,7 @@ Preview the pair in **FindWpf** and apply it once. For the two search options, t
 
 ## Automated checks
 
-Omit both switches to build only. For automated checks, drop `-Manual` and keep `-AllowInput`. Click **Run app checks** and leave the desktop free. See `$scratch/session/checks.log` for results. Use one group switch per run, such as `-TabsOnly`, `-EdgesOnly`, `-PairsOnly`, `-ChoicesOnly`, `-ScrollOnly` or `-PositionOnly`.
+Omit both switches to build only. For automated checks, drop `-Manual` and keep `-AllowInput`. Click **Run app checks** and leave the desktop free. See `$scratch/session/checks.log` for results. Use one group switch per run. Both `-PagesOnly` and `-ExtendOnly` require separate runs with empty stores. Other groups include `-TabsOnly`, `-EdgesOnly`, `-PairsOnly`, `-ChoicesOnly`, `-ScrollOnly` and `-PositionOnly`.
 
 Use `-CorrectionOnly` to isolate the correction check from the full suite. A new demonstration in FindWpf changes the second step from **Match case on** to **Match case off**. Expect a new revision with zero verified uses. In FindForms, the corrected pair should yield 40 matches whether **Whole words only** starts on or off. If already on, only the second step should run. The separate **Match case on** lesson should still yield 30.
 

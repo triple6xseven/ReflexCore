@@ -16,26 +16,27 @@ internal enum ReplayAppAction
 internal sealed class ReplayAppStore : ReplayLocalFile<ReplayAppMemory>
 {
     internal ReplayAppStore(string folder) : base(folder, "replay-apps-v1.bin", false) { }
-    internal static ReplayLocalFile<ReplayAppMemory> For(string folder, bool tabEdges) =>
-        tabEdges ? new ReplayTabStore(folder) : new ReplayAppStore(folder);
+    internal static ReplayLocalFile<ReplayAppMemory> For(string folder, bool navigation) =>
+        navigation ? new ReplayNavigationStore(folder) : new ReplayAppStore(folder);
 
     protected override void Validate(ReplayAppMemory value)
     {
         value.Validate();
-        if (value.Entries.Any(e => e.IsTabEdge)) throw new InvalidDataException();
+        if (value.Entries.Any(e => e.IsNavigation)) throw new InvalidDataException();
     }
 }
 
-// Older readers reject the whole v1 file on seeing an unknown action.
-// The two explicit tab goals have their own revisions and never cast votes.
-internal sealed class ReplayTabStore : ReplayLocalFile<ReplayAppMemory>
+// Older readers reject the whole v1 file on seeing an unfamiliar action or pair.
+// Explicit navigation lessons have independent revisions and never cast votes.
+internal sealed class ReplayNavigationStore : ReplayLocalFile<ReplayAppMemory>
 {
-    internal ReplayTabStore(string folder) : base(folder, "replay-tab-edges-v1.bin", false) { }
+    internal ReplayNavigationStore(string folder) : base(folder, "replay-navigation-v1.bin", false) { }
 
     protected override void Validate(ReplayAppMemory value)
     {
         value.Validate();
-        if (value.Habits.Length != 0 || value.Entries.Length > 2 || value.Entries.Any(e => !e.IsTabEdge))
+        if (value.Habits.Length != 0 || value.Entries.Length > ReplayAppMemory.NavigationLimit ||
+            value.Entries.Any(e => !e.IsNavigation))
             throw new InvalidDataException();
     }
 }
@@ -67,9 +68,12 @@ internal sealed class ReplayAppLesson
     // A missing value must not silently teach "off" or "top".
     internal bool Desired => State.Value;
     internal bool IsTabEdge => Action is ReplayAppAction.LeftmostTab or ReplayAppAction.RightmostTab;
-    // Ordering and placement are explicit goals. They are never inferred from
-    // which options happened to be visible while demonstrating another action.
-    internal bool CanSuggest => !IsTabEdge && Action != ReplayAppAction.Position;
+    internal bool OpensSettings => Action == ReplayAppAction.Pair && Steps?.Length == 2 &&
+        Steps[0]?.Action == ReplayAppAction.SettingsTab && Steps[0].State == true &&
+        Steps[1]?.State != null && Search(Steps[1].Action);
+    internal bool IsNavigation => IsTabEdge || OpensSettings;
+    // Ordering, opening a page to find a setting, and placement are explicit goals.
+    internal bool CanSuggest => !IsNavigation && Action != ReplayAppAction.Position;
     internal static bool Search(ReplayAppAction action) => action is ReplayAppAction.MatchCase or ReplayAppAction.WholeWord
         or ReplayAppAction.WrapSearch or ReplayAppAction.Regex;
 
@@ -85,7 +89,8 @@ internal sealed class ReplayAppLesson
             Horizontal is >= 0 and <= 1000 && Vertical is >= 0 and <= 1000,
         ReplayAppAction.Pair => State == null && Horizontal == null && Vertical == null &&
             Steps?.Length == 2 && Steps[0] != null && Steps[1] != null && Steps[0].Action != Steps[1].Action &&
-            Search(Steps[0].Action) && Steps[0].State.HasValue && ValidStep(Steps[1].Action, Steps[1].State),
+            (OpensSettings || Search(Steps[0].Action) && Steps[0].State.HasValue &&
+                ValidStep(Steps[1].Action, Steps[1].State)),
         _ => Steps == null && Horizontal == null && Vertical == null && (IsTabEdge ? State == true : ValidStep(Action, State))
     };
 
@@ -138,8 +143,9 @@ internal sealed class ReplayAppMemory
 {
     const int Limit = 1000000;
     const int ProfileLimit = 12, VoteLimit = 3;
-    // Eleven single goals and four search options followed by one of seven distinct actions.
-    const int IntentLimit = 11 + 4 * 7;
+    internal const int NavigationLimit = 2 + 4; // Two tab edges and four options on Settings.
+    // Nine original single goals and four search options followed by one of seven distinct actions.
+    const int IntentLimit = 9 + 4 * 7 + NavigationLimit;
 
     internal sealed class Habit
     {
@@ -544,13 +550,30 @@ internal sealed class ReplayAppMemory
         storedSingle.Steps = null;
 
         var kinds = Enum.GetValues(typeof(ReplayAppAction)).Cast<ReplayAppAction>().ToArray();
+        const ReplayAppAction settings = ReplayAppAction.SettingsTab;
+        Reject(() => memory.TeachPair(settings, false, single.Action, true));
+        foreach (var otherAction in kinds.Where(a => !ReplayAppLesson.Search(a)))
+        {
+            Reject(() => memory.TeachPair(settings, true, otherAction, true));
+            if (otherAction != settings) Reject(() => memory.TeachPair(otherAction, true, single.Action, true));
+        }
         foreach (var a in kinds.Where(ReplayAppLesson.Search))
+        {
             foreach (var b in kinds.Where(b => b != a && MaskIndex(b) >= 0))
                 memory.TeachPair(a, true, b, true);
+            var opened = memory.TeachPair(settings, true, a, false, 5);
+            Check(opened.OpensSettings && opened.IsNavigation && !opened.IsTabEdge && !opened.CanSuggest &&
+                Recommend(new[] { opened }) == null && memory.Choose(new[] { opened }, 5, out _) == null);
+        }
         memory.Validate();
         var full = json.Deserialize<ReplayAppMemory>(json.Serialize(memory));
         full.Validate();
         Check(full.Version == 1 && full.Entries.Length == IntentLimit && memory.Lessons.All(full.Contains));
+        Check(full.Entries.Count(e => e.IsNavigation) == NavigationLimit);
+        var navigation = full.Entries[0];
+        navigation.Steps[1].State = null;
+        Reject(full.Validate);
+        navigation.Steps[1].State = false;
         full.Forget(full.Entries[0]);
         Check(full.Entries.Length == IntentLimit - 1 && full.Entries.All(memory.Contains));
         CheckHabits(Check, Reject);

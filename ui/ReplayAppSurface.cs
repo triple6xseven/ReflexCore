@@ -23,7 +23,9 @@ internal sealed partial class ReplayAppSurface
     readonly int[] rootId, controlId;
     readonly ControlType role;
     readonly TabBinding tab;
+    TabBinding settingsHost;
     internal bool IsTab => tab != null;
+    internal bool OnSettingsPage => settingsHost != null;
 
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint mode);
@@ -49,6 +51,7 @@ internal sealed partial class ReplayAppSurface
     internal bool Hit(int x, int y) => Enabled && area.Contains(x, y);
 
     internal bool Same(ReplayAppSurface other) => other != null && Action == other.Action && Enabled == other.Enabled &&
+        (settingsHost == null ? !other.OnSettingsPage : settingsHost.SameSelection(other.settingsHost)) &&
         source.SameWindow(other.source) && role == other.role && dpi == other.dpi &&
         client == other.client && rootId.SequenceEqual(other.rootId) && controlId.SequenceEqual(other.controlId) &&
         // The selected header can expand on selection. Its pre-dispatch bounds
@@ -74,6 +77,28 @@ internal sealed partial class ReplayAppSurface
         internal bool InGroup(TabBinding other) => other != null && group.SequenceEqual(other.group) &&
             (Order == null ? other.Order == null : Order.Same(other.Order));
         internal bool SameSelection(TabBinding other) => InGroup(other) && selected.SequenceEqual(other.selected);
+
+        // WPF nests content under the selected TabItem. Native tab controls
+        // can expose a visible page pane directly under the Tab instead.
+        internal bool Hosts(AutomationElement item, int pid)
+        {
+            bool selectedItem = false, page = false;
+            for (int depth = 0; depth < 10; depth++)
+            {
+                item = TreeWalker.ControlViewWalker.GetParent(item);
+                if (item == null || item.Current.ProcessId != pid) return false;
+                var role = item.Current.ControlType;
+                if (role == ControlType.Window || item.Current.IsOffscreen) return false;
+                if (role == ControlType.Tab) return (selectedItem || page) && group.SequenceEqual(Identity(item));
+                if (role == ControlType.TabItem)
+                {
+                    if (selectedItem || !selected.SequenceEqual(Identity(item))) return false;
+                    selectedItem = true;
+                }
+                page = role == ControlType.Pane;
+            }
+            return false;
+        }
 
         static bool InContainer(AutomationElement item, AutomationElement container, int pid)
         {
@@ -262,6 +287,7 @@ internal sealed partial class ReplayAppSurface
         using (cache.Activate()) found = root.FindAll(TreeScope.Descendants, new OrCondition(options, scrolling, tabs));
         if (found.Count > 128) throw new InvalidOperationException("Too many candidate controls.");
         var result = new List<ReplayAppSurface>();
+        var optionsFound = new List<(ReplayAppSurface Surface, AutomationElement Item)>();
         // Never skip an unreadable candidate or use occlusion to resolve ambiguity.
         foreach (AutomationElement element in found)
         {
@@ -272,8 +298,16 @@ internal sealed partial class ReplayAppSurface
                 (!surface.tab.SameSelection(other.tab) || surface.controlId.SequenceEqual(other.controlId))))
                 throw new InvalidOperationException("The tab group changed or repeated a control identity.");
             result.Add(surface);
+            if (ReplayAppLesson.Search(surface.Action)) optionsFound.Add((surface, element));
             if (surface.Action == wanted) candidate = element;
         }
+        var pages = result.Where(c => c.Action == ReplayAppAction.SettingsTab).Take(2).ToArray();
+        if (pages.Length == 1 && pages[0].Checked)
+            foreach (var option in optionsFound)
+            {
+                stop.ThrowIfCancellationRequested();
+                if (pages[0].tab.Hosts(option.Item, selected.Pid)) option.Surface.settingsHost = pages[0].tab;
+            }
         return result.ToArray();
     }
 
@@ -281,7 +315,7 @@ internal sealed partial class ReplayAppSurface
     // Check the demonstrated point against the header's transient UIA identity.
     internal bool ReceivedClick(ReplayStep click, CancellationToken stop)
     {
-        if (click == null || !IsTab || !Hit(click.X, click.Y)) return false;
+        if (click == null || !Hit(click.X, click.Y)) return false;
         using var pixels = new ReplayTarget.Physical();
         return Exposed(null, new Point(client.X + click.X, client.Y + click.Y), stop);
     }
@@ -381,7 +415,7 @@ internal sealed partial class ReplayAppSurface
     internal bool Dispatch(bool desired, uint inputMark, CancellationToken stop, ReplayAppSurface[] initial,
         ReplayAppSurface partner, int? startingProfile)
     {
-        bool Uninterrupted() => !stop.IsCancellationRequested && inputMark != 0 && ControlWindow.Foreground(source) &&
+        bool Uninterrupted() => !stop.IsCancellationRequested && inputMark != 0 && ReplayTarget.AppFocus(source, ReplayTarget.Front) &&
             !ControlWindow.Escape && ControlWindow.InputMark() == inputMark;
         object pattern;
         try
@@ -397,9 +431,13 @@ internal sealed partial class ReplayAppSurface
                 (partner?.IsTab == true && !partner.OtherOptionsStable(initial, scan)) ||
                 !OtherOptionsStable(initial, scan) || !Uninterrupted()) return false;
             var center = new Point(client.X + area.X + area.Width / 2, client.Y + area.Y + area.Height / 2);
-            if (!Exposed(candidate, center, stop) ||
-                !Unchanged(Observe(source, client, dpi, rootId, candidate, false, out pattern, tab?.Order)) ||
-                !Uninterrupted()) return false;
+            if (!Exposed(candidate, center, stop)) return false;
+            var fresh = Observe(source, client, dpi, rootId, candidate, false, out pattern, tab?.Order);
+            if (fresh == null) return false;
+            // Read the parent chain again after hit testing. A provider can
+            // reparent a control without changing its ID or screen position.
+            if (OnSettingsPage && settingsHost.Hosts(candidate, source.Pid)) fresh.settingsHost = settingsHost;
+            if (!Unchanged(fresh) || !Uninterrupted()) return false;
             if (role == ControlType.List && pattern is ScrollPattern && ListEdge(candidate, desired) is { } edge)
                 pattern = edge;
             if (Geometry(source, out var currentDpi) != client || currentDpi != dpi ||

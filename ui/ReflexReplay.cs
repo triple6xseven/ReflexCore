@@ -305,7 +305,7 @@ public sealed partial class StudioWindow
                     return;
                 }
                 var foreground = ReplayTarget.Front;
-                if (foreground != target.Window)
+                if (foreground != target.Window && !(UsingApp && ReplayTarget.AppFocus(target.Source, foreground)))
                 {
                     if (UsingApp && foreground == IntPtr.Zero)
                         Finish("Windows reported no active window. Stopped.");
@@ -445,7 +445,7 @@ public sealed partial class StudioWindow
                 else if (buttons != 0)
                 {
                     var op = buttons == 0x400 ? ReplayOp.Wheel : buttons == 2 ? ReplayOp.Release : ReplayOp.Press;
-                    if (appRun.Demonstrate(target.Sample(op, (int)clock.ElapsedMilliseconds, wheel), buttons))
+                    if (appRun.Demonstrate(target.Sample(op, (int)clock.ElapsedMilliseconds, wheel, appGesture: true), buttons))
                         Finish(appRun.Status);
                 }
                 return;
@@ -598,8 +598,8 @@ public sealed partial class StudioWindow
             if (UsingApp && taskPanel?.DropClosedApp(quick: true) == true && !appRun.Verified && !appRun.Learned)
                 message = AppWindowGone;
             if (UsingApp && appRun.Attempted && !appRun.Verified)
-                message = appRun.PairStarted ? "Could not verify both steps. Check the window. No retry." :
-                    "Could not verify the action. No retry.";
+                message = appRun.PageFailure ?? (appRun.PairStarted ? "Could not verify both steps. Check the window. No retry." :
+                    "Could not verify the action. No retry.");
             if (UsingApp) taskPanel?.ShowAppStatus(message);
             if (Exporting && panel != null) transferState.Text = message;
             Release();

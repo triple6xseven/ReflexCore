@@ -18,6 +18,7 @@ internal sealed class FindWpf : Window
     const string WrapCaption = "\u041f\u043e\u0438\u0441\u043a \u043f\u043e \u043a\u0440\u0443\u0433\u0443";
     readonly string path, mode;
     bool Simple { get { return mode == "simple" || mode == "simple-plus"; } }
+    bool SearchPages { get { return mode.StartsWith("pages", StringComparison.Ordinal); } }
     readonly Canvas page = new Canvas { Width = 540, Height = 410 };
     readonly ListBox results = new ListBox { Width = 504, Height = 272 };
     readonly TextBlock summary = new TextBlock();
@@ -35,14 +36,16 @@ internal sealed class FindWpf : Window
     {
         if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
         string mode = args.Length == 1 ? "normal" : args[1];
-        bool interactive = mode == "try-edges" || mode == "try-notes";
-        if (interactive) mode = mode == "try-edges" ? "edges" : "showcase";
+        bool interactive = mode == "try-edges" || mode == "try-notes" || mode == "try-pages";
+        if (interactive) mode = mode == "try-edges" ? "edges" : mode == "try-pages" ? "pages" : "showcase";
         switch (mode)
         {
             case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
             case "position": case "tabs": case "showcase": case "late-scroll":
             case "normal-plus": case "simple-plus": case "edges": case "edges-reorder":
             case "edges-stale": case "edges-bounce": case "edges-overlay":
+            case "pages": case "pages-on": case "pages-open":
+            case "pages-duplicate": case "pages-missing": case "pages-delay": case "pages-outside":
             case "pair-on": case "pair-loss": case "pair-break": case "simple": break;
             default: return 2;
         }
@@ -88,12 +91,13 @@ internal sealed class FindWpf : Window
             results.Items.Add(string.Format("\u0421\u0442\u0440\u043e\u043a\u0430 {0:00}    {1}", i + 1, samples[i % samples.Length]));
         if (!Simple) Place(results, 18, 42);
         words = Option("WholeToken", WordCaption, 18, 333, mode == "pair-on" || mode == "pair-loss");
-        match = Option("RespectCase", CaseCaption, 280, 333, mode == "case-on" || mode == "pair-on");
+        match = Option("RespectCase", CaseCaption, 280, 333, mode == "case-on" || mode == "pair-on" || mode == "pages-on");
         if (mode == "simple-plus" || mode == "normal-plus")
             wrap = Option("WrapSearch", WrapCaption, 18, 369, false);
         if (mode == "duplicate") AddDuplicate();
         CountMatches();
         results.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(delegate { dirty = true; }));
+        if (SearchPages) { ShowSearchPages(); return; }
         if (mode == "showcase") { ShowPages(); return; }
         revert.Tick += delegate {
             revert.Stop();
@@ -125,6 +129,68 @@ internal sealed class FindWpf : Window
             Publish();
             poll.Start();
         };
+    }
+
+    void ShowSearchPages()
+    {
+        var tabs = new TabControl { Width = 504, Height = 374, TabStripPlacement = Dock.Bottom };
+        AutomationProperties.SetAutomationId(tabs, "SearchPages");
+        var home = WorkspacePage(0, "SearchHome", "\u0413\u043b\u0430\u0432\u043d\u0430\u044f", "");
+        var settings = WorkspacePage(1, "SearchSettings", "\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438", "");
+        foreach (UIElement child in new UIElement[] { summary, results, match, words }) page.Children.Remove(child);
+        results.Width = 462;
+        home.Content = results;
+        var options = new StackPanel { Margin = new Thickness(24, 42, 24, 0) };
+        settings.Content = options;
+        options.Children.Add(summary);
+        words.Margin = new Thickness(0, 52, 0, 0);
+        match.Margin = new Thickness(0, 22, 0, 0);
+        words.HorizontalAlignment = match.HorizontalAlignment = HorizontalAlignment.Right;
+        options.Children.Add(words);
+        if (mode == "pages-outside")
+        {
+            // Reserve a strip below the tabs for a window-level option.
+            tabs.Height = 324;
+            match.Margin = new Thickness(0);
+        }
+        else if (mode != "pages-missing" && mode != "pages-delay") options.Children.Add(match);
+        if (mode == "pages-duplicate")
+        {
+            AddDuplicate();
+            page.Children.Remove(duplicate);
+            duplicate.Margin = match.Margin;
+            duplicate.HorizontalAlignment = HorizontalAlignment.Right;
+            options.Children.Add(duplicate);
+        }
+        tabs.Items.Add(home);
+        tabs.Items.Add(settings);
+        tabCode = tabs.SelectedIndex = mode == "pages-open" ? 1 : 0;
+        Place(tabs, 18, 18);
+        // A delayed page adds the actual checkbox after navigation.
+        // The missing-control variant never attaches it to the visual tree.
+        revert.Interval = TimeSpan.FromMilliseconds(450);
+        revert.Tick += delegate {
+            revert.Stop();
+            if (tabCode == 1 && match.Parent == null) options.Children.Add(match);
+            dirty = true;
+        };
+        tabs.SelectionChanged += delegate {
+            if (tabs.SelectedIndex < 0 || tabs.SelectedIndex == tabCode) return;
+            tabCode = tabs.SelectedIndex;
+            tabChanges++;
+            revert.Stop();
+            if (mode == "pages-delay" && tabCode == 1 && match.Parent == null) revert.Start();
+            if (mode == "pages-outside")
+            {
+                if (tabCode == 1) Place(match, 280, 365);
+                else page.Children.Remove(match);
+            }
+            dirty = true;
+        };
+        match.IsVisibleChanged += delegate { dirty = true; };
+        words.IsVisibleChanged += delegate { dirty = true; };
+        poll.Tick += delegate { if (dirty) Publish(); };
+        ContentRendered += delegate { Publish(); poll.Start(); };
     }
 
     static TabItem WorkspacePage(int code, string id, string caption, string text)
@@ -387,6 +453,10 @@ internal sealed class FindWpf : Window
         if (showList && first < 0) return;
         string extra = bounds == null ? "" : bounds.Fields;
         if (wrap != null) extra += ",\"wrapOn\":" + (wrap.IsChecked == true ? "1" : "0");
+        if (SearchPages) extra = string.Format(CultureInfo.InvariantCulture,
+            ",\"tab\":{0},\"tabChanges\":{1},\"caseVisible\":{2},\"wordsVisible\":{3},\"caseOutside\":{4}",
+            tabCode, tabChanges, match.IsVisible ? 1 : 0, words.IsVisible ? 1 : 0,
+            match.Parent == page && match.IsVisible ? 1 : 0);
         if (mode == "showcase")
         {
             bool shown = tabCode == 1 && previewNote.IsVisible && previewNote.ActualHeight > 0 &&

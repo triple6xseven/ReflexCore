@@ -12,6 +12,7 @@ internal sealed class FindForms : Form
 {
     readonly string path, mode;
     bool Simple { get { return mode == "simple" || mode == "simple-on" || mode == "simple-plus"; } }
+    bool SearchPages { get { return mode == "pages" || mode == "pages-on" || mode == "pages-open"; } }
     readonly Label summary = new Label();
     readonly ListBox results = new ListBox();
     readonly CheckBox match, words, wrap;
@@ -27,12 +28,13 @@ internal sealed class FindForms : Form
     {
         if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
         string mode = args.Length == 1 ? "normal" : args[1];
-        bool interactive = mode == "try-edges" || mode == "try-notes";
-        if (interactive) mode = mode == "try-edges" ? "edges" : "showcase";
+        bool interactive = mode == "try-edges" || mode == "try-notes" || mode == "try-pages";
+        if (interactive) mode = mode == "try-edges" ? "edges" : mode == "try-pages" ? "pages" : "showcase";
         switch (mode)
         {
             case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
             case "normal-plus": case "simple-plus": case "edges":
+            case "pages": case "pages-on": case "pages-open":
             case "position": case "tabs": case "showcase": case "pair-on": case "simple": case "simple-on": break;
             case "sibling": if (File.Exists(args[0] + ".sibling")) return 2; break;
             default: return 2;
@@ -69,7 +71,7 @@ internal sealed class FindForms : Form
         if (mode == "tabs") { ShowPages(); return; }
         summary.SetBounds(18, 12, 500, 26);
         Controls.Add(summary);
-        match = Option("caseFlag", "Match case", 18, mode == "case-on" || mode == "pair-on" || mode == "simple-on");
+        match = Option("caseFlag", "Match case", 18, mode == "case-on" || mode == "pair-on" || mode == "simple-on" || mode == "pages-on");
         words = Option("wordFlag", "Whole words only", 170, mode == "pair-on");
         if (mode == "simple-plus" || mode == "normal-plus")
             wrap = Option("wrapFlag", "Wrap search", 370, false);
@@ -89,6 +91,7 @@ internal sealed class FindForms : Form
         if (Simple) FormClosed += delegate { results.Dispose(); };
         else Controls.Add(results);
         CountMatches();
+        if (SearchPages) { ShowSearchPages(); return; }
         if (mode == "showcase") { ShowPages(); return; }
         revert.Tick += delegate {
             revert.Stop();
@@ -111,6 +114,37 @@ internal sealed class FindForms : Form
                 bounds = new WindowBounds(Handle, 0.10, 0.20);
                 LocationChanged += delegate { Publish(); };
             }
+            Publish();
+            poll.Start();
+        };
+    }
+
+    void ShowSearchPages()
+    {
+        Text = "Note search";
+        var tabs = new TabControl { Name = "searchPages", AccessibleName = "Note search" };
+        tabs.SetBounds(18, 18, 504, 374);
+        var home = new TabPage("Home") { Name = "searchHome", UseVisualStyleBackColor = true };
+        var settings = new TabPage("Settings") { Name = "searchSettings", UseVisualStyleBackColor = true };
+        home.Controls.Add(new Label { Text = "Search for \"fox\" in 80 notes. Change search options in Settings.",
+            AutoSize = true, Left = 14, Top = 14 });
+        results.SetBounds(14, 48, 466, 278);
+        home.Controls.Add(results);
+        settings.Controls.AddRange(new Control[] { match, words, summary });
+        match.Location = new Point(18, 32);
+        words.Location = new Point(184, 32);
+        summary.SetBounds(18, 80, 454, 26);
+        tabs.TabPages.AddRange(new[] { home, settings });
+        Controls.Add(tabs);
+        Shown += delegate {
+            tabCode = tabs.SelectedIndex = mode == "pages-open" ? 1 : 0;
+            tabs.SelectedIndexChanged += delegate {
+                if (tabs.SelectedIndex < 0 || tabs.SelectedIndex == tabCode) return;
+                tabCode = tabs.SelectedIndex;
+                tabChanges++;
+                Publish();
+            };
+            poll.Tick += delegate { Publish(); };
             Publish();
             poll.Start();
         };
@@ -242,12 +276,15 @@ internal sealed class FindForms : Form
     {
         if (mode == "position" && bounds == null) return;
         if (bounds != null) bounds.Refresh();
-        int first = Simple ? -1 : results.TopIndex;
+        int first = Simple || (SearchPages && tabCode != 0) ? -1 : results.TopIndex;
         int last = first < 0 ? -1 : Math.Min(results.Items.Count - 1,
             first + (results.ClientSize.Height - 1) / results.ItemHeight);
         string extra = bounds == null ? ",\"deactivations\":" + deactivations.ToString(CultureInfo.InvariantCulture) : bounds.Fields;
         if (wrap != null) extra += ",\"wrapOn\":" + (wrap.Checked ? "1" : "0");
         if (mode == "sibling") extra = ",\"hwnd\":" + Handle.ToInt32().ToString(CultureInfo.InvariantCulture);
+        if (SearchPages) extra = string.Format(CultureInfo.InvariantCulture,
+            ",\"tab\":{0},\"tabChanges\":{1},\"caseVisible\":{2},\"wordsVisible\":{3}",
+            tabCode, tabChanges, match.Visible ? 1 : 0, words.Visible ? 1 : 0);
         if (mode == "showcase")
         {
             if (tabCode != 0) first = last = -1;

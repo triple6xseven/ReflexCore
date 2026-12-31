@@ -46,7 +46,7 @@ internal sealed class ReplayAppPreview
 
 internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend }
 
-// Only a single demonstrated or verified search change can start a pair.
+// Only a single demonstrated or verified first action can start a pair.
 // The second gesture needs a new opt-in. The first is never dispatched again.
 internal sealed class ReplayAppStart
 {
@@ -82,16 +82,21 @@ internal sealed class ReplayAppRun : IDisposable
     bool ByTabPosition => Mode == ReplayAppMode.TeachTabEdge ||
         (Mode is ReplayAppMode.Preview or ReplayAppMode.Apply && Lesson?.IsTabEdge == true);
     internal ReplayAppPart FirstExample { get; private set; }
-    internal bool PairStarted => permission?.Plan?.Second != null && Attempted;
+    internal bool PairStarted => permission?.Plan?.Lesson.Steps != null && Attempted;
+    internal bool Navigation => Learned ? FirstExample?.Action == ReplayAppAction.SettingsTab || ByTabPosition :
+        Lesson?.IsNavigation == true;
+    internal string PageFailure { get; private set; }
+    bool pageAlreadySet;
     bool Placement => Mode == ReplayAppMode.Position ||
         (Mode is ReplayAppMode.Preview or ReplayAppMode.Apply && Lesson?.Action == ReplayAppAction.Position);
     internal bool MayMove => Placement && Attempted;
     internal bool Restoring => permission?.Restore != null;
     internal bool Suggested => permission?.Suggested == true;
     internal string PairResult => !permission.Plan.NeedFirst ? "Step 1 already set. Step 2 verified." :
-        !permission.Plan.NeedSecond ? "Step 1 verified. Step 2 already set." : "Both steps checked in order.";
+        (permission.Plan.Reveal ? pageAlreadySet : !permission.Plan.NeedSecond) ?
+            "Step 1 verified. Step 2 already set." : "Both steps checked in order.";
     readonly bool recheckingSuggestion;
-    internal int Profile => Teaching ? ReplayAppSurface.Profile(initialPair ?? before) : permission?.Profile ?? 0;
+    internal int Profile => Navigation ? 0 : Teaching ? ReplayAppSurface.Profile(initialPair ?? before) : permission?.Profile ?? 0;
     internal ReplayAppPosition Position { get; private set; }
     internal ReplayAppAction Action => Placement ? ReplayAppAction.Position : observed.Action;
     internal bool Desired { get; private set; }
@@ -109,11 +114,13 @@ internal sealed class ReplayAppRun : IDisposable
     {
         internal ReplayAppSurface[] Controls;
         internal ReplayAppPosition Placement;
-        internal bool WrongHeader;
+        internal bool WrongControl;
     }
     Task<Reading> work;
     internal Task InFlight => Mode == ReplayAppMode.Apply && !sent && work?.IsCompleted == false ? work : null;
     ReplayAppSurface[] before, initialPair;
+    ReplayAppSurface[] pageReading;
+    int pageSeenAt;
     ReplayAppSurface observed, partner;
     ReplayStep down;
     int began, lastGesture = -1, nextRead, confirmedAt = -1, attempted, progressAt;
@@ -142,13 +149,21 @@ internal sealed class ReplayAppRun : IDisposable
 
     bool End(string message) { Status = message; return true; }
 
+    static bool NewSetting(ReplayAppSurface c, ReplayAppSurface[] start, ReplayAppSurface[] page) =>
+        c.OnSettingsPage && c.Enabled && !start.Any(s => s.Action == c.Action) &&
+        page.Count(s => s.Action == c.Action) == 1;
+
+    static bool CanContinue(ReplayAppAction action, ReplayAppSurface[] start, ReplayAppSurface[] end) =>
+        action == ReplayAppAction.SettingsTab ? end.Any(c => NewSetting(c, start, end)) :
+        ReplayAppLesson.Search(action) && end.Any(c => c.Enabled && c.Action != action &&
+            end.Count(x => x.Action == c.Action) == 1 && c.StillPresent(start) &&
+            (!c.IsTab || !c.Checked && c.OtherOptionsStable(start, end)));
+
     internal ReplayAppStart Extension(ReplayAppLesson saved)
     {
         if (Mode is not (ReplayAppMode.Teach or ReplayAppMode.Apply) || Suggested || after == null ||
-            saved == null || !ReplayAppLesson.Search(saved.Action) || saved.Action != Action || Desired != saved.Desired)
+            saved == null || saved.Action != Action || Desired != saved.Desired || !CanContinue(saved.Action, before, after))
             return null;
-        if (!after.Any(c => c.Enabled && c.Action != saved.Action && after.Count(x => x.Action == c.Action) == 1 &&
-            c.StillPresent(before) && (!c.IsTab || !c.Checked && c.OtherOptionsStable(before, after)))) return null;
         var changed = after.Single(c => c.Action == saved.Action);
         return new ReplayAppStart(saved, Source, before, after, changed);
     }
@@ -203,10 +218,16 @@ internal sealed class ReplayAppRun : IDisposable
         if (hits.Length != 1 || before.Count(s => s.Action == hits[0].Action) != 1)
             return End(ByTabPosition ? "Click the leftmost or rightmost tab." : "Choose one supported option, tab or scroll area.");
         var hit = hits[0];
-        if (Mode == ReplayAppMode.TeachPair && FirstExample == null && !ReplayAppLesson.Search(hit.Action))
-            return End("Start with a search option. Nothing learned.");
+        if (Mode == ReplayAppMode.TeachPair && FirstExample == null && !ReplayAppLesson.Search(hit.Action) &&
+            hit.Action != ReplayAppAction.SettingsTab)
+            return End("Start with a search option or open Settings. Nothing learned.");
         if (hit.Action == FirstExample?.Action) return End("Show a different action for step 2.");
-        if (FirstExample != null && (!hit.StillPresent(initialPair) || hit.IsTab && !hit.OtherOptionsStable(initialPair, before)))
+        if (FirstExample?.Action == ReplayAppAction.SettingsTab)
+        {
+            if (!NewSetting(hit, initialPair, before))
+                return End("Choose a search option that appeared inside Settings.");
+        }
+        else if (FirstExample != null && (!hit.StillPresent(initialPair) || hit.IsTab && !hit.OtherOptionsStable(initialPair, before)))
             return End("Both controls must be available before step 1. Nothing learned.");
         if (hit.IsTab && hit.Checked) return End("That tab is already open. Choose a different tab.");
         if (observed != null && hit != observed) return End("Use one control per lesson.");
@@ -281,8 +302,9 @@ internal sealed class ReplayAppRun : IDisposable
             return End("A previous window is still responding. Try again later.");
         began = now;
         var token = cancel.Token;
-        var header = Teaching && observed?.IsTab == true && lastGesture >= 0 ? observed : null;
-        var click = header == null ? null : down;
+        var target = Teaching && lastGesture >= 0 && (observed?.IsTab == true ||
+            FirstExample?.Action == ReplayAppAction.SettingsTab) ? observed : null;
+        var click = target == null ? null : down;
         work = Task.Run(() =>
         {
             try
@@ -292,7 +314,7 @@ internal sealed class ReplayAppRun : IDisposable
                 {
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                     deadline.CancelAfter(3200);
-                    if (!permission.Fits(Lesson, Source) || !ReplayAppStore.For(folder, Lesson.IsTabEdge).Load().Contains(Lesson)) return null;
+                    if (!permission.Fits(Lesson, Source) || !ReplayAppStore.For(folder, Lesson.IsNavigation).Load().Contains(Lesson)) return null;
                     Interlocked.Exchange(ref attempted, 1);
                     bool ok = Placement ? permission.Position.Move(GoalX, GoalY, mark, deadline.Token, permission.Restore) :
                         observed.Dispatch(Desired, mark, deadline.Token, before, partner,
@@ -303,15 +325,30 @@ internal sealed class ReplayAppRun : IDisposable
                 var controls = ByTabPosition ? ReplayAppSurface.ReadTabEdges(Source, token) :
                     ReplayAppSurface.Read(Source, token);
                 return new Reading { Controls = controls,
-                    WrongHeader = header != null && !header.ReceivedClick(click, token) };
+                    WrongControl = target != null && !target.ReceivedClick(click, token) };
             }
             finally { Volatile.Write(ref providerBusy, 0); }
         });
         return false;
     }
 
-    // Advance only after repeated fresh reads of the previous result. A new
-    // step must use the same second control shown in the approved preview.
+    string NextInstruction => FirstExample.Action == ReplayAppAction.SettingsTab ?
+        "Ready · Step 2. Change a search option inside Settings." :
+        "Ready · Step 2. Change a different option, switch tabs or scroll to the top or bottom.";
+
+    // The Settings tab is the one transition that can reveal a new control.
+    // Wait for that page to settle, independently of the tab selection.
+    bool PageReady(ReplayAppSurface[] result, int now)
+    {
+        if (pageReading == null || !ReplayAppSurface.SameView(pageReading, result))
+        {
+            pageReading = result;
+            pageSeenAt = now;
+        }
+        return began - pageSeenAt >= 400;
+    }
+
+    // Advance only after repeated fresh reads of the previous result.
     bool AdvanceVerified(ReplayAppSurface current, ReplayAppSurface[] result, int now)
     {
         if (Mode == ReplayAppMode.TeachPair && FirstExample == null)
@@ -325,20 +362,34 @@ internal sealed class ReplayAppRun : IDisposable
             down = null;
             confirmedAt = lastGesture = -1;
             nextRead = now + 800;
-            Status = "Ready · Step 2. Change a different option, switch tabs or scroll to the top or bottom.";
+            Status = NextInstruction;
             return false;
         }
         var plan = permission?.Plan;
-        if (plan?.NeedSecond == true && observed == plan.First)
+        if (plan != null && observed == plan.First)
         {
-            before = plan.Second.IsTab ? permission.State : result;
-            partner = current;
-            observed = plan.Second;
-            Desired = Lesson.Steps[1].State.Value;
-            confirmedAt = -1;
-            sent = false;
-            Status = "Step 1 verified. Checking step 2…";
-            return Start(now, true);
+            if (plan.Reveal)
+            {
+                plan = new ReplayAppPlan(Lesson, result);
+                if (plan.Problem != null || plan.NeedFirst)
+                {
+                    if (now - lastGesture < 4500 && !result.Any(c => c.Action == Lesson.Steps[1].Action)) return false;
+                    PageFailure = "Settings opened. No unique available option on that page. Step 2 was skipped.";
+                    return End(PageFailure);
+                }
+                pageAlreadySet = !plan.NeedSecond;
+            }
+            if (plan.NeedSecond)
+            {
+                before = plan.Second.IsTab ? permission.State : result;
+                partner = current;
+                observed = plan.Second;
+                Desired = Lesson.Steps[1].State.Value;
+                confirmedAt = -1;
+                sent = false;
+                Status = "Step 1 verified. Checking step 2…";
+                return Start(now, true);
+            }
         }
         Learned = Teaching;
         Verified = !Teaching;
@@ -385,7 +436,7 @@ internal sealed class ReplayAppRun : IDisposable
         {
             if (reading == null)
             {
-                if (permission.Plan?.Second == null || !permission.Plan.NeedFirst || observed == permission.Plan.First)
+                if (permission.Plan?.Lesson.Steps == null || !permission.Plan.NeedFirst || observed == permission.Plan.First)
                     Volatile.Write(ref attempted, 0);
                 return End("The target or input changed. Preview again.");
             }
@@ -404,7 +455,7 @@ internal sealed class ReplayAppRun : IDisposable
             if (Mode == ReplayAppMode.Extend)
             {
                 // The offer was accepted on time. Teaching now has its own idle deadline.
-                if (prior?.Matches(Lesson, Source) != true || !ReplayAppLesson.Search(Lesson.Action) ||
+                if (prior?.Matches(Lesson, Source) != true || !CanContinue(Lesson.Action, prior.Before, result) ||
                     !ReplayAppSurface.SameView(prior.After, result) || !prior.Changed.StillPresent(result))
                     return End("Step 1 changed. Show both steps to teach a new pair.");
                 initialPair = prior.Before;
@@ -412,13 +463,14 @@ internal sealed class ReplayAppRun : IDisposable
                 FirstExample = new ReplayAppPart { Action = Lesson.Action, State = Lesson.State };
             }
             if (result.Length == 0) return End("No supported option, tab or vertical scroll area is visible here.");
-            if (Mode == ReplayAppMode.TeachPair && !result.Any(c => ReplayAppLesson.Search(c.Action)))
-                return End("Show a search option first. None is visible in this window.");
+            if (Mode == ReplayAppMode.TeachPair && !result.Any(c => c.Enabled && (ReplayAppLesson.Search(c.Action) ||
+                c.Action == ReplayAppAction.SettingsTab && !c.Checked)))
+                return End("Show a search option or the Settings tab first.");
             before = result;
             progressAt = now;
             nextRead = now + 800;
-            Status = Mode == ReplayAppMode.Extend ? "Ready · Step 2. Change a different option, switch tabs or scroll to the top or bottom." :
-                Mode == ReplayAppMode.TeachPair ? "Ready · Step 1. Change one search option and wait for step 2." :
+            Status = Mode == ReplayAppMode.Extend ? NextInstruction :
+                Mode == ReplayAppMode.TeachPair ? "Ready · Step 1. Change one search option or open Settings." :
                 ByTabPosition ? "Ready · Click the leftmost or rightmost tab. Choose a different tab from the current one." :
                 "Ready · Click a search option, switch tabs or scroll to the top or bottom.";
             return false;
@@ -433,7 +485,7 @@ internal sealed class ReplayAppRun : IDisposable
             return false;
         }
         if (teaching && began <= lastGesture) return false;
-        if (reading.WrongHeader) return End("The click did not match the visible tab. Nothing learned.");
+        if (reading.WrongControl) return End("The click did not match the visible control. Nothing learned.");
         var action = Action;
         var matches = result.Where(s => s.Action == action).ToArray();
         if (matches.Length != 1)
@@ -459,6 +511,16 @@ internal sealed class ReplayAppRun : IDisposable
         nextRead = now + 180;
         if (current.AtGoal(Desired))
         {
+            if (action == ReplayAppAction.SettingsTab &&
+                (Mode == ReplayAppMode.TeachPair && FirstExample == null || permission?.Plan?.Reveal == true))
+            {
+                bool ready = PageReady(result, now);
+                if (!ready || Teaching && !CanContinue(action, before, result))
+                {
+                    Status = "Settings opened. Checking the available search options…";
+                    return now - lastGesture > 5000 && End("No stable search option appeared in Settings.");
+                }
+            }
             // A delayed UI tick is not an additional observation. Require a
             // fresh read that began near the end of the observation window.
             if (confirmedAt < 0) { confirmedAt = now; return false; }

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Teach a search option inside Settings](tests/replay_apps/README.md#open-settings-and-change-an-option-that-starts-hidden)** in the Windows draft. Replay can now open the matching tab in another app and find an option that only appears there. The preview shows both steps before you approve. A native child panel taking focus no longer cancels the lesson.
+
 - **[Teach Replay an action in one Windows app and use it in another](docs/REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another)** in the draft branch. Use **Add a step** to extend an existing search action while keeping the original. Replay can also find the leftmost or rightmost tab when names and counts change. Correcting a pair resets only its history. Conflicting examples can block a suggestion. Closing the target cancels its preview. [Try it with two local notebooks](tests/replay_apps/README.md).
 
 - **[Replay keeps up to three report checks](docs/REFLEXREPLAY.md#learn-from-your-choices)** in the Windows draft. A new reference selects the check by column count for review. Each ordered rule has separate file preferences, so choosing the largest price list can coexist with choosing the newest build report. Refresh pending suggestions across both panels when the underlying lesson changes. [Results with five Windows jobs and three orders files](tests/replay_export/RESULTS.md#keeping-a-second-report-check).

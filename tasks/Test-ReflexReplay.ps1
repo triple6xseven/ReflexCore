@@ -240,39 +240,53 @@ try {
     if ($kept.Entries.Count -ne 1 -or $kept.Entries[0].Action -ne $case -or $kept.Habits.Count -ne 1 -or
         (Test-Path -LiteralPath (Join-Path $dir 'replay-apps-v1.bin.previous'))) { throw 'Wrong app lesson retained.' }
 
-    # Keep the older v1 file readable and byte-identical across tab changes.
+    # Keep the published app file readable and byte-identical across navigation changes.
     $appFile = Join-Path $dir 'replay-apps-v1.bin'
-    $tabFile = Join-Path $dir 'replay-tab-edges-v1.bin'
+    $navFile = Join-Path $dir 'replay-navigation-v1.bin'
     $appHash = (Get-FileHash -LiteralPath $appFile).Hash
-    $tabs = Invoke-ReplayMember $appStore For @($dir,$true)
-    $edges = Invoke-ReplayMember $tabs Load
-    if ($edges.Sequence -ne 0 -or $edges.Entries.Count -ne 0 -or (Test-Path -LiteralPath $tabFile)) {
-        throw 'Tab lessons did not start independently.'
+    $navStore = Invoke-ReplayMember $appStore For @($dir,$true)
+    $navigation = Invoke-ReplayMember $navStore Load
+    if ($navigation.Sequence -ne 0 -or $navigation.Entries.Count -ne 0 -or (Test-Path -LiteralPath $navFile)) {
+        throw 'Navigation lessons did not start independently.'
     }
+    $settings = [Enum]::Parse($kind,'SettingsTab')
+    $wrap = [Enum]::Parse($kind,'WrapSearch')
+    $pair = Invoke-ReplayMember $navigation TeachPair @($settings,$true,$wrap,$true,5)
+    Assert-Rejected { Invoke-ReplayMember $second Save @($navigation) }
+    $ordinary = New-ReplayObject ReplayAppMemory
+    [void](Invoke-ReplayMember $ordinary TeachPair @($case,$true,$settings,$true,0))
+    Assert-Rejected { Invoke-ReplayMember $navStore Save @($ordinary) }
+    Assert-Rejected { Invoke-ReplayMember $navigation Confirm @($pair,5,$true) }
+    Invoke-ReplayMember $navigation Confirm @($pair,5,$false)
+    [void](Invoke-ReplayMember $navigation TeachPair @($settings,$true,$wrap,$true,5))
     $left = [Enum]::Parse($kind,'LeftmostTab')
     $right = [Enum]::Parse($kind,'RightmostTab')
-    [void](Invoke-ReplayMember $edges Teach @($left,$true,5))
-    [void](Invoke-ReplayMember $edges Teach @($right,$true,773))
-    Assert-Rejected { Invoke-ReplayMember $second Save @($edges) }
-    Assert-Rejected { Invoke-ReplayMember $tabs Save @($kept) }
-    Invoke-ReplayMember $tabs Save @($edges)
-    $tabReader = New-ReplayObject ReplayTabStore @($dir)
-    $reopened = Invoke-ReplayMember $tabReader Load
-    if ($reopened.Sequence -ne 2 -or $reopened.Entries.Count -ne 2 -or $reopened.Habits.Count -ne 0 -or
-        $reopened.Entries[0].Action -ne $right -or $reopened.Entries[1].Action -ne $left) {
-        throw 'Tab lessons did not survive reloading.'
+    [void](Invoke-ReplayMember $ordinary Teach @($left,$true,0))
+    Assert-Rejected { Invoke-ReplayMember $second Save @($ordinary) }
+    [void](Invoke-ReplayMember $navigation Teach @($left,$true,5))
+    [void](Invoke-ReplayMember $navigation Teach @($right,$true,773))
+    Invoke-ReplayMember $navStore Save @($navigation)
+    $navReader = New-ReplayObject ReplayNavigationStore @($dir)
+    $reopened = Invoke-ReplayMember $navReader Load
+    $savedPair = $reopened.Entries[2]
+    if ($reopened.Sequence -ne 4 -or $reopened.Entries.Count -ne 3 -or $reopened.Habits.Count -ne 0 -or
+        $reopened.Entries[0].Action -ne $right -or $reopened.Entries[1].Action -ne $left -or
+        $savedPair.Steps[0].Action -ne $settings -or $savedPair.Steps[0].State -ne $true -or
+        $savedPair.Steps[1].Action -ne $wrap -or $savedPair.Steps[1].State -ne $true -or
+        $savedPair.Demonstrations -ne 2 -or $savedPair.Verified -ne 1 -or $savedPair.SuggestedVerifications -ne 0) {
+        throw 'Navigation lessons or their evidence did not survive reloading.'
     }
     Invoke-ReplayMember $reopened Forget @($reopened.Entries[0])
-    Invoke-ReplayMember $tabReader Save @($reopened)
-    Assert-Rejected { Invoke-ReplayMember $tabs Save @($edges) }
-    $remaining = Invoke-ReplayMember $tabs Load
+    Invoke-ReplayMember $navReader Save @($reopened)
+    Assert-Rejected { Invoke-ReplayMember $navStore Save @($navigation) }
+    $remaining = Invoke-ReplayMember $navStore Load
     $oldReader = Invoke-ReplayMember $appStore For @($dir,$false)
     $unchanged = Invoke-ReplayMember $oldReader Load
-    if ($remaining.Entries.Count -ne 1 -or $remaining.Entries[0].Action -ne $left -or
-        $remaining.Sequence -ne 2 -or $remaining.Habits.Count -ne 0 -or
-        !(Test-Path -LiteralPath $tabFile -PathType Leaf) -or (Test-Path -LiteralPath "$tabFile.previous") -or
+    if ($remaining.Entries.Count -ne 2 -or $remaining.Entries[0].Action -ne $left -or
+        $remaining.Sequence -ne 4 -or $remaining.Habits.Count -ne 0 -or
+        !(Test-Path -LiteralPath $navFile -PathType Leaf) -or (Test-Path -LiteralPath "$navFile.previous") -or
         $unchanged.Sequence -ne $kept.Sequence -or $unchanged.Entries[0].Action -ne $case -or
-        (Get-FileHash -LiteralPath $appFile).Hash -cne $appHash) { throw 'Tab and app histories overlapped.' }
+        (Get-FileHash -LiteralPath $appFile).Hash -cne $appHash) { throw 'Navigation and app histories overlapped.' }
 
     $probe = Join-Path $PSScriptRoot '../tests/replay_apps/Test-PreferenceTransfer.ps1'
     $evidence = & $probe -Assembly $Assembly | ConvertFrom-Json
@@ -283,7 +297,7 @@ finally {
     if ((Resolve-Path -LiteralPath $dir).ProviderPath -ieq (Join-Path $root $leaf) -and
         !((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         foreach ($name in 'replay-v1.bin','replay-v1.bin.previous','replay-apps-v1.bin','replay-apps-v1.bin.previous',
-                          'replay-tab-edges-v1.bin','replay-tab-edges-v1.bin.previous','sample.txt','export.txt') {
+                          'replay-navigation-v1.bin','replay-navigation-v1.bin.previous','sample.txt','export.txt') {
             $item = Join-Path $dir $name
             if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
         }
