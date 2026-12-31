@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Teach a search option in Windows Find and use it in another program](tests/replay_apps/README.md#try-windows-find)** in the Replay draft. The picker distinguishes a standard dialog from its owner. After an interrupted check, **Check result** reads the original option without toggling it again or crediting the attempt.
+
 - **[Teach a preference and correct it across two apps](tests/replay_apps/README.md#teach-a-preference-and-correct-it)** in the Replay draft. Try `-ManualChoices` to see how showing or hiding results changes the suggestion. Replay now rechecks controls that arrive late and rejects a lesson when a different button covers the option you clicked.
 
 - **[Suggest a learned search choice in a simpler window](docs/REFLEXREPLAY.md)** in the Replay draft. When one control is missing, Replay checks whether you made the same choices across its different states and explains the comparison before you apply it.

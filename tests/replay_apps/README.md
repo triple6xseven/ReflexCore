@@ -11,6 +11,18 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Try Windows Find
+
+Replace `-Manual` above with `-ManualWindows`. One notebook uses the standard [Windows Find dialog](https://learn.microsoft.com/en-us/windows/win32/dlgbox/find-and-replace-dialog-boxes). The other uses a Russian WPF search panel. The sample query is **fox**. Leave it unchanged.
+
+1. Click **Find Next** in the Windows dialog. The notebook should report **7 of 8** matches. In Replay select **(dialog) FindForms**, not the window displaying the count.
+2. Click **Teach one action**. After **Ready**, check **Match case** in the dialog. After **Learned**, click **Find Next** again. Expect **3 of 8**.
+3. Choose **FindWpf** in Replay. Click **Suggest**, review **Match case · on**, then **Apply once**. Wait for the check to finish before moving the mouse. The other notebook should go from **70 to 30** matches.
+4. With **FindWpf** still selected, teach **Только слово целиком** the same way. Leave the first checkbox alone. Expect **10** matches.
+5. Return to **(dialog) FindForms** and request a suggestion. Apply **Whole word · on** once, then use **Find Next**. Expect **1 of 8** with both options on. Preview the lesson again. It should say **Already set**.
+
+The Windows count changes only on **Find Next**. The host reads the flags sent by Windows and counts the sample words independently of Replay. Replay checks the option in the interface. It does not read the count. If the check is interrupted, try **Check result** before doing anything else. This only reads the option and leaves history unchanged. Windows labels must be supported by Replay. Closing the exercise discards the lesson.
+
 ## Teach a preference and correct it
 
 Replace `-Manual` above with `-ManualChoices` in a fresh scratch folder. The English WinForms and Russian WPF examples both start at **70** matching lines. The Russian one adds a third option, **Поиск по кругу**. Leave it off. This exercise starts with empty memory each time.

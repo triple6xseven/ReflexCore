@@ -27,7 +27,7 @@ internal sealed partial class ReplayLab
     {
         if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
                 "--position" or "--tabs" or "--edges" or "--pairs" or "--correction" or "--extend" or
-                "--choices" or "--manual-choices" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
+                "--choices" or "--manual-choices" or "--manual-windows" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
             !Directory.Exists(args[2]) || Directory.EnumerateFileSystemEntries(args[2]).Any()) return 2;
         string run = Path.GetFullPath(args[2]);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -44,6 +44,7 @@ internal sealed partial class ReplayLab
                 else if (args[0] == "--manual-pages") await host.LearnByHand("try-pages");
                 else if (args[0] == "--manual-direct") await host.LearnByHand("try-pages", "try-direct");
                 else if (args[0] == "--manual-choices") await host.LearnByHand("try-choices");
+                else if (args[0] == "--manual-windows") await host.LearnByHand("try-windows", "try-choices");
                 else
                 {
                     await host.Consent();
@@ -102,7 +103,7 @@ internal sealed partial class ReplayLab
             if (!panel.IsVisible) return;
             PressApp("apps");
             // Both teaching windows are on the left. Keep their options visible.
-            if (mode == "try-choices")
+            if (mode is "try-choices" or "try-windows")
                 new WindowBounds(new System.Windows.Interop.WindowInteropHelper(panel).Handle, 0.97, 0.50);
             panel.Activate();
             var closed = new TaskCompletionSource<bool>();
@@ -1265,6 +1266,22 @@ internal sealed partial class ReplayLab
         await Preview(false);
         Require(Caption.StartsWith("Already set") && State()["caseChanges"] == 1, "already");
         Note("PASS no_repeat");
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        var preview = (Button)Get(Apps, "previewApp");
+        int verified = (int)Property(picker.SelectedItem, "Verified");
+        await Choose(false);
+        await Preview();
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || Caption.StartsWith("Sent once.") && State()["caseChanges"] == 1, "wait_after_dispatch");
+        Require(Busy, "interrupted_too_late");
+        PressApp("stopApp");
+        Require(!Busy && Caption.StartsWith("Could not verify") && Caption.Contains("Stopped") &&
+            (string)preview.Content == "Check result" && !((Button)Get(Apps, "applyApp")).IsEnabled, "offer_check");
+        await Preview(false);
+        Require(Caption.StartsWith("Already set") && Caption.Contains("History unchanged") &&
+            State()["matches"] == 30 && State()["caseChanges"] == 1 && (string)preview.Content == "Preview in app" &&
+            (int)Property(picker.SelectedItem, "Verified") == verified, "interrupted_readback");
+        Note("PASS interrupted_one_change_no_credit");
         await Choose(false, "duplicate");
         await Preview(false);
         Require(Caption.StartsWith("More than") && State()["caseChanges"] == 0, "ambiguous");
@@ -1288,6 +1305,12 @@ internal sealed partial class ReplayLab
         await Preview();
         await Apply(false);
         Require(State()["caseChanges"] == 2 && State()["matches"] == 70, "revert_effect");
+        Require((string)preview.Content == "Check result", "revert_offer");
+        await Preview(false);
+        Require(Caption.StartsWith("Not set") && State()["caseChanges"] == 2 &&
+            (int)Property(picker.SelectedItem, "Verified") == verified, "revert_readback");
+        await Preview();
+        Require(State()["caseChanges"] == 2, "revert_fresh_preview");
         Note("PASS revert");
         await Choose(false, "case-on");
         await Teach("RespectCase", false, "Match case");

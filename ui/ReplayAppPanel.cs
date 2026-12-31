@@ -63,6 +63,7 @@ public sealed partial class StudioWindow
             ReplayAppStart appStart;
             ReplayLocalFile<ReplayAppMemory> appStore, navigationStore;
             ReplayAppPreview appPreview;
+            ReplayAppSurface optionToCheck;
             long suggestedRevision;
             readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromSeconds(1) };
             bool appReady, changingApp;
@@ -117,7 +118,6 @@ public sealed partial class StudioWindow
                 extendApp.Visibility = Visibility.Collapsed;
                 Space(card, Row(appCounts, extendApp), 5);
                 previewApp = desk.Button("Preview in app", () => RunApp(ReplayAppMode.Preview));
-                previewApp.ToolTip = "If a search option is hidden, Replay can use a separate Open Settings lesson. Review both steps here.";
                 suggestApp = desk.Button("Suggest", () => RunApp(ReplayAppMode.Suggest));
                 suggestApp.ToolTip = "Use recent choices with similar controls, then verified manual choices and examples. A suggestion never starts an action.";
                 applyApp = desk.Button("Apply once", () => RunApp(ReplayAppMode.Apply), true);
@@ -132,8 +132,15 @@ public sealed partial class StudioWindow
             }
 
             internal void ShowAppStatus(string text) => appStatus.Text = text;
+            internal bool OfferResultCheck(ReplayAppRun run)
+            {
+                if (!InApps || !ReferenceEquals(SelectedSkill, run.Lesson) || !run.Source.SameWindow(SelectedApp)) return false;
+                optionToCheck = run.UnconfirmedOption;
+                return optionToCheck != null;
+            }
             void ClearAppPreview()
             {
+                optionToCheck = null;
                 appExpiry.Stop();
                 if (appPreview == null && appStart == null) return;
                 appStart = null;
@@ -245,6 +252,10 @@ public sealed partial class StudioWindow
                 var skill = SelectedSkill;
                 appSkills.IsEnabled = forgetApp.IsEnabled = idle && appReady && skill != null;
                 previewApp.IsEnabled = selected && skill != null;
+                previewApp.Content = optionToCheck == null ? "Preview in app" : "Check result";
+                previewApp.ToolTip = optionToCheck == null ?
+                    "If a search option is hidden, Replay can use a separate Open Settings lesson. Review both steps here." :
+                    "Read the original option again without sending input or counting a verified change.";
                 suggestApp.IsEnabled = selected && appSkills.Items.Cast<ReplayAppLesson>().Any(e => e.CanSuggest);
                 applyApp.IsEnabled = selected && skill != null && appPreview?.Fits(skill, SelectedApp) == true;
                 extendApp.IsEnabled = selected && appStart?.Fits(skill, SelectedApp) == true;
@@ -310,6 +321,7 @@ public sealed partial class StudioWindow
                 var skill = SelectedSkill;
                 var preview = appPreview;
                 var start = appStart;
+                var recheck = optionToCheck;
                 ClearAppPreview();
                 if (!RefreshSelection(mode)) { RefreshApps(); return; }
                 ReplayAppLesson[] examples = null;
@@ -331,7 +343,7 @@ public sealed partial class StudioWindow
                     catch (Exception) { appStatus.Text = "Could not read the lesson. Refresh and preview again."; RefreshApps(); return; }
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
-                    mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start);
+                    mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();
                 RefreshApps();

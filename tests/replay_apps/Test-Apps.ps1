@@ -13,6 +13,7 @@ param([Parameter(Mandatory)][string]$Scratch,
       [switch]$ManualPages,
       [switch]$ManualDirect,
       [switch]$ManualChoices,
+      [switch]$ManualWindows,
       [switch]$ChoicesOnly,
       [switch]$ScrollOnly,
       [switch]$Manual)
@@ -40,7 +41,8 @@ Get-FileHash -LiteralPath "$root/AppChecks.exe"
 if (!$AllowInput) { Write-Output 'Built only. Use -AllowInput on a free interactive desktop to test the two owned windows.'; return }
 if (![Environment]::UserInteractive) { throw 'An interactive desktop is required.' }
 $session = [IO.Directory]::CreateDirectory("$root/session").FullName
-$mode = if ($ManualChoices) { '--manual-choices' }
+$mode = if ($ManualWindows) { '--manual-windows' }
+        elseif ($ManualChoices) { '--manual-choices' }
         elseif ($ManualDirect) { '--manual-direct' }
         elseif ($ManualPages -or ($Manual -and $PagesOnly)) { '--manual-pages' }
         elseif ($Manual -and $EdgesOnly) { '--manual-edges' } elseif ($Manual) { '--manual' }

@@ -36,15 +36,17 @@ internal sealed partial class ReplayTarget
             content.ProcessName);
     }
 
-    // Distinguish two apps hosted by the same frame process in the picker.
-    // Display the process name without inspecting window titles. The label
-    // is never authority for a gesture or a substitute for re-reading UIA.
+    // Distinguish a standard Win32 dialog from its owner, and packaged
+    // apps sharing a host. Never inspect window titles or bind by label.
     internal static VisionWindowSource AppChoice(VisionWindowSource source)
     {
         const string host = "ApplicationFrameHost";
-        if (!source.Label.StartsWith(host + " ", StringComparison.OrdinalIgnoreCase)) return source;
         try
         {
+            if (!source.Label.StartsWith(host + " ", StringComparison.OrdinalIgnoreCase))
+                return !source.Label.StartsWith("(dialog) ", StringComparison.Ordinal) && ClassName(source.Window) == "#32770" ?
+                    new VisionWindowSource(source.Pid, source.Window, source.CreationFileTime, "(dialog) " + source.Label) :
+                    source;
             var content = FrameContent(source);
             if (content != null)
                 return new VisionWindowSource(source.Pid, source.Window, source.CreationFileTime,

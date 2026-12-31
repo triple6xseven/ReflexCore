@@ -117,6 +117,11 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool Verified { get; private set; }
     internal string Status { get; private set; }
     internal bool Attempted => Volatile.Read(ref attempted) != 0;
+    // Keep only the identity of this option after an interrupted check.
+    // No dispatch permission or evidence of who changed it survives.
+    internal ReplayAppSurface UnconfirmedOption => Attempted && !Verified &&
+        permission?.Plan?.TwoSteps == false && ReplayAppLesson.Search(Lesson.Action) ? permission.Plan.Start : null;
+    readonly ReplayAppSurface recheck;
 
     static int providerBusy;
     internal static bool DispatchPending => Volatile.Read(ref providerBusy) == 2;
@@ -143,7 +148,8 @@ internal sealed class ReplayAppRun : IDisposable
 
     internal ReplayAppRun(ReplayAppMode mode, VisionWindowSource source,
                           ReplayAppLesson lesson, ReplayAppPreview preview, string folder,
-                          ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start)
+                          ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start,
+                          ReplayAppSurface recheck = null)
     {
         Mode = mode;
         Source = source;
@@ -151,10 +157,12 @@ internal sealed class ReplayAppRun : IDisposable
         this.examples = examples;
         this.memory = memory;
         this.recheckingSuggestion = recheckingSuggestion;
+        this.recheck = mode == ReplayAppMode.Preview ? recheck : null;
         prior = mode is ReplayAppMode.Extend or ReplayAppMode.Preview ? start : null;
         permission = mode == ReplayAppMode.Apply ? preview : null;
         this.folder = folder;
-        Status = mode == ReplayAppMode.Position ? "Checking the window position…" :
+        Status = this.recheck != null ? "Reading the current option. No input will be sent." :
+            mode == ReplayAppMode.Position ? "Checking the window position…" :
             Teaching ? "Reading the starting state. Wait for Ready." :
             mode == ReplayAppMode.Suggest ? "Checking which learned actions fit this window…" :
             mode == ReplayAppMode.Preview ? "Looking for the same action…" : "Checking the selected control…";
@@ -190,6 +198,14 @@ internal sealed class ReplayAppRun : IDisposable
     bool Offer(ReplayAppSurface[] controls)
     {
         before = controls;
+        if (recheck != null)
+        {
+            var matches = controls.Where(c => c.Action == Lesson.Action).Take(2).ToArray();
+            if (matches.Length != 1 || !recheck.Same(matches[0]))
+                return End("The original option is no longer identifiable. Nothing sent.");
+            return End((matches[0].AtGoal(Lesson.Desired) ? "Already set" : "Not set") +
+                $" · {Lesson.Description}. Read only. History unchanged.");
+        }
         int profile = ReplayAppSurface.Profile(controls);
         bool suggesting = Mode == ReplayAppMode.Suggest, familiar = false;
         ReplayAppAction? omitted = null;
@@ -456,7 +472,10 @@ internal sealed class ReplayAppRun : IDisposable
         if (now - began > 3500 || work.Status != TaskStatus.RanToCompletion)
         {
             var failure = work.Exception?.GetBaseException();
-            return End(Attempted ? "Could not verify the action. No retry." : Placement ?
+            if (Attempted)
+                return End(now - began > 3500 ? "The app timed out." :
+                    sent ? "Windows could not read the controls." : "Windows did not confirm the command.");
+            return End(Placement ?
                 "Choose a restored window fully inside one desktop work area." : ByTabPosition ?
                 ReplayAppSurface.TabHint(failure) : "Could not read the selected controls.");
         }
@@ -472,7 +491,7 @@ internal sealed class ReplayAppRun : IDisposable
             }
             sent = true;
             Status = PairStarted ? (observed == permission.Plan.First ? "Checking step 1…" : "Checking step 2…") :
-                "Sent once. Checking the result…";
+                "Sent once. Keep the pointer still for about 3 seconds…";
             lastGesture = now;
             nextRead = now + 150;
             return false;
@@ -483,7 +502,7 @@ internal sealed class ReplayAppRun : IDisposable
         // before ranking, or when the initial provider tree was empty.
         // Never resubmit input or restart a demonstration after Ready.
         if (before == null && (Teaching || Passive) && !ByTabPosition &&
-            (Mode == ReplayAppMode.Suggest || result.Length == 0 || initialReads != 0))
+            (Mode == ReplayAppMode.Suggest || recheck != null || result.Length == 0 || initialReads != 0))
         {
             const int interval = 180;
             bool stable = ViewStable(result, now, interval);

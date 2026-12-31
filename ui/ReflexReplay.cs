@@ -441,7 +441,8 @@ public sealed partial class StudioWindow
             if (!Busy || !listening || (!motion && buttons == 0)) return;
             if (UsingApp)
             {
-                if (Mouse.StopKey || Mouse.Modified || !appRun.Teaching) Stop();
+                if (Mouse.StopKey || Mouse.Modified) Stop();
+                else if (!appRun.Teaching) Finish("Pointer input stopped the check.");
                 else if (buttons != 0)
                 {
                     var op = buttons == 0x400 ? ReplayOp.Wheel : buttons == 2 ? ReplayOp.Release : ReplayOp.Press;
@@ -600,9 +601,12 @@ public sealed partial class StudioWindow
             bool report = role != Remember && !Exporting && !UsingApp && !dispatched;
             if (UsingApp && taskPanel?.DropClosedApp(quick: true) == true && !appRun.Verified && !appRun.Learned)
                 message = AppWindowGone;
-            if (UsingApp && appRun.Attempted && !appRun.Verified)
-                message = appRun.PageFailure ?? (appRun.PairStarted ? "Could not verify both steps. Check the window. No retry." :
-                    "Could not verify the action. No retry.");
+            else if (UsingApp && appRun.Attempted && !appRun.Verified && appRun.PageFailure == null)
+            {
+                var subject = appRun.PairStarted ? "both steps" : "the action";
+                var followUp = taskPanel?.OfferResultCheck(appRun) == true ? " Use Check result to read it again." : "";
+                message = $"Could not verify {subject}. {message}{followUp}";
+            }
             if (UsingApp) taskPanel?.ShowAppStatus(message);
             if (Exporting && panel != null) transferState.Text = message;
             Release();

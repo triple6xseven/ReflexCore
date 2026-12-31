@@ -10,6 +10,10 @@
 2. Pick the other window. Use **Suggest** or select the lesson and click **Preview in app**. Review the change. A preview expires after one minute.
 3. Click **Apply once**. Replay rechecks the target, asks Windows to change the control and checks the resulting state over several readings. Moving the mouse stops application. **Esc** stops the current run. A change already made can remain.
 
+If a single search toggle may have changed before a check stopped, **Check result** replaces **Preview in app**. It reads the same option twice without clicking it. **Already set** and **Not set** describe its current state. Neither counts as a successful application. If a change is still needed, preview again before applying. Changing the selected window or lesson clears the check.
+
+In the window list, **(dialog)** identifies a standard Windows dialog separately from the program that opened it. [Try transferring a lesson between Windows Find and a WPF notebook](../tests/replay_apps/README.md#try-windows-find).
+
 **Teach two steps** can start with a visible search option. Wait for the second prompt, then change another search option, switch tabs or scroll to the top or bottom. For this sequence, Windows must expose both controls from the start. Replay skips steps that are already satisfied. If step one fails its check, step two stays untouched.
 
 **If the option is inside Settings**, teach Replay to open the **Settings** tab first. Wait for **Ready · Step 2**, then change an option that appeared on that page. In the next app, choose this lesson explicitly. The preview names both steps and leaves the page closed. **Apply once** opens Settings if necessary and checks the new page for one matching option. A missing, ambiguous or unrelated control stops the attempt. Settings may stay open.
