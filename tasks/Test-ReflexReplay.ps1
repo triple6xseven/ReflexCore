@@ -212,12 +212,42 @@ try {
     [IO.File]::WriteAllBytes($file, [byte[]](42,42,42))
     Assert-Rejected { Invoke-ReplayMember $reader Load }
     Assert-Rejected { Invoke-ReplayMember $reader Save @($lib) }
-    'PASS ReflexReplay: timing, mapping, shortcuts, gestures, ratings, storage, pending effects, view and export checks.'
+    # App lessons share the store implementation, never the preset file.
+    # Reopen through a second reader before correcting a preference.
+    $appStore = New-ReplayObject ReplayAppStore @($dir)
+    $appMemory = Invoke-ReplayMember $appStore Load
+    $kind = $studio.GetType('ReflexCore.Studio.ReplayAppAction', $true)
+    $case = [Enum]::Parse($kind, 'MatchCase')
+    $word = [Enum]::Parse($kind, 'WholeWord')
+    foreach ($n in 1,2) {
+        [void](Invoke-ReplayMember $appMemory Teach @($case,$true,5))
+        [void](Invoke-ReplayMember $appMemory Teach @($word,$true,773))
+    }
+    Invoke-ReplayMember $appStore Save @($appMemory)
+    $second = New-ReplayObject ReplayAppStore @($dir)
+    $loaded = Invoke-ReplayMember $second Load
+    if ($loaded.Entries.Count -ne 2 -or $loaded.Habits.Count -ne 2) { throw 'App lessons were lost.' }
+    foreach ($n in 1,2) { [void](Invoke-ReplayMember $loaded Teach @($word,$true,5)) }
+    Invoke-ReplayMember $second Save @($loaded)
+    Assert-Rejected { Invoke-ReplayMember $appStore Save @($appMemory) }
+    $latest = Invoke-ReplayMember $appStore Load
+    $choice = @($latest.Entries, 5, $false)
+    $pick = $latest.GetType().GetMethod('Choose',$flags).Invoke($latest,$choice)
+    if (!$choice[2] -or $pick.Action -ne $word) { throw 'Correction did not survive reloading.' }
+    Invoke-ReplayMember $latest Forget @($pick)
+    Invoke-ReplayMember $appStore Save @($latest)
+    $kept = Invoke-ReplayMember $second Load
+    if ($kept.Entries.Count -ne 1 -or $kept.Entries[0].Action -ne $case -or $kept.Habits.Count -ne 1 -or
+        (Test-Path -LiteralPath (Join-Path $dir 'replay-apps-v1.bin.previous'))) { throw 'Wrong app lesson retained.' }
+    $probe = Join-Path $PSScriptRoot '../tests/replay_apps/Test-PreferenceTransfer.ps1'
+    $evidence = & $probe -Assembly $Assembly | ConvertFrom-Json
+    if ($evidence.scope -ne 'synthetic_suggestions_only') { throw 'App preference check did not run.' }
+    'PASS ReflexReplay: timing, mapping, shortcuts, gestures, ratings, storage, app lessons, pending effects, view and export checks.'
 }
 finally {
     if ((Resolve-Path -LiteralPath $dir).ProviderPath -ieq (Join-Path $root $leaf) -and
         !((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        foreach ($name in 'replay-v1.bin','replay-v1.bin.previous','sample.txt','export.txt') {
+        foreach ($name in 'replay-v1.bin','replay-v1.bin.previous','replay-apps-v1.bin','sample.txt','export.txt') {
             $item = Join-Path $dir $name
             if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
         }

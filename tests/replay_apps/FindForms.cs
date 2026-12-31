@@ -1,0 +1,249 @@
+using System;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
+internal sealed class FindForms : Form
+{
+    readonly string path, mode;
+    bool Simple { get { return mode == "simple" || mode == "simple-on" || mode == "simple-plus"; } }
+    readonly Label summary = new Label();
+    readonly ListBox results = new ListBox();
+    readonly CheckBox match, words, wrap;
+    CheckBox duplicate;
+    readonly Timer poll = new Timer { Interval = 40 };
+    readonly Timer revert = new Timer { Interval = 100 };
+    int caseChanges, wordsChanges, duplicateChanges, matches, tabCode, tabChanges, deactivations;
+    string previous;
+    WindowBounds bounds;
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
+        string mode = args.Length == 1 ? "normal" : args[1];
+        switch (mode)
+        {
+            case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
+            case "normal-plus": case "simple-plus":
+            case "position": case "tabs": case "showcase": case "pair-on": case "simple": case "simple-on": break;
+            case "sibling": if (File.Exists(args[0] + ".sibling")) return 2; break;
+            default: return 2;
+        }
+        Application.EnableVisualStyles();
+        var first = new FindForms(Path.GetFullPath(args[0]), mode);
+        if (mode == "sibling")
+        {
+            using (var second = new FindForms(first.path + ".sibling", mode, true))
+            {
+                second.FormClosed += delegate { first.Close(); };
+                second.Show();
+                Application.Run(first);
+            }
+        }
+        else Application.Run(first);
+        return 0;
+    }
+
+    FindForms(string path, string mode, bool sibling = false)
+    {
+        this.path = path;
+        this.mode = mode;
+        Text = "Find in notes";
+        StartPosition = FormStartPosition.CenterScreen;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
+        ClientSize = new Size(540, 410);
+        Font = new Font("Segoe UI", 10);
+        FormClosed += delegate { poll.Dispose(); revert.Dispose(); };
+        if (mode == "tabs") { ShowPages(); return; }
+        summary.SetBounds(18, 12, 500, 26);
+        Controls.Add(summary);
+        match = Option("caseFlag", "Match case", 18, mode == "case-on" || mode == "pair-on" || mode == "simple-on");
+        words = Option("wordFlag", "Whole words only", 170, mode == "pair-on");
+        if (mode == "simple-plus" || mode == "normal-plus")
+            wrap = Option("wrapFlag", "Wrap search", 370, false);
+        if (mode == "duplicate") AddDuplicate();
+        results.Name = "noteLines";
+        Deactivate += delegate { ++deactivations; };
+        results.AccessibleName = "Note lines";
+        results.IntegralHeight = false;
+        results.SetBounds(18, 80, 504, 312);
+        string[] samples = { "fox", "Fox", "FOX", "FoX", "foxglove", "foxes", "FOXTROT", "owl" };
+        if (mode == "showcase") samples = new[] {
+            "A fox crosses the meadow.", "Fox tracks on the bank.", "FOX at the water's edge.",
+            "FoX sign by the trail.", "A foxglove in bloom.", "Two foxes share a path.",
+            "FOXTROT on the radio.", "An owl calls at dusk." };
+        for (int i = 0; i < 80; i++)
+            results.Items.Add(string.Format("Note {0:00}    {1}", i + 1, samples[i % samples.Length]));
+        if (Simple) FormClosed += delegate { results.Dispose(); };
+        else Controls.Add(results);
+        CountMatches();
+        if (mode == "showcase") { ShowPages(); return; }
+        revert.Tick += delegate {
+            revert.Stop();
+            match.Checked = words.Checked = false;
+        };
+        poll.Tick += delegate {
+            if (mode == "late-duplicate" && duplicate == null && File.Exists(path + ".duplicate"))
+                AddDuplicate();
+            Publish();
+        };
+        Shown += delegate {
+            if (!Simple) results.TopIndex = 32;
+            if (mode == "sibling")
+            {
+                new WindowBounds(Handle, sibling ? 0.98 : 0.02, 0.50);
+                if (!sibling) Activate();
+            }
+            if (mode == "position")
+            {
+                bounds = new WindowBounds(Handle, 0.10, 0.20);
+                LocationChanged += delegate { Publish(); };
+            }
+            Publish();
+            poll.Start();
+        };
+    }
+
+    static TabPage NotePage(int code, string id, string caption, string text)
+    {
+        var page = new TabPage(caption) { Name = id, Tag = code, UseVisualStyleBackColor = true };
+        page.Controls.Add(new Label { Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter });
+        return page;
+    }
+
+    void FieldNotes(TabControl tabs)
+    {
+        Text = "Field notes  /  Meadow";
+        var home = tabs.TabPages[0];
+        home.Controls[0].Dispose();
+        home.Controls.AddRange(new Control[] { summary, match, words, results });
+        summary.SetBounds(14, 12, 466, 26);
+        match.Location = new Point(14, 44);
+        words.Location = new Point(166, 44);
+        results.SetBounds(14, 78, 466, 252);
+        results.SelectedIndex = 40;
+        var preview = (Label)tabs.TabPages[1].Controls[0];
+        preview.Font = new Font("Segoe UI", 13);
+        preview.TextAlign = ContentAlignment.MiddleLeft;
+        preview.Padding = new Padding(30);
+        preview.BackColor = Color.FromArgb(22, 65, 60);
+        preview.ForeColor = Color.White;
+        tabs.SelectedIndexChanged += delegate {
+            preview.Text = "MEADOW    /    FIELD NOTES\r\n\r\n" + results.SelectedItem +
+                "\r\n\r\n" + matches + " matches in " + results.Items.Count + " notes";
+            tabs.TabPages[2].Controls[0].Text = "Search options on Home\r\n\r\nMatch case   " +
+                (match.Checked ? "On" : "Off") + "\r\nWhole words only   " + (words.Checked ? "On" : "Off");
+            tabs.TabPages[3].Controls[0].Text = "This session\r\n\r\nSearch option changes   " +
+                (caseChanges + wordsChanges) + "\r\nSelected note   " + (results.SelectedIndex + 1);
+        };
+    }
+
+    void ShowPages()
+    {
+        Text = "Note workspace";
+        var tabs = new TabControl { Name = "notePages", AccessibleName = "Note pages" };
+        tabs.SetBounds(18, 18, 504, 374);
+        tabs.TabPages.Add(NotePage(0, "noteHome", "Home", "Recent notes\r\nField guide draft"));
+        tabs.TabPages.Add(NotePage(1, "notePreview", "Preview", "Field guide, page 1\r\nA fox crosses the meadow."));
+        tabs.TabPages.Add(NotePage(2, "noteSettings", "Settings", "Print layout\r\nA4, portrait"));
+        tabs.TabPages.Add(NotePage(3, "noteHistory", "History", "Previous revisions\r\nDraft saved at 09:30"));
+        Controls.Add(tabs);
+        tabs.SelectedIndex = 0;
+        if (mode == "showcase") FieldNotes(tabs);
+        Shown += delegate {
+            if (mode == "showcase")
+            {
+                new WindowBounds(Handle, 0.02, 0.50);
+                results.TopIndex = 34;
+            }
+            Action sample = delegate {
+                if (tabs.SelectedTab == null) return;
+                int code = (int)tabs.SelectedTab.Tag;
+                if (code != tabCode) { tabCode = code; tabChanges++; }
+                if (mode == "showcase") { Publish(); return; }
+                WriteState(string.Format(CultureInfo.InvariantCulture,
+                    "{{\"tab\":{0},\"tabChanges\":{1}}}", code, tabChanges));
+            };
+            tabs.SelectedIndexChanged += delegate { sample(); };
+            poll.Tick += delegate { sample(); };
+            sample();
+            poll.Start();
+        };
+    }
+
+    CheckBox Option(string id, string caption, int x, bool initial)
+    {
+        var option = new CheckBox { Name = id, Text = caption, AccessibleName = caption,
+            AutoSize = true, Left = x, Top = 44, Checked = initial };
+        option.CheckedChanged += delegate {
+            if (option == wrap) { Publish(); return; }
+            if (option == match) caseChanges++;
+            else if (option == words) wordsChanges++;
+            else duplicateChanges++;
+            CountMatches();
+            Publish();
+            if (mode == "revert" && option.Checked) revert.Start();
+        };
+        Controls.Add(option);
+        return option;
+    }
+
+    void AddDuplicate() { duplicate = Option("secondCaseFlag", match.Text, 384, false); }
+
+    void CountMatches()
+    {
+        var find = new Regex(words.Checked ? @"\bfox\b" : "fox", RegexOptions.CultureInvariant |
+            (match.Checked ? RegexOptions.None : RegexOptions.IgnoreCase));
+        matches = 0;
+        foreach (string line in results.Items) if (find.IsMatch(line)) matches++;
+        summary.Text = "Find \"fox\"     " + matches + " matching lines";
+        if (mode == "showcase") summary.Text += "      Select a note and open Preview";
+    }
+
+    // Measure the list itself, independent of UI Automation and the requested gesture.
+    void Publish()
+    {
+        if (mode == "position" && bounds == null) return;
+        if (bounds != null) bounds.Refresh();
+        int first = Simple ? -1 : results.TopIndex;
+        int last = first < 0 ? -1 : Math.Min(results.Items.Count - 1,
+            first + (results.ClientSize.Height - 1) / results.ItemHeight);
+        string extra = bounds == null ? ",\"deactivations\":" + deactivations.ToString(CultureInfo.InvariantCulture) : bounds.Fields;
+        if (wrap != null) extra += ",\"wrapOn\":" + (wrap.Checked ? "1" : "0");
+        if (mode == "sibling") extra = ",\"hwnd\":" + Handle.ToInt32().ToString(CultureInfo.InvariantCulture);
+        if (mode == "showcase")
+        {
+            if (tabCode != 0) first = last = -1;
+            extra = string.Format(CultureInfo.InvariantCulture,
+                ",\"tab\":{0},\"tabChanges\":{1},\"selection\":{2}", tabCode, tabChanges, results.SelectedIndex);
+        }
+        string json = string.Format(CultureInfo.InvariantCulture,
+            "{{\"caseOn\":{0},\"wordsOn\":{1},\"duplicateOn\":{2},\"caseChanges\":{3}," +
+            "\"wordsChanges\":{4},\"duplicateChanges\":{5},\"hasDuplicate\":{6}," +
+            "\"first\":{7},\"last\":{8},\"count\":{9},\"matches\":{10}{11}}}",
+            match.Checked ? 1 : 0, words.Checked ? 1 : 0, duplicate != null && duplicate.Checked ? 1 : 0,
+            caseChanges, wordsChanges, duplicateChanges, duplicate == null ? 0 : 1,
+            first, last, results.Items.Count, matches, extra);
+        WriteState(json);
+    }
+
+    void WriteState(string json)
+    {
+        if (json == previous) return;
+        try
+        {
+            using (var file = new FileStream(path, previous == null ? FileMode.CreateNew : FileMode.Create,
+                FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(file, Encoding.ASCII)) writer.Write(json);
+            previous = json;
+        }
+        catch (IOException) { if (previous == null) throw; } // Reader may hold the old state until the next tick.
+    }
+}

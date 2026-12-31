@@ -223,7 +223,7 @@ internal sealed class ReplayTarget : IDisposable
             internal UIntPtr Extra;
         }
     }
-    readonly struct Physical : IDisposable
+    internal readonly struct Physical : IDisposable
     {
         readonly IntPtr before;
         public Physical()

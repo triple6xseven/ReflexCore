@@ -25,7 +25,7 @@ public sealed partial class StudioWindow
         FrameworkElement setup, keysPanel;
         bool updating;
         readonly DispatcherTimer hide = new() { Interval = TimeSpan.FromSeconds(4) };
-        internal bool Active => Busy || DoingTask;
+        internal bool Active => Busy || DoingTask || ReplayAppRun.DispatchPending;
 
         void HideNotice()
         {
@@ -45,13 +45,15 @@ public sealed partial class StudioWindow
             status = line;
             if (message != null) message.Text = line;
             if (Exporting && panel != null) transferState.Text = line;
-            if (toast != null) notice.Text = $"ReflexReplay  ·  {Name}\n{line}{Footer}";
+            if (UsingApp) taskPanel?.ShowAppStatus(line);
+            if (toast != null) notice.Text = $"ReflexReplay  ·  {NoticeTitle}\n{line}{Footer}";
         }
 
         void Say(string line)
         {
             if (disposed) return;
             status = line;
+            if (UsingApp) taskPanel?.ShowAppStatus(line);
             if (Busy && Exporting && panel != null) transferState.Text = line;
             Refresh();
             hide.Stop();
@@ -63,7 +65,7 @@ public sealed partial class StudioWindow
                 hide.Tick -= Timeout;
                 hide.Tick += Timeout;
             }
-            notice.Text = $"ReflexReplay  ·  {Name}\n{line}{Footer}";
+            notice.Text = $"ReflexReplay  ·  {NoticeTitle}\n{line}{Footer}";
             if (!toast.IsVisible) toast.Show();
             if (!Busy) hide.Start();
         }
@@ -190,6 +192,11 @@ public sealed partial class StudioWindow
 
         internal static void VerifyPanel(StudioWindow shell)
         {
+            ReplayAppMemory.SelfTest();
+            ReplayAppPosition.SelfTest();
+            if (ReplayAppRun.TeachingExpired(39000, 25000) || !ReplayAppRun.TeachingExpired(39000, 8000) ||
+                !ReplayAppRun.TeachingExpired(120001, 119000))
+                throw new InvalidOperationException("Replay lesson progress limits failed.");
             var desk = new ReplayDesk(shell);
             var sample = desk.library.Selected.Take = new ReplayTake { Width = 960, Height = 540 };
             sample.Steps.Add(new ReplayStep { X = 100, Y = 200, Op = ReplayOp.Press });

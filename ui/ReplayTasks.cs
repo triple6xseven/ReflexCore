@@ -22,7 +22,10 @@ public sealed partial class StudioWindow
         bool DoingTask => taskJob != null;
         bool CanSwitch => !Busy && !DoingTask && !choosingOutput && fileJob == null && !disposed;
 
-        internal bool CanPreview(string text) => ReplayTaskFile.HasHeading(text?.TrimStart()) ||
+        static bool AppRequest(string text) => text?.Trim().ToLowerInvariant() is
+            "app skills" or "навыки программ" or "навыки приложений";
+
+        internal bool CanPreview(string text) => AppRequest(text) || ReplayTaskFile.HasHeading(text?.TrimStart()) ||
             ReplayRequest.Parse(text, taskPanel?.Previous) != null;
 
         internal void ReviewTask(ReplayRequest task, string path = null)
@@ -34,6 +37,13 @@ public sealed partial class StudioWindow
 
         internal bool OpenRequest(string text)
         {
+            if (AppRequest(text))
+            {
+                if (!CanSwitch) { studio.ShowLimitNotice("Finish the current Replay action first."); return true; }
+                Show();
+                taskPanel?.OpenApps();
+                return true;
+            }
             if (ReplayTaskFile.HasHeading(text))
             {
                 try { ReviewTask(ReplayTaskFile.Decode(text)); }
@@ -112,7 +122,9 @@ public sealed partial class StudioWindow
                 recordPane = recorder;
                 files = desk.Button("Tasks", () => Switch(true));
                 recording = desk.Button("Record & check", () => Switch(false));
-                shell.Children.Add(Row(Heading("ReflexReplay", 22), files, recording));
+                apps = desk.Button("Apps", OpenApps);
+                shell.Children.Add(Row(Heading("ReflexReplay", 22), files, apps, recording));
+                Space(shell, AppPane(), 12);
                 work.Visibility = Visibility.Collapsed;
                 Space(shell, work, 12);
                 inputs.Children.Add(Detail("Ask in English or Russian. Press Enter to preview."));
@@ -245,24 +257,29 @@ public sealed partial class StudioWindow
 
             internal void RefreshMode()
             {
-                if (desk.Busy && work.Visibility == Visibility.Visible) ShowMode(false);
-                files.IsEnabled = recording.IsEnabled = desk.CanSwitch;
+                if (desk.Busy && !desk.UsingApp && recordPane.Visibility != Visibility.Visible) ShowMode(false);
+                files.IsEnabled = recording.IsEnabled = apps.IsEnabled = desk.CanSwitch;
                 files.SetResourceReference(StyleProperty, work.Visibility == Visibility.Visible ? "LivingPrimary" : "LivingButton");
-                recording.SetResourceReference(StyleProperty, work.Visibility == Visibility.Visible ? "LivingButton" : "LivingPrimary");
+                recording.SetResourceReference(StyleProperty, recordPane.Visibility == Visibility.Visible ? "LivingPrimary" : "LivingButton");
+                apps.SetResourceReference(StyleProperty, InApps ? "LivingPrimary" : "LivingButton");
+                if (InApps) RefreshApps();
                 if (work.Visibility == Visibility.Visible && !desk.DoingTask && plan?.ApprovedRule != null &&
                     !ReferenceEquals(plan.ApprovedRule, ActiveRule)) Invalidate();
             }
 
-            void ShowMode(bool tasks)
+            void ShowMode(bool tasks, bool application = false)
             {
-                if (tasks == (work.Visibility == Visibility.Visible)) return;
+                if (tasks == (work.Visibility == Visibility.Visible) && application == InApps) return;
                 var window = desk.panel;
-                recordPane.Visibility = tasks ? Visibility.Collapsed : Visibility.Visible;
+                bool previouslyCompact = work.Visibility == Visibility.Visible || InApps;
+                ClearAppPreview();
+                appPane.Visibility = application ? Visibility.Visible : Visibility.Collapsed;
+                recordPane.Visibility = tasks || application ? Visibility.Collapsed : Visibility.Visible;
                 work.Visibility = tasks ? Visibility.Visible : Visibility.Collapsed;
                 if (window.WindowState != WindowState.Normal) return;
-                if (tasks)
+                if (tasks || application)
                 {
-                    recorderHeight = window.Height;
+                    if (!previouslyCompact) recorderHeight = window.Height;
                     window.MaxHeight = Math.Max(window.MinHeight, SystemParameters.WorkArea.Height - 24);
                     window.SizeToContent = SizeToContent.Height;
                 }
@@ -366,7 +383,7 @@ public sealed partial class StudioWindow
                 if (!desk.CanSwitch) return;
                 if (draft != ask.Text)
                 {
-                    if (ReplayTaskFile.HasHeading(ask.Text.Trim())) { desk.OpenRequest(ask.Text.Trim()); return; }
+                    if (AppRequest(ask.Text) || ReplayTaskFile.HasHeading(ask.Text.Trim())) { desk.OpenRequest(ask.Text.Trim()); return; }
                     var parsed = ReplayRequest.Parse(ask.Text, Previous);
                     if (parsed == null)
                     {
@@ -403,6 +420,13 @@ public sealed partial class StudioWindow
 
             internal void Stop()
             {
+                if (InPicker) pickerCancelled = true;
+                if (appPreview != null)
+                {
+                    ClearAppPreview();
+                    appStatus.Text = "Preview cleared.";
+                    if (desk.panel != null) RefreshApps();
+                }
                 if (!desk.DoingTask) return;
                 desk.taskJob.Cancel();
                 status.Text = "Stopping…";

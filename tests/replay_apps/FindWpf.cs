@@ -1,0 +1,320 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
+internal sealed class FindWpf : Window
+{
+    const string CaseCaption = "\u0423\u0447\u0438\u0442\u044b\u0432\u0430\u0442\u044c \u0440\u0435\u0433\u0438\u0441\u0442\u0440";
+    const string WordCaption = "\u0422\u043e\u043b\u044c\u043a\u043e \u0441\u043b\u043e\u0432\u043e \u0446\u0435\u043b\u0438\u043a\u043e\u043c";
+    const string WrapCaption = "\u041f\u043e\u0438\u0441\u043a \u043f\u043e \u043a\u0440\u0443\u0433\u0443";
+    readonly string path, mode;
+    bool Simple { get { return mode == "simple" || mode == "simple-plus"; } }
+    readonly Canvas page = new Canvas { Width = 540, Height = 410 };
+    readonly ListBox results = new ListBox { Width = 504, Height = 272 };
+    readonly TextBlock summary = new TextBlock();
+    TextBlock previewNote;
+    readonly CheckBox match, words, wrap;
+    CheckBox duplicate;
+    readonly DispatcherTimer poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+    readonly DispatcherTimer revert = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(850) };
+    int caseChanges, wordsChanges, duplicateChanges, matches, tabCode, tabChanges;
+    bool dirty, published;
+    WindowBounds bounds;
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
+        string mode = args.Length == 1 ? "normal" : args[1];
+        switch (mode)
+        {
+            case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
+            case "position": case "tabs": case "showcase": case "late-scroll":
+            case "normal-plus": case "simple-plus":
+            case "pair-on": case "pair-loss": case "pair-break": case "simple": break;
+            default: return 2;
+        }
+        return new Application().Run(new FindWpf(Path.GetFullPath(args[0]), mode));
+    }
+
+    FindWpf(string path, string mode)
+    {
+        this.path = path;
+        this.mode = mode;
+        Title = "\u041f\u043e\u0438\u0441\u043a \u0432 \u0437\u0430\u043c\u0435\u0442\u043a\u0430\u0445";
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        ResizeMode = ResizeMode.CanMinimize;
+        FontSize = 14;
+        Content = page;
+        Closed += delegate { poll.Stop(); revert.Stop(); };
+        if (mode == "tabs") { ShowPages(); return; }
+        if (mode == "position")
+        {
+            SourceInitialized += delegate {
+                double extra = 70.0 / System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+                page.Width += extra;
+                results.Width += extra;
+            };
+        }
+        Place(summary, 18, 12);
+        AutomationProperties.SetAutomationId(results, "SearchResults");
+        AutomationProperties.SetName(results, "\u0421\u0442\u0440\u043e\u043a\u0438 \u0437\u0430\u043c\u0435\u0442\u043e\u043a");
+        string[] samples = { "owl", "FOXTROT", "foxes", "foxglove", "FoX", "FOX", "Fox", "fox" };
+        if (mode == "showcase") samples = new[] {
+            "\u0423 \u043e\u0437\u0435\u0440\u0430 \u0441\u043b\u044b\u0448\u043d\u0430 \u0441\u043e\u0432\u0430 (owl).", "\u041d\u0430 \u0440\u0430\u0434\u0438\u043e \u0437\u0432\u0443\u0447\u0438\u0442 FOXTROT.", "\u0421\u043b\u0435\u0434\u044b \u0434\u0432\u0443\u0445 \u043b\u0438\u0441 (foxes).",
+            "\u0426\u0432\u0435\u0442\u0451\u0442 \u043d\u0430\u043f\u0435\u0440\u0441\u0442\u044f\u043d\u043a\u0430 (foxglove).", "\u0423 \u0442\u0440\u043e\u043f\u044b \u0437\u043d\u0430\u043a FoX.", "\u041d\u0430 \u0431\u0435\u0440\u0435\u0433\u0443 \u043c\u0435\u0442\u043a\u0430 FOX.",
+            "\u0421\u043b\u0435\u0434\u044b \u043b\u0438\u0441\u044b \u0443 \u0432\u043e\u0434\u044b (Fox).", "\u041b\u0438\u0441\u0430 \u0443 \u043a\u0430\u043c\u044b\u0448\u0435\u0439 (fox)." };
+        for (int i = 0; i < 80; i++)
+            results.Items.Add(string.Format("\u0421\u0442\u0440\u043e\u043a\u0430 {0:00}    {1}", i + 1, samples[i % samples.Length]));
+        if (!Simple) Place(results, 18, 42);
+        words = Option("WholeToken", WordCaption, 18, 333, mode == "pair-on" || mode == "pair-loss");
+        match = Option("RespectCase", CaseCaption, 280, 333, mode == "case-on" || mode == "pair-on");
+        if (mode == "simple-plus" || mode == "normal-plus")
+            wrap = Option("WrapSearch", WrapCaption, 18, 369, false);
+        if (mode == "duplicate") AddDuplicate();
+        CountMatches();
+        results.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(delegate { dirty = true; }));
+        if (mode == "showcase") { ShowPages(); return; }
+        revert.Tick += delegate {
+            revert.Stop();
+            match.IsChecked = words.IsChecked = false;
+        };
+        poll.Tick += delegate {
+            if (mode == "late-duplicate" && duplicate == null && File.Exists(path + ".duplicate"))
+            {
+                AddDuplicate();
+                page.UpdateLayout();
+            }
+            if (mode == "late-scroll" && File.Exists(path + ".scroll"))
+                results.ScrollIntoView(results.Items[0]);
+            if (bounds != null && bounds.Refresh()) dirty = true;
+            if (dirty) Publish();
+        };
+        ContentRendered += delegate {
+            if (poll.IsEnabled) return;
+            if (!Simple)
+            {
+                results.ScrollIntoView(results.Items[46]);
+                results.UpdateLayout();
+            }
+            if (mode == "position")
+            {
+                bounds = new WindowBounds(new System.Windows.Interop.WindowInteropHelper(this).Handle, 0.80, 0.70);
+                LocationChanged += delegate { dirty = true; };
+            }
+            Publish();
+            poll.Start();
+        };
+    }
+
+    static TabItem WorkspacePage(int code, string id, string caption, string text)
+    {
+        var item = new TabItem { Header = caption, Tag = code, Padding = new Thickness(10, 5, 10, 5),
+            Content = new TextBlock { Text = text, Margin = new Thickness(18), FontSize = 16 } };
+        AutomationProperties.SetAutomationId(item, id);
+        AutomationProperties.SetName(item, caption);
+        return item;
+    }
+
+    void LakeNotes(TabControl tabs, TabItem home)
+    {
+        Title = "\u041f\u043e\u043b\u0435\u0432\u044b\u0435 \u0437\u0430\u043c\u0435\u0442\u043a\u0438  /  \u041e\u0437\u0435\u0440\u043e";
+        tabs.TabStripPlacement = Dock.Bottom;
+        var notes = new Canvas { Width = 470, Height = 306 };
+        home.Content = notes;
+        foreach (UIElement child in new UIElement[] { summary, results, match, words })
+        {
+            page.Children.Remove(child);
+            notes.Children.Add(child);
+        }
+        Canvas.SetLeft(summary, 4);
+        Canvas.SetTop(summary, 0);
+        Canvas.SetLeft(results, 4);
+        Canvas.SetTop(results, 30);
+        results.Width = 462;
+        results.Height = 224;
+        results.SelectedIndex = 39;
+        Canvas.SetLeft(words, 4);
+        Canvas.SetTop(words, 271);
+        Canvas.SetLeft(match, 254);
+        Canvas.SetTop(match, 271);
+        var history = (TextBlock)((TabItem)tabs.Items[0]).Content;
+        var settings = (TextBlock)((TabItem)tabs.Items[1]).Content;
+        var preview = (TextBlock)((TabItem)tabs.Items[3]).Content;
+        previewNote = preview;
+        preview.Margin = new Thickness(0);
+        preview.Padding = new Thickness(28, 62, 28, 28);
+        preview.Background = new SolidColorBrush(Color.FromRgb(32, 54, 91));
+        preview.Foreground = Brushes.White;
+        preview.FontSize = 17;
+        preview.TextWrapping = TextWrapping.Wrap;
+        tabs.SelectionChanged += delegate {
+            preview.Text = "\u041e\u0417\u0415\u0420\u041e    /    \u041f\u041e\u041b\u0415\u0412\u042b\u0415 \u0417\u0410\u041c\u0415\u0422\u041a\u0418\n\n" + results.SelectedItem +
+                "\n\n\u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 " + matches + " \u0438\u0437 " + results.Items.Count;
+            settings.Text = "\u041f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u044b \u043f\u043e\u0438\u0441\u043a\u0430 \u043d\u0430 \u0433\u043b\u0430\u0432\u043d\u043e\u0439\n\n\u0423\u0447\u0438\u0442\u044b\u0432\u0430\u0442\u044c \u0440\u0435\u0433\u0438\u0441\u0442\u0440   " +
+                (match.IsChecked == true ? "\u0412\u043a\u043b" : "\u0412\u044b\u043a\u043b") + "\n\u0422\u043e\u043b\u044c\u043a\u043e \u0441\u043b\u043e\u0432\u043e \u0446\u0435\u043b\u0438\u043a\u043e\u043c   " +
+                (words.IsChecked == true ? "\u0412\u043a\u043b" : "\u0412\u044b\u043a\u043b");
+            history.Text = "\u0422\u0435\u043a\u0443\u0449\u0438\u0439 \u0441\u0435\u0430\u043d\u0441\n\n\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0439 \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u043e\u0432 \u043f\u043e\u0438\u0441\u043a\u0430   " +
+                (caseChanges + wordsChanges) + "\n\u0412\u044b\u0431\u0440\u0430\u043d\u0430 \u0437\u0430\u043f\u0438\u0441\u044c   " + (results.SelectedIndex + 1);
+        };
+    }
+
+    void ShowPages()
+    {
+        Title = "\u0420\u0430\u0431\u043e\u0447\u0430\u044f \u043e\u0431\u043b\u0430\u0441\u0442\u044c";
+        var tabs = new TabControl { Width = 504, Height = 374 };
+        AutomationProperties.SetAutomationId(tabs, "WorkspaceSections");
+        tabs.Items.Add(WorkspacePage(3, "WorkspaceHistory", "\u0418\u0441\u0442\u043e\u0440\u0438\u044f", "\u0421\u043e\u0445\u0440\u0430\u043d\u0451\u043d\u043d\u044b\u0435 \u0432\u0435\u0440\u0441\u0438\u0438\n\u0412\u0447\u0435\u0440\u0430, 15:10"));
+        tabs.Items.Add(WorkspacePage(2, "WorkspaceSettings", "\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438", "\u042f\u0437\u044b\u043a \u0438\u043d\u0442\u0435\u0440\u0444\u0435\u0439\u0441\u0430\n\u0420\u0443\u0441\u0441\u043a\u0438\u0439"));
+        var home = WorkspacePage(0, "WorkspaceHome", "\u0413\u043b\u0430\u0432\u043d\u0430\u044f", "\u041d\u0435\u0434\u0430\u0432\u043d\u0438\u0435 \u043f\u0440\u043e\u0435\u043a\u0442\u044b\n\u041f\u0443\u0442\u0435\u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c");
+        tabs.Items.Add(home);
+        tabs.Items.Add(WorkspacePage(1, "WorkspacePreview", "\u041f\u0440\u0435\u0434\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440", "\u041f\u0443\u0442\u0435\u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044c, \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0430 1\n\u0423\u0442\u0440\u043e \u0443 \u043e\u0437\u0435\u0440\u0430."));
+        tabs.SelectedItem = home;
+        if (mode == "showcase") LakeNotes(tabs, home);
+        Place(tabs, 18, 18);
+        ContentRendered += delegate {
+            if (poll.IsEnabled) return;
+            if (mode == "showcase")
+            {
+                new WindowBounds(new System.Windows.Interop.WindowInteropHelper(this).Handle, 0.98, 0.50);
+                results.ScrollIntoView(results.Items[45]);
+                results.UpdateLayout();
+            }
+            Action sample = delegate {
+                var selected = tabs.SelectedItem as TabItem;
+                if (selected == null) return;
+                int code = (int)selected.Tag;
+                if (code != tabCode) { tabCode = code; tabChanges++; }
+                if (mode == "showcase") { dirty = true; return; }
+                WriteState(string.Format(CultureInfo.InvariantCulture,
+                    "{{\"tab\":{0},\"tabChanges\":{1}}}", code, tabChanges));
+            };
+            tabs.SelectionChanged += delegate { sample(); };
+            poll.Tick += delegate {
+                if (!dirty) return;
+                if (mode == "showcase") Publish();
+                else sample();
+            };
+            sample();
+            if (mode == "showcase") Publish();
+            poll.Start();
+        };
+    }
+
+    void Place(UIElement item, int x, int y)
+    {
+        Canvas.SetLeft(item, x);
+        Canvas.SetTop(item, y);
+        page.Children.Add(item);
+    }
+
+    CheckBox Option(string id, string caption, int x, int y, bool initial)
+    {
+        var option = new CheckBox { Content = caption, IsChecked = initial };
+        AutomationProperties.SetAutomationId(option, id);
+        AutomationProperties.SetName(option, caption);
+        option.Checked += Changed;
+        option.Unchecked += Changed;
+        Place(option, x, y);
+        return option;
+    }
+
+    void Changed(object sender, RoutedEventArgs args)
+    {
+        if (sender == wrap) { Publish(); return; }
+        if (sender == match) caseChanges++;
+        else if (sender == words) wordsChanges++;
+        else duplicateChanges++;
+        // The nested Unchecked event counts the side effect and publishes the final pair.
+        if (match.IsChecked == true && words.IsChecked == true)
+        {
+            if (mode == "pair-loss" && sender == match) { words.IsChecked = false; return; }
+            if (mode == "pair-break" && sender == words) { match.IsChecked = false; return; }
+        }
+        CountMatches();
+        Publish();
+        if (mode == "revert" && ((CheckBox)sender).IsChecked == true) revert.Start();
+    }
+
+    void AddDuplicate()
+    {
+        duplicate = Option("OtherCase", CaseCaption, 18, 369, false);
+        dirty = true;
+    }
+
+    void CountMatches()
+    {
+        var find = new Regex(words.IsChecked == true ? @"\bfox\b" : "fox", RegexOptions.CultureInvariant |
+            (match.IsChecked == true ? RegexOptions.None : RegexOptions.IgnoreCase));
+        matches = 0;
+        foreach (string line in results.Items) if (find.IsMatch(line)) matches++;
+        if (mode == "showcase")
+        {
+            summary.Text = "\u041f\u043e\u0438\u0441\u043a \"fox\"     \u041d\u0430\u0439\u0434\u0435\u043d\u043e " + matches + "     \u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0441\u0442\u0440\u043e\u043a\u0443 \u0438 \u043e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 \u043f\u0440\u0435\u0434\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440";
+            return;
+        }
+        summary.Text = "\u041f\u043e\u0438\u0441\u043a \"fox\"     \u0421\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u0439 " + matches;
+    }
+
+    // Measure visible item bounds, without consulting the UIA provider being tested.
+    void Publish()
+    {
+        if (mode == "position" && bounds == null) return;
+        dirty = true;
+        int first = -1, last = -1;
+        bool showList = tabCode == 0 && !Simple;
+        for (int i = 0; showList && i < results.Items.Count; i++)
+        {
+            var item = results.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
+            if (item == null || !item.IsVisible || item.ActualHeight <= 0) continue;
+            double y = item.TranslatePoint(new Point(), results).Y;
+            if (y + item.ActualHeight <= 1 || y >= results.ActualHeight - 1) continue;
+            if (first < 0) first = i;
+            last = i;
+        }
+        if (showList && first < 0) return;
+        string extra = bounds == null ? "" : bounds.Fields;
+        if (wrap != null) extra += ",\"wrapOn\":" + (wrap.IsChecked == true ? "1" : "0");
+        if (mode == "showcase")
+        {
+            bool shown = tabCode == 1 && previewNote.IsVisible && previewNote.ActualHeight > 0 &&
+                results.SelectedItem != null && previewNote.Text.Contains(results.SelectedItem.ToString());
+            extra = string.Format(CultureInfo.InvariantCulture,
+                ",\"tab\":{0},\"tabChanges\":{1},\"selection\":{2},\"noteShown\":{3}",
+                tabCode, tabChanges, results.SelectedIndex, shown ? 1 : 0);
+        }
+        string json = string.Format(CultureInfo.InvariantCulture,
+            "{{\"caseOn\":{0},\"wordsOn\":{1},\"duplicateOn\":{2},\"caseChanges\":{3}," +
+            "\"wordsChanges\":{4},\"duplicateChanges\":{5},\"hasDuplicate\":{6}," +
+            "\"first\":{7},\"last\":{8},\"count\":{9},\"matches\":{10}{11}}}",
+            match.IsChecked == true ? 1 : 0, words.IsChecked == true ? 1 : 0,
+            duplicate != null && duplicate.IsChecked == true ? 1 : 0,
+            caseChanges, wordsChanges, duplicateChanges, duplicate == null ? 0 : 1,
+            first, last, results.Items.Count, matches, extra);
+        WriteState(json);
+    }
+
+    void WriteState(string json)
+    {
+        dirty = true;
+        try
+        {
+            using (var file = new FileStream(path, published ? FileMode.Create : FileMode.CreateNew,
+                FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(file, Encoding.ASCII)) writer.Write(json);
+            published = true;
+            dirty = false;
+        }
+        catch (IOException) { if (!published) throw; } // A reader may still hold the previous state.
+    }
+}

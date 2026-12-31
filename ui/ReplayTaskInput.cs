@@ -47,6 +47,7 @@ public sealed partial class StudioWindow
         {
             const string TaskFilter = "ReflexReplay task (*.txt)|*.txt";
             internal bool InPicker { get; private set; }
+            bool pickerCancelled;
 
             static string Title(ReplayRequest task) => task.Intent == ReplayIntent.Measure
                 ? "Measure folder size" : task.Selection == null ? $"{task.Intent} {task.Extension}" :
@@ -56,7 +57,8 @@ public sealed partial class StudioWindow
             {
                 if (!desk.CanSwitch) return false;
                 InPicker = true;
-                try { return choose() && !desk.disposed && desk.taskPanel == this; }
+                pickerCancelled = false;
+                try { return choose() && !pickerCancelled && !desk.disposed && desk.taskPanel == this; }
                 finally { InPicker = false; }
             }
 

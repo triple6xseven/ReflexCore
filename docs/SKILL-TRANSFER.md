@@ -2,6 +2,19 @@
 
 **Status: isolated research fixture, not a released autonomous executor.** This experiment extends the approach in the [Universal Skill Runtime](UNIVERSAL-SKILL-RUNTIME.md) and [local learning lab](LOCAL-SKILL-LEARNING.md) to a skill with the same observation and outcome semantics in independently implemented environments. It does not replace the Goal/Flow planner, Windows adapters, Game X controller, Skill SDK admission, or neural campaign evaluator. An existing approved skill and a trained research capsule remain different objects.
 
+## Transferring a demonstrated Windows action
+
+The [Apps panel in the Replay draft](REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another) implements a separate, supervised path for desktop work. A user demonstrates a change, approves a preview in another window and gets a check of the resulting state. The saved goal can survive layout and language differences. The approval is specific to one window and expires in a minute.
+
+| Component | Responsibility |
+| --- | --- |
+| [Surface](../ui/ReplayAppSurface.cs) and [position](../ui/ReplayAppPosition.cs) | Read supported controls through Windows UI Automation or relative placement through Win32. Bind a fresh target before each change. |
+| [Memory](../ui/ReplayAppMemory.cs) | Keep goals and choice counts for the current Windows user. Recent choices are grouped by which options, tab states and scroll edges were visible. No executable name or window title is part of the key. |
+| [Plan](../ui/ReplayAppPlan.cs) and [run](../ui/ReplayAppRun.cs) | Resolve each goal once, skip satisfied steps, observe the outcome and stop on ambiguity. A failed second step leaves the first change in place without awarding the pair a success. |
+| [Panel](../ui/ReplayAppPanel.cs) | Select the window, teach one or two steps, preview a suggestion, approve a single use or forget a lesson. |
+
+[Windows examples](../tests/replay_apps/README.md) include different layouts, two languages and destination-side counters. Suggestions use bounded local counts. They do not update model weights.
+
 ## What the skill transfers
 
 `effect.resolve_pending@1` addresses a general problem: an effect has been requested, but the result is not yet known. For example, a delayed update in a simulation and a delayed file publication in an owned fixture can have the same logical state even when their observations differ. A policy chooses from four typed intents: **wait**, **reobserve**, **alternate check**, or **stop**. The state contains freshness, current effect state, elapsed pending time, remaining read budget and alternative availability. The policy cannot see the fixture's hidden truth, environment identity, game coordinates, account state or arbitrary commands. It cannot dispatch or repeat a mutation.

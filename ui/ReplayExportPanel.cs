@@ -22,7 +22,7 @@ public sealed partial class StudioWindow
         Expander transfer;
         TextBlock transferState, transferOrigin;
         ExportMap exportMap;
-        bool Exporting => role >= (int)ExportMode.Teach;
+        bool Exporting => role >= (int)ExportMode.Teach && role <= (int)ExportMode.Send;
 
         FrameworkElement ExportPanel()
         {

@@ -2,6 +2,26 @@
 
 **[Windows Build 35](WINDOWS-DOWNLOADS.md)** includes recording, playback and optional result checks. Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**. [Comparing exports](#compare-exports-from-different-apps) and [teaching Export](#teach-export-in-two-test-apps) require a build from this branch.
 
+## Teach an action in one app and use it in another
+
+**Windows draft.** In **ReflexReplay → Apps**, show Replay what you want to change in a window. For example, two editors can both search for whole words even if the option is in a different place and uses another language. [Try two sample notebooks](../tests/replay_apps/README.md) with local test data.
+
+1. Open a search panel. In **Apps**, choose that window and click **Teach one action**. Wait for **Ready**, then turn on **Whole words only**. Wait for **Learned**.
+2. Pick the other window. Use **Suggest** or select the lesson and click **Preview in app**. Review the change. A preview expires after one minute.
+3. Click **Apply once**. Replay rechecks the target, asks Windows to change the control and checks the resulting state over several readings. Moving the mouse stops application. **Esc** stops the current run. A change already made can remain.
+
+**Teach two steps** starts with a search option. Wait for the second prompt, then change another search option, switch tabs or scroll to the top or bottom. Both controls must be visible to Windows from the start. Replay skips steps that are already satisfied. If step one fails its check, step two stays untouched.
+
+Supported search options include match case, whole word, wrap and regular expressions. Supported tab names include Preview, Settings and History. The reader recognizes specific English and Russian labels through Windows UI Automation. A scroll lesson remembers which end of the list you reached. **Remember position** separately learns a window’s relative placement. Applying it keeps the target’s size and monitor, with **Undo move** available for a minute.
+
+**Suggest** first looks for a recent habit. Two choices out of the last three in the same control state take priority. For a new layout, Replay can also compare two views where only one control differs. If you consistently choose different search options in those views, Replay can suggest the matching one even when the new app adds a setting or tab. The preview tells you whether it used recent choices or similar windows. [See the comparison and its limits](../tests/replay_apps/README.md#checking-the-choice-without-a-desktop).
+
+When there is no matching habit, Replay ranks compatible lessons by verified manual uses and then demonstrations. A tie or conflicting comparisons require your choice. Accepting a suggestion adds to the verified count without reinforcing the preference. This still holds if you reopen the preview before applying it.
+
+One lesson per action or ordered pair is stored locally, encrypted for your Windows user, along with counts and up to three recent choices for each of twelve control configurations. Teaching a different outcome for the same action replaces that preference. **Forget action** removes the lesson and its votes. App lessons do not store search text, screenshots, window names or cursor paths.
+
+Windows needs to expose a unique supported control. Custom canvases, duplicate labels and hidden tabs can prevent a match. Verification covers the control state, not the contents of a document or the quality of search results.
+
 ## Tasks (preview)
 
 **Available in the draft branch, separate from Build 35.** Type a request in **Overview** or **Agent** and press **Enter**. In the isolated preview, use **ReflexReplay → Tasks**. It opens first if there are no recordings. Switch to **Record & check** for the recorder and export rules.

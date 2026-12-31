@@ -1,0 +1,582 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Web.Script.Serialization;
+
+namespace ReflexCore.Studio;
+
+// v1 stores these values as numbers. Append new actions without renumbering.
+internal enum ReplayAppAction
+{
+    MatchCase, WholeWord, WrapSearch, Regex, Scroll, Position, PreviewTab, SettingsTab, HistoryTab, Pair
+}
+
+internal sealed class ReplayAppStore : ReplayLocalFile<ReplayAppMemory>
+{
+    internal ReplayAppStore(string folder) : base(folder, "replay-apps-v1.bin", false) { }
+    protected override void Validate(ReplayAppMemory value) => value.Validate();
+}
+
+// The pair owns its evidence. Its steps cannot carry other lessons or statistics.
+internal sealed class ReplayAppPart
+{
+    public ReplayAppAction Action { get; set; } = (ReplayAppAction)(-1);
+    public bool? State { get; set; }
+
+    internal ReplayAppPart Snapshot() => (ReplayAppPart)MemberwiseClone();
+}
+
+// Keep the goal and its evidence. A window, control or recording is never part of a lesson.
+internal sealed class ReplayAppLesson
+{
+    public ReplayAppAction Action { get; set; } = (ReplayAppAction)(-1);
+    public bool? State { get; set; }
+    // Thousandths of the room left for this window to move along each axis.
+    public int? Horizontal { get; set; }
+    public int? Vertical { get; set; }
+    public ReplayAppPart[] Steps { get; set; }
+    public int Demonstrations { get; set; }
+    public int Verified { get; set; }
+    public int SuggestedVerifications { get; set; }
+    internal int ManualVerifications => Verified - SuggestedVerifications;
+    public long Revision { get; set; }
+
+    // A missing value must not silently teach "off" or "top".
+    internal bool Desired => State.Value;
+    internal static bool Search(ReplayAppAction action) => action is ReplayAppAction.MatchCase or ReplayAppAction.WholeWord
+        or ReplayAppAction.WrapSearch or ReplayAppAction.Regex;
+
+    static bool ValidStep(ReplayAppAction action, bool? state) => action switch
+    {
+        ReplayAppAction.PreviewTab or ReplayAppAction.SettingsTab or ReplayAppAction.HistoryTab => state == true,
+        _ => state.HasValue && (Search(action) || action == ReplayAppAction.Scroll)
+    };
+
+    internal bool ValidGoal => Action switch
+    {
+        ReplayAppAction.Position => Steps == null && State == null &&
+            Horizontal is >= 0 and <= 1000 && Vertical is >= 0 and <= 1000,
+        ReplayAppAction.Pair => State == null && Horizontal == null && Vertical == null &&
+            Steps?.Length == 2 && Steps[0] != null && Steps[1] != null && Steps[0].Action != Steps[1].Action &&
+            Search(Steps[0].Action) && Steps[0].State.HasValue && ValidStep(Steps[1].Action, Steps[1].State),
+        _ => Steps == null && Horizontal == null && Vertical == null && ValidStep(Action, State)
+    };
+
+    // Reversing the step order makes a different recipe. Changing a value corrects this one.
+    internal bool SameIntent(ReplayAppLesson other) => other != null && Action == other.Action &&
+        (Action != ReplayAppAction.Pair ? Steps == null && other.Steps == null :
+            Steps?.Length == 2 && other.Steps?.Length == 2 && Steps[0] != null && Steps[1] != null &&
+            Steps[0].Action == other.Steps[0]?.Action && Steps[1].Action == other.Steps[1]?.Action);
+
+    internal bool SameGoal(ReplayAppLesson other) => SameIntent(other) && State == other.State &&
+        Horizontal == other.Horizontal && Vertical == other.Vertical && (Steps == null ||
+            Steps[0].State == other.Steps[0].State && Steps[1].State == other.Steps[1].State);
+
+    internal string Description => Action switch
+    {
+        ReplayAppAction.Position => ReplayAppPosition.Describe(Horizontal.Value, Vertical.Value),
+        ReplayAppAction.Pair => string.Join(" → ", Steps.Select(step => Describe(step.Action, step.State.Value))),
+        _ => Describe(Action, Desired)
+    };
+
+    static string Describe(ReplayAppAction action, bool desired)
+    {
+        string setting = desired ? " · on" : " · off";
+        return action switch
+        {
+            ReplayAppAction.Scroll => desired ? "Scroll to bottom" : "Scroll to top",
+            ReplayAppAction.MatchCase => "Match case" + setting,
+            ReplayAppAction.WholeWord => "Whole word" + setting,
+            ReplayAppAction.WrapSearch => "Wrap search" + setting,
+            ReplayAppAction.Regex => "Regular expressions" + setting,
+            ReplayAppAction.PreviewTab => "Open Preview",
+            ReplayAppAction.SettingsTab => "Open Settings",
+            ReplayAppAction.HistoryTab => "Open History",
+            _ => throw new InvalidDataException()
+        };
+    }
+
+    public override string ToString() => Description;
+    internal ReplayAppLesson Snapshot()
+    {
+        var copy = (ReplayAppLesson)MemberwiseClone();
+        if (Steps != null) copy.Steps = Steps.Select(step => step.Snapshot()).ToArray();
+        return copy;
+    }
+}
+
+internal sealed class ReplayAppMemory
+{
+    const int Limit = 1000000;
+    const int ProfileLimit = 12, VoteLimit = 3;
+    // Nine single goals and four search options followed by one of seven distinct actions.
+    const int IntentLimit = 9 + 4 * 7;
+
+    internal sealed class Habit
+    {
+        public int Profile { get; set; }
+        public long[] Votes { get; set; }
+        internal long Majority => Votes.Length > 1 && Votes[0] == Votes[1] ? Votes[0] :
+            Votes.Length == 3 && (Votes[2] == Votes[0] || Votes[2] == Votes[1]) ? Votes[2] : 0;
+    }
+
+    public int Version { get; set; } = 1;
+    public long Sequence { get; set; }
+    public ReplayAppLesson[] Entries { get; set; } = Array.Empty<ReplayAppLesson>();
+    public Habit[] Habits { get; set; } = Array.Empty<Habit>();
+    internal ReplayAppLesson[] Lessons => Entries.Select(e => e.Snapshot()).ToArray();
+    ReplayAppLesson Find(ReplayAppLesson lesson) => lesson == null ? null :
+        Entries.FirstOrDefault(e => e.Revision == lesson.Revision && e.SameGoal(lesson));
+    internal bool Contains(ReplayAppLesson lesson) => Find(lesson) != null;
+
+    // Two bits per visible state. Neither app identity nor window geometry enters a profile.
+    internal static int MaskIndex(ReplayAppAction action) => action switch
+    {
+        ReplayAppAction.MatchCase => 0,
+        ReplayAppAction.WholeWord => 1,
+        ReplayAppAction.WrapSearch => 2,
+        ReplayAppAction.Regex => 3,
+        ReplayAppAction.Scroll => 4,
+        ReplayAppAction.PreviewTab => 5,
+        ReplayAppAction.SettingsTab => 6,
+        ReplayAppAction.HistoryTab => 7,
+        _ => -1
+    };
+
+    static bool ValidProfile(int profile)
+    {
+        if (profile is < 1 or > ushort.MaxValue) return false;
+        for (int i = 0; i < 8; ++i)
+            if (i != MaskIndex(ReplayAppAction.Scroll) && ((profile >> (2 * i)) & 3) == 3) return false;
+        return true;
+    }
+
+    // Eligibility belongs to this window. A suggestion carries no new evidence.
+    internal static ReplayAppLesson Recommend(IEnumerable<ReplayAppLesson> eligible)
+    {
+        if (eligible == null) return null;
+        var top = eligible.Where(e => e != null && e.Action != ReplayAppAction.Position && e.ValidGoal &&
+                e.Demonstrations > 0 && e.SuggestedVerifications >= 0 && e.Verified >= e.SuggestedVerifications)
+            .OrderByDescending(e => e.ManualVerifications).ThenByDescending(e => e.Demonstrations).Take(2).ToArray();
+        if (top.Length == 0 || top.Length == 2 && top[0].ManualVerifications == top[1].ManualVerifications &&
+            top[0].Demonstrations == top[1].Demonstrations) return null;
+        return top[0];
+    }
+
+    internal bool IsExact(ReplayAppLesson lesson, int profile) =>
+        Habits.Any(h => h.Profile == profile && h.Majority == lesson.Revision);
+
+    // Infer a preference only from a contrast. Two views must have offered
+    // the same two choices, differ in just one control and have opposite
+    // majorities. Additional controls in the new view are allowed. A single
+    // contradictory context disqualifies the inference.
+    bool TryTransfer(ReplayAppLesson[] options, int profile, out ReplayAppLesson choice)
+    {
+        choice = null;
+        if (options.Length != 2 || profile == 0) return false;
+        int relevant = options.Aggregate(0, (mask, o) => mask | 3 << (MaskIndex(o.Action) * 2));
+        if (options.Any(o => ((profile >> (MaskIndex(o.Action) * 2)) & 3) != (o.Desired ? 1 : 2))) return false;
+        var known = Habits.Where(h => (h.Profile & relevant) == (profile & relevant) &&
+            options.Any(o => o.Revision == h.Majority)).ToArray();
+        bool applies = false;
+        foreach (var example in known)
+        {
+            // A learned view is a subset only when each nonempty two-bit
+            // state still matches. An added option is not a changed one.
+            bool fits = true;
+            for (int shift = 0; shift < 16; shift += 2)
+            {
+                int field = 3 << shift;
+                if ((example.Profile & field) != 0 && ((profile ^ example.Profile) & field) != 0)
+                    fits = false;
+            }
+            if (!fits) continue;
+            for (int shift = 0; shift < 16; shift += 2)
+            {
+                int field = 3 << shift;
+                if (((profile ^ example.Profile) & field) != 0 ||
+                    !known.Any(other => other.Majority != example.Majority &&
+                        ((other.Profile ^ example.Profile) & ~field) == 0)) continue;
+                // A matched contrast in another layout may point the other
+                // way. In that case even a popular default must not win.
+                if (known.Any(h => ((h.Profile ^ profile) & field) == 0 && h.Majority != example.Majority) ||
+                    choice != null && choice.Revision != example.Majority)
+                { choice = null; return true; }
+                choice = options.First(o => o.Revision == example.Majority);
+                applies = true;
+            }
+        }
+        return applies;
+    }
+
+    internal ReplayAppLesson Choose(IEnumerable<ReplayAppLesson> eligible, int profile, out bool familiar)
+    {
+        familiar = false;
+        if (eligible == null || profile != 0 && !ValidProfile(profile)) return null;
+        // The panel retains its objects while the store can gain newer counts.
+        var choices = eligible.Select(item => (Item: item, Current: Find(item)))
+            .Where(c => c.Current != null && c.Current.Action != ReplayAppAction.Position).ToArray();
+        var exact = Habits.FirstOrDefault(h => h.Profile == profile);
+        if (exact != null)
+        {
+            var winner = choices.FirstOrDefault(c => c.Current.Revision == exact.Majority).Item;
+            if (winner != null) { familiar = true; return winner; }
+            if (choices.Count(c => exact.Votes.Contains(c.Current.Revision)) > 1) return null;
+        }
+        else if (TryTransfer(choices.Select(c => c.Item).Where(o => ReplayAppLesson.Search(o.Action)).ToArray(),
+            profile, out var transfer))
+        {
+            familiar = transfer != null;
+            return transfer;
+        }
+        var best = Recommend(choices.Select(c => c.Current));
+        return choices.FirstOrDefault(c => c.Current == best).Item;
+    }
+
+    internal void Validate()
+    {
+        if (Version != 1 || Sequence < 0 || Entries == null || Entries.Length > IntentLimit ||
+            Habits == null || Habits.Length > ProfileLimit)
+            throw new InvalidDataException();
+        long previous = Sequence;
+        for (int i = 0; i < Entries.Length; ++i)
+        {
+            var e = Entries[i];
+            if (e == null || !e.ValidGoal ||
+                e.Demonstrations is < 1 or > Limit || e.Verified is < 0 or > Limit ||
+                e.SuggestedVerifications < 0 || e.SuggestedVerifications > e.Verified ||
+                e.Revision < e.Demonstrations || e.Revision > previous)
+                throw new InvalidDataException();
+            for (int j = 0; j < i; ++j)
+                if (e.SameIntent(Entries[j])) throw new InvalidDataException();
+            previous = e.Revision - 1;
+        }
+        var seen = new HashSet<int>();
+        foreach (var habit in Habits)
+            if (habit == null || !ValidProfile(habit.Profile) || !seen.Add(habit.Profile) ||
+                habit.Votes == null || habit.Votes.Length is < 1 or > VoteLimit)
+                throw new InvalidDataException();
+        foreach (var votes in Habits.SelectMany(h => h.Votes).GroupBy(v => v))
+        {
+            var lesson = Entries.FirstOrDefault(e => e.Revision == votes.Key);
+            if (lesson == null || lesson.Action == ReplayAppAction.Position ||
+                votes.Count() > lesson.ManualVerifications + lesson.Demonstrations)
+                throw new InvalidDataException();
+        }
+    }
+
+    internal ReplayAppLesson Teach(ReplayAppAction action, bool desired, int profile = 0) =>
+        Remember(new ReplayAppLesson { Action = action, State = desired }, profile);
+
+    internal ReplayAppLesson TeachPosition(int horizontal, int vertical) =>
+        Remember(new ReplayAppLesson { Action = ReplayAppAction.Position, Horizontal = horizontal, Vertical = vertical });
+
+    internal ReplayAppLesson TeachPair(ReplayAppAction first, bool initial, ReplayAppAction second, bool final, int profile = 0) =>
+        Remember(new ReplayAppLesson
+        {
+            Action = ReplayAppAction.Pair,
+            Steps = new[]
+            {
+                new ReplayAppPart { Action = first, State = initial },
+                new ReplayAppPart { Action = second, State = final }
+            }
+        }, profile);
+
+    ReplayAppLesson Remember(ReplayAppLesson lesson, int profile = 0)
+    {
+        if (!lesson.ValidGoal || Sequence == long.MaxValue || profile != 0 && !ValidProfile(profile))
+            throw new InvalidDataException();
+        var previous = Entries.FirstOrDefault(lesson.SameIntent);
+        var old = lesson.SameGoal(previous) ? previous : null;
+        lesson.Revision = ++Sequence;
+        lesson.Demonstrations = Math.Min(Limit, (old?.Demonstrations ?? 0) + 1);
+        lesson.Verified = old?.Verified ?? 0;
+        lesson.SuggestedVerifications = old?.SuggestedVerifications ?? 0;
+        if (previous != null) UpdateVotes(previous.Revision, old == null ? 0 : lesson.Revision);
+        Entries = new[] { lesson }.Concat(Entries.Where(e => e != previous)).ToArray();
+        Vote(lesson, profile);
+        return lesson.Snapshot();
+    }
+
+    void UpdateVotes(long previous, long replacement)
+    {
+        foreach (var habit in Habits)
+            habit.Votes = habit.Votes.Select(v => v == previous ? replacement : v).Where(v => v != 0).ToArray();
+        Habits = Habits.Where(h => h.Votes.Length != 0).ToArray();
+    }
+
+    // The UI can reload between review and completion. Even an off/on reversal
+    // or a forgotten and retaught goal must not inherit an older approval.
+    ReplayAppLesson Current(ReplayAppLesson lesson) => Find(lesson) ??
+        throw new InvalidDataException("This lesson changed. Select it again.");
+
+    internal void Confirm(ReplayAppLesson lesson, int profile = 0, bool suggested = false)
+    {
+        var entry = Current(lesson);
+        if (profile != 0 && !ValidProfile(profile)) throw new InvalidDataException();
+        if (entry.Verified == Limit) return;
+        entry.Verified++;
+        if (suggested) { entry.SuggestedVerifications++; return; }
+        Vote(entry, profile);
+    }
+
+    // Both observed demonstrations and deliberate manual choices count.
+    // An accepted suggestion, a partial change or a preview never votes.
+    void Vote(ReplayAppLesson entry, int profile)
+    {
+        if (profile == 0 || entry.Action == ReplayAppAction.Position) return;
+        var votes = Habits.FirstOrDefault(h => h.Profile == profile)?.Votes ?? Array.Empty<long>();
+        var latest = new Habit
+        {
+            Profile = profile, Votes = new[] { entry.Revision }.Concat(votes).Take(VoteLimit).ToArray()
+        };
+        Habits = new[] { latest }.Concat(Habits.Where(h => h.Profile != profile)).Take(ProfileLimit).ToArray();
+    }
+
+    internal void Forget(ReplayAppLesson lesson)
+    {
+        var entry = Current(lesson);
+        UpdateVotes(entry.Revision, 0);
+        Entries = Entries.Where(e => e != entry).ToArray();
+    }
+
+    internal static void SelfTest()
+    {
+        static void Check(bool ok)
+        {
+            if (!ok) throw new InvalidOperationException("Replay app memory check failed.");
+        }
+        static void Reject(Action change)
+        {
+            try { change(); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("Invalid Replay lesson accepted.");
+        }
+        var memory = new ReplayAppMemory();
+        var first = memory.Teach(ReplayAppAction.MatchCase, true);
+        Check(first.ToString() == "Match case · on");
+        var scroll = memory.Teach(ReplayAppAction.Scroll, false);
+        var json = new JavaScriptSerializer();
+        string saved = json.Serialize(memory);
+        Check(!saved.Contains("Description") && !saved.Contains("Desired"));
+        memory = json.Deserialize<ReplayAppMemory>(saved);
+        memory.Validate();
+        memory.Confirm(first);
+        var repeated = memory.Teach(first.Action, true);
+        Check(memory.Lessons.Length == 2 && memory.Lessons[0].Action == first.Action &&
+            repeated.Demonstrations == 2 && repeated.Verified == 1 && memory.Lessons[1].Description == "Scroll to top");
+        var changed = memory.Teach(first.Action, false);
+        Check(!changed.Desired && changed.Demonstrations == 1 && changed.Verified == 0);
+        Reject(() => memory.Confirm(repeated));
+        memory.Forget(scroll);
+        memory.Teach(scroll.Action, false);
+        Reject(() => memory.Forget(scroll));
+        memory.Validate();
+        memory.Entries[1].Action = scroll.Action;
+        Reject(memory.Validate);
+        memory.Entries[1].Action = first.Action;
+        memory.Entries[1].State = null;
+        Reject(memory.Validate);
+
+        // A v1 scroll lesson written before positions existed has neither axis.
+        memory = json.Deserialize<ReplayAppMemory>(
+            @"{""Version"":1,""Sequence"":1,""Entries"":[{""Action"":4,""State"":false,""Revision"":1,""Demonstrations"":1}]}");
+        memory.Validate();
+        Check(memory.Lessons.Single().Description == "Scroll to top" && memory.Lessons[0].Steps == null);
+        Reject(() => memory.Teach(ReplayAppAction.Position, true));
+        Reject(() => memory.TeachPosition(-1, 0));
+        Reject(() => memory.TeachPosition(0, 1001));
+        var position = memory.TeachPosition(0, 1000);
+        memory = json.Deserialize<ReplayAppMemory>(json.Serialize(memory));
+        memory.Validate();
+        Check(memory.Contains(position) && memory.Lessons[0].State == null &&
+            memory.Lessons[0].ToString() == ReplayAppPosition.Describe(0, 1000));
+        memory.Confirm(position);
+        var same = memory.TeachPosition(0, 1000);
+        Check(same.Demonstrations == 2 && same.Verified == 1 && !memory.Contains(position));
+        var moved = memory.TeachPosition(600, 1000);
+        Check(moved.Demonstrations == 1 && moved.Verified == 0 && memory.Lessons.Length == 2);
+        moved.Vertical = 900;
+        Check(!memory.Contains(moved));
+        Reject(() => memory.Confirm(moved));
+        memory.Entries[0].State = true;
+        Reject(memory.Validate);
+        memory.Entries[0].State = null;
+        memory.Entries[1].Horizontal = 0;
+        Reject(memory.Validate);
+
+        memory = new ReplayAppMemory();
+        foreach (ReplayAppAction kind in Enum.GetValues(typeof(ReplayAppAction)))
+        {
+            ReplayAppLesson Show() => kind switch
+            {
+                ReplayAppAction.Position => memory.TeachPosition(500, 500),
+                ReplayAppAction.Pair => memory.TeachPair(ReplayAppAction.MatchCase, true, ReplayAppAction.WholeWord, true),
+                _ => memory.Teach(kind, true)
+            };
+            var stale = Show();
+            memory.Forget(stale);
+            var fresh = Show();
+            Check(!memory.Contains(stale) && memory.Contains(fresh));
+            Reject(() => memory.Confirm(stale));
+            Reject(() => memory.Forget(stale));
+        }
+        memory.Validate();
+
+        // Hold the candidate set fixed. Only demonstrations and verified changes can move the lead.
+        foreach (var tab in new[] { ReplayAppAction.PreviewTab, ReplayAppAction.SettingsTab, ReplayAppAction.HistoryTab })
+            Reject(() => memory.Teach(tab, false));
+        Check(Recommend(Array.Empty<ReplayAppLesson>()) == null);
+        memory.Confirm(memory.Lessons.Single(e => e.Action == ReplayAppAction.Position));
+        Check(Recommend(memory.Lessons) == null);
+        memory.Teach(ReplayAppAction.PreviewTab, true);
+        var candidates = memory.Lessons;
+        var preview = candidates.Single(e => e.Action == ReplayAppAction.PreviewTab);
+        Check(Recommend(candidates) == preview && Recommend(candidates.Reverse()) == preview);
+        var option = candidates.Single(e => e.Action == ReplayAppAction.MatchCase);
+        memory.Confirm(option);
+        string learned = json.Serialize(memory);
+        memory = json.Deserialize<ReplayAppMemory>(learned);
+        memory.Validate();
+        Check(Recommend(memory.Lessons)?.Action == option.Action && Recommend(memory.Lessons)?.Verified == 1);
+        Check(json.Serialize(memory) == learned);
+        memory.Teach(option.Action, false);
+        Check(Recommend(memory.Lessons)?.Description == "Open Preview");
+
+        // A pair survives a v1 round trip and a correction of an independent single step.
+        var pair = memory.Lessons.Single(e => e.Action == ReplayAppAction.Pair);
+        Check(pair.Description == "Match case · on → Whole word · on" && pair.State == null &&
+            pair.Horizontal == null && pair.Vertical == null);
+        memory.Confirm(pair);
+        var twice = memory.TeachPair(ReplayAppAction.MatchCase, true, ReplayAppAction.WholeWord, true);
+        Check(twice.Demonstrations == 2 && twice.Verified == 1 && !memory.Contains(pair));
+        twice.Steps[1].State = false;
+        Check(!memory.Contains(twice) && memory.Lessons[0].Steps[1].State == true);
+        Reject(() => memory.Confirm(twice));
+        var reverse = memory.TeachPair(ReplayAppAction.WholeWord, true, ReplayAppAction.MatchCase, true);
+        Check(reverse.Demonstrations == 1 && reverse.Verified == 0 && !reverse.SameIntent(twice) &&
+            memory.Lessons.Count(e => e.Action == ReplayAppAction.Pair) == 2);
+        var correction = memory.TeachPair(ReplayAppAction.MatchCase, false, ReplayAppAction.WholeWord, true);
+        Check(correction.SameIntent(pair) && !correction.SameGoal(pair) && correction.Verified == 0 &&
+            correction.Demonstrations == 1 && memory.Contains(reverse) &&
+            memory.Lessons.Count(e => e.Action == ReplayAppAction.Pair) == 2);
+        var single = memory.Lessons.Single(e => e.Action == ReplayAppAction.MatchCase);
+        Check(!single.Desired && single.Steps == null && single.Verified == 0 && single.Demonstrations == 1);
+        Check(memory.TeachPair(single.Action, false, ReplayAppAction.Scroll, false).Description ==
+            "Match case · off → Scroll to top");
+        var tabPair = memory.TeachPair(ReplayAppAction.Regex, true, ReplayAppAction.HistoryTab, true);
+        Check(tabPair.Description == "Regular expressions · on → Open History");
+        Reject(() => memory.Teach(ReplayAppAction.Pair, true));
+        Reject(() => memory.TeachPair(single.Action, false, single.Action, true));
+        Reject(() => memory.TeachPair(ReplayAppAction.Scroll, true, single.Action, false));
+        Reject(() => memory.TeachPair(single.Action, true, ReplayAppAction.SettingsTab, false));
+        Reject(() => memory.TeachPair(single.Action, true, ReplayAppAction.Position, true));
+        Reject(() => memory.TeachPair(single.Action, true, ReplayAppAction.Pair, true));
+        memory.Validate();
+        Check(memory.Contains(tabPair));
+        var broken = memory.Entries[0];
+        broken.State = false;
+        Reject(memory.Validate);
+        broken.State = null;
+        broken.Steps[0].State = null;
+        Reject(memory.Validate);
+        broken.Steps = new[] { tabPair.Steps[0] };
+        Reject(memory.Validate);
+        memory.Entries[0] = tabPair;
+        var other = memory.Entries[1];
+        var originalSteps = other.Steps;
+        other.Steps = tabPair.Snapshot().Steps;
+        other.Steps[0].State = false;
+        Reject(memory.Validate);
+        other.Steps = originalSteps;
+        var storedSingle = memory.Entries.Single(e => e.Action == single.Action);
+        storedSingle.Steps = tabPair.Steps;
+        Reject(memory.Validate);
+        storedSingle.Steps = null;
+
+        var kinds = Enum.GetValues(typeof(ReplayAppAction)).Cast<ReplayAppAction>().ToArray();
+        foreach (var a in kinds.Where(ReplayAppLesson.Search))
+            foreach (var b in kinds.Where(b => b != a && b is not (ReplayAppAction.Pair or ReplayAppAction.Position)))
+                memory.TeachPair(a, true, b, true);
+        memory.Validate();
+        var full = json.Deserialize<ReplayAppMemory>(json.Serialize(memory));
+        full.Validate();
+        Check(full.Version == 1 && full.Entries.Length == IntentLimit && memory.Lessons.All(full.Contains));
+        full.Forget(full.Entries[0]);
+        Check(full.Entries.Length == IntentLimit - 1 && full.Entries.All(memory.Contains));
+        CheckHabits(Check, Reject);
+    }
+
+    static void CheckHabits(Action<bool> check, Action<Action> reject)
+    {
+        var taught = new ReplayAppMemory();
+        taught.Teach(ReplayAppAction.MatchCase, true, 5);
+        taught.Teach(ReplayAppAction.WholeWord, true, 261);
+        taught.Teach(ReplayAppAction.MatchCase, true, 5);
+        taught.Teach(ReplayAppAction.WholeWord, true, 261);
+        var json = new JavaScriptSerializer { RecursionLimit = 12 };
+        taught = json.Deserialize<ReplayAppMemory>(json.Serialize(taught));
+        taught.Validate();
+        check(taught.Choose(taught.Lessons, 5, out var compact)?.Action == ReplayAppAction.MatchCase && compact);
+        check(taught.Choose(taught.Lessons, 261, out var list)?.Action == ReplayAppAction.WholeWord && list);
+        check(taught.Choose(taught.Lessons, 517, out _) == null && taught.Lessons.All(e => e.Verified == 0));
+        var memory = new ReplayAppMemory();
+        var a = memory.Teach(ReplayAppAction.MatchCase, true);
+        var b = memory.Teach(ReplayAppAction.WholeWord, true);
+        var candidates = new[] { a, b };
+        const int profile = 5, other = 5 | (3 << 8); // Same search options, scroll position differs.
+        ReplayAppLesson Pick(int key, bool expected)
+        {
+            var lesson = memory.Choose(candidates, key, out bool familiar);
+            check(familiar == expected);
+            return lesson;
+        }
+
+        memory.Confirm(memory.TeachPosition(300, 700), profile);
+        memory.Confirm(a);
+        memory.Confirm(a);
+        memory.Confirm(a);
+        check(memory.Habits.Length == 0 && Pick(profile, false) == a);
+        memory.Confirm(b, profile);
+        check(Pick(profile, false) == a);
+        memory.Confirm(b, profile);
+        check(Pick(profile, true) == b && Pick(other, false) == a);
+        check(memory.Choose(new[] { a }, profile, out var limited) == a && !limited);
+        memory.Confirm(b, profile, suggested: true);
+        memory.Confirm(b, profile, suggested: true);
+        memory = json.Deserialize<ReplayAppMemory>(json.Serialize(memory));
+        memory.Validate();
+        check(memory.Current(b).Verified == 4 && memory.Current(b).ManualVerifications == 2 &&
+            memory.Habits.Single().Votes.Length == 2 && Pick(profile, true) == b && Pick(0, false) == a);
+        candidates[1] = memory.Teach(b.Action, true);
+        check(Pick(profile, true) == candidates[1] && Pick(other, false) == a);
+        memory.Confirm(a, profile);
+        check(Pick(profile, true) == candidates[1]);
+        memory.Confirm(a, profile);
+        check(Pick(profile, true) == a && memory.Habits.Single().Votes.Length == 3);
+        candidates[0] = memory.Teach(a.Action, false);
+        check(Pick(profile, false) == candidates[1] && memory.Habits.Single().Votes.Length == 1);
+        memory.Forget(candidates[1]);
+        check(memory.Habits.Length == 0 && Pick(profile, false) == candidates[0]);
+
+        var pair = memory.TeachPair(ReplayAppAction.MatchCase, true, ReplayAppAction.Scroll, true);
+        for (int i = 0; i <= ProfileLimit; ++i)
+            memory.Confirm(pair, 1 | (i % 3 << 2) | (i / 3 % 3 << 4) | (i / 9 << 6) | (1 << 8));
+        memory.Validate();
+        check(memory.Habits.Length == ProfileLimit && memory.Habits.All(h => h.Profile != 257));
+        reject(() => memory.Confirm(pair, 3));
+        var habit = memory.Habits[0];
+        int saved = habit.Profile;
+        foreach (int bad in new[] { 0, 65536, 3 << 14, memory.Habits[1].Profile })
+        {
+            habit.Profile = bad;
+            reject(memory.Validate);
+        }
+        habit.Profile = saved;
+        habit.Votes = new[] { pair.Revision + 1 };
+        reject(memory.Validate);
+        habit.Votes = new[] { pair.Revision, pair.Revision, pair.Revision, pair.Revision };
+        reject(memory.Validate);
+    }
+}

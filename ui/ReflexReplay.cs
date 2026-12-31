@@ -210,6 +210,8 @@ public sealed partial class StudioWindow
             if (selected == null) { Say("Choose the exact window first."); return; }
             if (mode < (int)ExportMode.Teach && mode != Record && current == null) { Say("Record a demonstration first."); return; }
             if (mode == Compare && expected == null) { Say("Remember the expected view first."); return; }
+            if (ReplayAppRun.DispatchPending)
+            { Say("The last app is still handling a request. Wait for it to finish."); return; }
             if (studio.control != null || studio.gameX?.HasControl == true)
             { Say("Another session controls the pointer."); return; }
             try
@@ -218,7 +220,7 @@ public sealed partial class StudioWindow
                 role = mode;
                 ClearLastPlaybackFile();
                 target = new ReplayTarget(selected);
-                if (!Exporting && mode != Record && current.App != target.App)
+                if (!Exporting && !UsingApp && mode != Record && current.App != target.App)
                 { Finish("Choose a window of the recorded app."); return; }
                 var gate = new Mutex(true, @"Local\ReflexCore.SupervisedPractice", out var owns);
                 if (!owns) { gate.Dispose(); Finish("Another session controls the pointer."); return; }
@@ -233,6 +235,7 @@ public sealed partial class StudioWindow
                 escape = RegisterHotKey(source.Handle, EscapeId, 0x4000, 27);
                 clock.Restart();
                 timer.Start();
+                if (UsingApp) { StartAppWindow(); return; }
                 Say($"Switch to {target.Name} within 10 seconds. Release the keys.");
             }
             catch (Exception) { Finish("This window is no longer available. Refresh the list."); }
@@ -246,6 +249,12 @@ public sealed partial class StudioWindow
                 if (Mouse.StopKey || studio.control != null || VisionPreview.GlobalStop(studio.projectRoot, since))
                 { Stop(); return; }
                 int now = (int)clock.ElapsedMilliseconds;
+                if (UsingApp && appRun.Passive)
+                {
+                    if (!target.Measure(true)) Finish("The window changed. Preview again.");
+                    else AdvanceApp(now);
+                    return;
+                }
                 if (!listening)
                 {
                     if (now > 10000) { Finish("Timed out waiting for the selected window."); return; }
@@ -253,13 +262,13 @@ public sealed partial class StudioWindow
                     if (readyAt < 0) readyAt = now;
                     if (now - readyAt < 240) return; // Let the activation click and shortcut settle.
                     if (!target.Measure(false)) { Finish("Window unavailable."); return; }
-                    if (Exporting)
+                    if (Exporting || UsingApp)
                     {
                         if (!Mouse.Listen(source.Handle, true))
                         { Finish("Mouse input is already in use. No action sent."); return; }
                         listening = true;
                         clock.Restart();
-                        Say("Checking report 042 and the selected window…");
+                        Say(UsingApp ? appRun.Status : "Checking report 042 and the selected window…");
                         return;
                     }
                     if (role == Record)
@@ -294,9 +303,25 @@ public sealed partial class StudioWindow
                     Say(role == Record ? "Recording · Click, drag or scroll." : $"Playing once at {ReplayTake.Rate(pace)}%.");
                     return;
                 }
-                if (!target.Foreground) { LeaveWindow(); return; }
-                if (!target.Measure(true)) { Finish("Window moved or resized. Start again in its new position."); return; }
+                var foreground = ReplayTarget.Front;
+                if (foreground != target.Window)
+                {
+                    if (UsingApp && foreground == IntPtr.Zero)
+                        Finish("Windows reported no active window. Stopped.");
+                    else LeaveWindow();
+                    return;
+                }
+                // Only an explicitly approved position change can move this
+                // target. Its monitor, size and result are checked separately.
+                if (!target.Measure(!(UsingApp && appRun.MayMove)))
+                { Finish("Window moved or resized. Start again in its new position."); return; }
                 if (Exporting) { AdvanceExport(now); return; }
+                if (UsingApp)
+                {
+                    if (Mouse.Modified || (appRun.Mode == ReplayAppMode.Apply && Mouse.AnyButton)) Stop();
+                    else AdvanceApp(now);
+                    return;
+                }
                 if (Listening)
                 {
                     if (now >= ReplayTake.MaxTime || take.Steps.Count == ReplayTake.Limit)
@@ -413,6 +438,17 @@ public sealed partial class StudioWindow
         void Observe(int buttons, int wheel, bool motion)
         {
             if (!Busy || !listening || (!motion && buttons == 0)) return;
+            if (UsingApp)
+            {
+                if (Mouse.StopKey || Mouse.Modified || !appRun.Teaching) Stop();
+                else if (buttons != 0)
+                {
+                    var op = buttons == 0x400 ? ReplayOp.Wheel : buttons == 2 ? ReplayOp.Release : ReplayOp.Press;
+                    if (appRun.Demonstrate(target.Sample(op, (int)clock.ElapsedMilliseconds, wheel), buttons))
+                        Finish(appRun.Status);
+                }
+                return;
+            }
             if (export?.Mode == ExportMode.Teach)
             {
                 if (export.Demonstrate(buttons, (int)clock.ElapsedMilliseconds)) CompleteExport();
@@ -507,9 +543,8 @@ public sealed partial class StudioWindow
         {
             taskPanel?.Stop();
             CancelFiles();
-            if (choosingOutput)
+            if (sampleJob is { } cancelled)
             {
-                var cancelled = sampleJob;
                 sampleJob = null;
                 cancelled.Cancel();
                 if (panel != null) Say("Sample selection stopped.");
@@ -524,6 +559,8 @@ public sealed partial class StudioWindow
             if (listening) Mouse.Listen(source.Handle, false);
             if (escape) UnregisterHotKey(source.Handle, EscapeId);
             listening = held = escape = false;
+            var sending = appRun?.InFlight;
+            ReleaseApp();
             ReleaseExport();
             target?.Dispose();
             recordingWindow = null;
@@ -537,14 +574,30 @@ public sealed partial class StudioWindow
             dispatched = false;
             buttonRole = null;
             buttonHandle = IntPtr.Zero;
-            lease?.ReleaseMutex();
-            lease?.Dispose();
+            var gate = lease;
             lease = null;
+            if (gate != null) ReleaseLease(gate, sending);
+        }
+
+        // A provider can still be returning from a call when Stop is pressed.
+        // Keep other sessions out until it finishes. Mutex ownership stays on
+        // the dispatcher's thread even if cancellation has emptied the panel.
+        void ReleaseLease(Mutex gate, System.Threading.Tasks.Task sending)
+        {
+            void Unlock() { gate.ReleaseMutex(); gate.Dispose(); }
+            if (sending == null || sending.IsCompleted) { Unlock(); return; }
+            var dispatcher = studio.Dispatcher;
+            _ = sending.ContinueWith(_ => dispatcher.BeginInvoke(new Action(Unlock)),
+                System.Threading.Tasks.TaskScheduler.Default);
         }
 
         void Finish(string message, OperationalEvent result = OperationalEvent.ReplayStopped)
         {
-            bool report = role != Remember && !Exporting && !dispatched;
+            bool report = role != Remember && !Exporting && !UsingApp && !dispatched;
+            if (UsingApp && appRun.Attempted && !appRun.Verified)
+                message = appRun.PairStarted ? "Could not verify both steps. Check the window. No retry." :
+                    "Could not verify the action. No retry.";
+            if (UsingApp) taskPanel?.ShowAppStatus(message);
             if (Exporting && panel != null) transferState.Text = message;
             Release();
             // Report the transition only. Names, gestures and UI messages stay private.

@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## Suggesting a learned action in a changed window
+
+The [Replay preference check](../tests/replay_apps/README.md#checking-the-choice-without-a-desktop) holds the two available search actions constant and changes the visible controls. In the Windows draft, comparison of previous choices gave 16 correct suggestions on 16 synthetic cases. Exact lookup alone made none. Always choosing the same action gave eight correct and eight incorrect. Replay abstained on all twelve separate ambiguous cases. These are decisions on structured inputs. See [the interactive procedure](../tests/replay_apps/README.md) to check Windows actions separately.
+
 ## Watching an export until the deadline
 
 On 30 December 2026 two local Windows apps accepted 138 exports and zero unintended previews across 160 starts. A separate observer confirmed 89 of 90 ordinary exports. All 129 uninterrupted observation windows sampled the screen in the final 650 ms. On the same 48 held-out WPF recordings, checking both sources through the last pair of reads resolved 26 successes and six mismatches. The original observation schedule resolved none. Learning the reading order tied the fixed schedule. [Results, cancellations and limits](../tests/replay_export/RESULTS.md#second-windows-panel)
