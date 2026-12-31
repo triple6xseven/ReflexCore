@@ -2,14 +2,15 @@
 
 ## Using a lesson in another window
 
-Two [interactive Replay checks](../tests/replay_apps/README.md) on 31 December 2026 used separate English WinForms and Russian WPF sample notebooks. The operator demonstrated each action through the source UI and approved the destination preview. Each notebook wrote its own counters.
+Three [interactive Replay checks](../tests/replay_apps/README.md) on 31 December 2026 used separate English WinForms and Russian WPF sample notebooks. A desktop agent demonstrated each action through the source UI and approved the destination preview. Each notebook wrote its own counters.
 
 | Demonstration | Destination after one approval | Independent check |
 | --- | --- | --- |
 | Last tab in a row of three | Last tab in a row of five | One switch in each notebook, indices 2 and 4 |
 | Open Settings, then enable Match case | Open Настройки, then enable Учитывать регистр | Both counts fell from 70 to 30. Each recorded one switch and one case change. Whole word stayed off. |
+| Same two steps, destination has no Settings tab | Preview offered the visible toggle alone | The Russian app still showed 70 matches after preview. It recorded one case change, zero whole word changes and 30 matches after approval. Previewing again reported Already set. |
 
-These were development builds with controlled data. The automated Settings check initially stopped when a WinForms child pane took focus. After the focus fix, the nine `-PagesOnly` checks passed, including three cases that withheld verification for a missing, duplicate or unrelated option. The automated host supplies gesture samples. The two interactive checks above went through the panel. This measures a small set of Windows controls.
+These were development builds with controlled data. A WinForms child pane taking focus initially interrupted the automated Settings run. After the fix, the expanded `-PagesOnly` group passed all 14 cases including the direct route in both directions. A missing, duplicate or unrelated option earned no verification. The automated host supplies gesture samples. The three interactive checks above went through the panel. This measures a small set of Windows controls.
 
 ## Suggesting a learned action in a changed window
 

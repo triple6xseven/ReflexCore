@@ -111,7 +111,7 @@ internal sealed class ReplayAppLesson
         _ => Describe(Action, Desired)
     };
 
-    static string Describe(ReplayAppAction action, bool desired)
+    internal static string Describe(ReplayAppAction action, bool desired)
     {
         string setting = desired ? " · on" : " · off";
         return action switch

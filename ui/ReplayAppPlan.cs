@@ -14,6 +14,8 @@ internal sealed class ReplayAppPlan
     internal ReplayAppSurface Start => NeedFirst ? First : Second;
     internal bool StartGoal => Lesson.Steps == null ? Lesson.Desired : Lesson.Steps[NeedFirst ? 0 : 1].State.Value;
     internal bool Reveal => Lesson.OpensSettings && NeedFirst;
+    internal bool DirectOption => Lesson.OpensSettings && First == null && Second != null;
+    internal string Goal => DirectOption ? ReplayAppLesson.Describe(Second.Action, StartGoal) : Lesson.Description;
 
     static ReplayAppSurface Bind(ReplayAppSurface[] state, ReplayAppAction action, out string problem)
     {
@@ -28,18 +30,24 @@ internal sealed class ReplayAppPlan
     {
         Lesson = lesson;
         var steps = lesson.Steps;
-        First = Bind(state, steps == null ? lesson.Action : steps[0].Action, out Problem);
-        if (Problem != null) return;
-        NeedFirst = !First.AtGoal(steps == null ? lesson.Desired : steps[0].State.Value);
-        if (steps == null) return;
-        if (Reveal)
+        // A flat search panel may expose the goal without a Settings tab.
+        // Never reinterpret a missing, disabled or duplicate *option*, or
+        // bypass a tab the destination actually exposes.
+        if (!lesson.OpensSettings || state.Any(c => c.Action == ReplayAppAction.SettingsTab))
         {
-            if (state.Any(c => c.Action == steps[1].Action))
-                Problem = "The option is already visible outside Settings. Nothing changed.";
-            return;
+            First = Bind(state, steps == null ? lesson.Action : steps[0].Action, out Problem);
+            if (Problem != null) return;
+            NeedFirst = !First.AtGoal(steps == null ? lesson.Desired : steps[0].State.Value);
+            if (steps == null) return;
+            if (Reveal)
+            {
+                if (state.Any(c => c.Action == steps[1].Action))
+                    Problem = "The option is already visible outside Settings. Nothing changed.";
+                return;
+            }
         }
         Second = Bind(state, steps[1].Action, out Problem);
-        if (lesson.OpensSettings && Second != null && !Second.OnSettingsPage)
+        if (lesson.OpensSettings && First != null && Second != null && !Second.OnSettingsPage)
             Problem = "The option is outside the selected Settings page.";
         NeedSecond = Second != null && !Second.AtGoal(steps[1].State.Value);
     }
@@ -50,6 +58,8 @@ internal sealed class ReplayAppPlan
         {
             if (Reveal)
                 return $"{Lesson.Description}. After opening Settings, Replay will check for one matching option before changing it.";
+            if (DirectOption)
+                return $"{Goal}. The option is visible here. Replay will skip opening Settings.";
             if (Second != null)
             {
                 string change = NeedFirst && NeedSecond ? "Both steps" : NeedFirst ? "Only step 1" : "Only step 2";

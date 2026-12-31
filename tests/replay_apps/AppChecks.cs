@@ -25,7 +25,7 @@ internal sealed partial class ReplayLab
 {
     internal static int CheckApps(string[] args)
     {
-        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--manual-edges" or "--manual-pages" or
+        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
                 "--position" or "--tabs" or "--edges" or "--pairs" or "--correction" or "--extend" or
                 "--choices" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
             !Directory.Exists(args[2]) || Directory.EnumerateFileSystemEntries(args[2]).Any()) return 2;
@@ -42,6 +42,7 @@ internal sealed partial class ReplayLab
                 if (args[0] == "--manual") await host.LearnByHand("try-notes");
                 else if (args[0] == "--manual-edges") await host.LearnByHand("try-edges");
                 else if (args[0] == "--manual-pages") await host.LearnByHand("try-pages");
+                else if (args[0] == "--manual-direct") await host.LearnByHand("try-pages", "try-direct");
                 else
                 {
                     await host.Consent();
@@ -83,7 +84,7 @@ internal sealed partial class ReplayLab
     object Apps => Get(desk, "taskPanel");
     // Let an operator demonstrate real clicks and scrolling using the same
     // two example apps. This path supplies no gesture samples or commands.
-    async Task LearnByHand(string mode)
+    async Task LearnByHand(string mode, string destination = null)
     {
         var panel = (Window)Get(desk, "panel");
         var examples = new List<Process>();
@@ -92,7 +93,8 @@ internal sealed partial class ReplayLab
             foreach (string name in new[] { "FindForms", "FindWpf" })
             {
                 string path = Path.Combine(scratch, name + ".json");
-                examples.Add(Process.Start(new ProcessStartInfo(Bin(name), "\"" + path + "\" " + mode)
+                string exampleMode = name == "FindWpf" ? destination ?? mode : mode;
+                examples.Add(Process.Start(new ProcessStartInfo(Bin(name), "\"" + path + "\" " + exampleMode)
                     { UseShellExecute = false, WorkingDirectory = scratch }));
                 await WaitFor(() => File.Exists(path), "example_timeout");
             }
@@ -799,6 +801,26 @@ internal sealed partial class ReplayLab
             Check(mode + "_reloaded", 1, open ? 0 : 1, end, start == end ? 0 : 1, missing, duplicate);
         }
 
+        async Task Direct(bool reverse)
+        {
+            await Choose(reverse, reverse ? "case-on" : "normal");
+            string goal = "Match case · " + (reverse ? "off" : "on");
+            int prior = (int)Property(picker.SelectedItem, "Verified");
+            long rev = (long)Property(picker.SelectedItem, "Revision");
+            await Preview();
+            Require(Caption.Contains(goal) && Caption.Contains("skip opening Settings") &&
+                State()["caseChanges"] == 0, "direct_preview");
+            await Apply(true);
+            var changed = State();
+            Require(Caption.Contains(goal) && !Caption.Contains("Open Settings") && Caption.Contains("No tab change") &&
+                changed["caseChanges"] == 1 && changed["matches"] == (reverse ? 70 : 30) &&
+                changed["wordsChanges"] == 0 && changed["wordsOn"] == 0, "direct_effect");
+            await Preview(false);
+            Require(Caption.StartsWith("Already set · " + goal) && State()["caseChanges"] == 1 &&
+                Reload(reverse ? disable : enable, prior + 1) == rev, "direct_no_repeat");
+            Note("PASS direct_setting_" + (reverse ? "off" : "on"));
+        }
+
         await Choose(true, "pages");
         Check("pages_hidden", 0, 0, 0, 0);
         await Teach("Settings", true, enable, "caseFlag", beforeSecond: () => Check("pages_ready", 1, 1, 0, 0));
@@ -818,6 +840,26 @@ internal sealed partial class ReplayLab
             Note("PASS " + mode);
         }
 
+        await Direct(false);
+        int credit = (int)Property(picker.SelectedItem, "Verified");
+        foreach (var mode in new[] { "duplicate", "late-duplicate", "showcase" })
+        {
+            await Choose(false, mode);
+            bool late = mode == "late-duplicate";
+            await Preview(late);
+            if (late)
+            {
+                File.WriteAllText(Evidence + ".duplicate", "1");
+                await WaitFor(() => State()["hasDuplicate"] == 1, "direct_duplicate_timeout");
+                await Apply(false);
+            }
+            else Require(Caption.StartsWith(mode == "showcase" ? "The option is already visible" : "More than"),
+                "direct_conflict_" + mode);
+            var state = State();
+            Require(state["caseChanges"] == 0 && state["wordsChanges"] == 0 &&
+                state["duplicateChanges"] == 0 && Reload(enable, credit) == revision, "direct_conflict_effect");
+            Note("PASS direct_refuse_" + mode);
+        }
         await Choose(false, "pages-on");
         Check("pages_reverse_hidden", 0, 0, 1, 0);
         await Teach("Настройки", true, disable, "RespectCase", nextDesired: false,
@@ -827,6 +869,7 @@ internal sealed partial class ReplayLab
         Require(corrected > revision, "pages_reverse_revision");
         await Transfer("pages-on", reverse: true);
         Note("PASS pages_settings_then_case_off");
+        await Direct(true);
 
         const string single = "Open Settings", extended = "Open Settings → Whole word · on";
         object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
@@ -965,8 +1008,18 @@ internal sealed partial class ReplayLab
             Require(state["caseOn"] == match && state["wordsOn"] == word && state["matches"] == matches &&
                 state["caseChanges"] == caseChanges && state["wordsChanges"] == wordChanges, id);
         }
-        string OtherLessons() => Json.Serialize(picker.Items.Cast<object>().Where(l =>
-            l.ToString() != original && l.ToString() != corrected).ToArray());
+        // Check every saved field in order, independently of the order in
+        // which reflection enumerates the serializer's object properties.
+        object[] Unrelated() => picker.Items.Cast<object>().Where(l =>
+            l.ToString() != original && l.ToString() != corrected).ToArray();
+        string[] OtherLessons() => Unrelated().Select(l =>
+                Json.Serialize(new object[] {
+                    Property(l, "Revision"), Property(l, "Action"), Property(l, "State"),
+                    Property(l, "Horizontal"), Property(l, "Vertical"),
+                    (Property(l, "Steps") as Array)?.Cast<object>()
+                        .Select(step => new[] { Property(step, "Action"), Property(step, "State") }).ToArray(),
+                    Property(l, "Demonstrations"), Property(l, "Verified"), Property(l, "SuggestedVerifications")
+                })).ToArray();
         long ReloadPair(string label, int verified)
         {
             var prior = picker.SelectedItem;
@@ -985,17 +1038,29 @@ internal sealed partial class ReplayLab
         var singleVerified = (int)Property(picker.SelectedItem, "Verified");
         int count = picker.Items.Count;
         // The full suite already has the reverse pair. It must survive this correction too.
-        string unchanged = OtherLessons();
+        var unchanged = OtherLessons();
+        string serialized = Json.Serialize(Unrelated());
+        void CheckOthers(string point)
+        {
+            var actual = OtherLessons();
+            Require(actual.Length == unchanged.Length, point + "_count_" + actual.Length + "_" + unchanged.Length);
+            for (int i = 0; i < actual.Length; i++)
+                Require(actual[i] == unchanged[i], point + "_changed_" + i);
+            if (Json.Serialize(Unrelated()) != serialized)
+                Note("same_fields_different_json_" + point);
+        }
         await Choose(true);
         await Teach("wordFlag", true, original, "caseFlag");
         Check("original_example", 1, 1, 1, 1, 10);
         var oldRevision = ReloadPair(original, 0);
+        CheckOthers("first_added");
         await Choose(false);
         await Preview();
         Check("original_preview", 0, 0, 0, 0, 70);
         await Apply(true);
         Check("original_transfer", 1, 1, 1, 1, 10);
         Require(ReloadPair(original, 1) == oldRevision, "original_credit");
+        CheckOthers("first_used");
         Note("PASS original_pair_transfer");
 
         await Choose(false, "case-on");
@@ -1004,9 +1069,10 @@ internal sealed partial class ReplayLab
         Require(Caption.StartsWith($"Learned · {corrected}. Replaced {original}."), "correction_notice");
         Check("correction_example", 0, 1, 1, 1, 40);
         var revision = ReloadPair(corrected, 0);
-        Require(revision > oldRevision && picker.Items.Count == count + 1 &&
-            !picker.Items.Cast<object>().Any(l => l.ToString() == original) && OtherLessons() == unchanged,
-            "correction_replaced_wrong_lesson");
+        Require(revision > oldRevision, "correction_revision");
+        Require(picker.Items.Count == count + 1, "correction_total_" + picker.Items.Count + "_" + count);
+        Require(!picker.Items.Cast<object>().Any(l => l.ToString() == original), "correction_kept_original");
+        CheckOthers("corrected");
         Note("PASS correction_new_revision_no_credit");
 
         await Choose(true, "pair-on");
@@ -1024,7 +1090,8 @@ internal sealed partial class ReplayLab
         Check("correction_both_start", 1, 0, 0, 0, 30);
         await Apply(true);
         Check("correction_both_result", 0, 1, 1, 1, 40);
-        Require(ReloadPair(corrected, 2) == revision && OtherLessons() == unchanged, "correction_both_credit");
+        Require(ReloadPair(corrected, 2) == revision, "correction_both_credit");
+        CheckOthers("corrected_used");
         Note("PASS correction_return_transfer");
 
         await Choose(false);

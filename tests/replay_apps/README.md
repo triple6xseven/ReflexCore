@@ -27,7 +27,9 @@ Replace `-Manual` with `-ManualPages` in the command above and use a fresh scrat
 2. Select **FindWpf** and the learned pair. Choose **Preview in app**. The second notebook should still be on **Главная** with 70 matches.
 3. Choose **Apply once**. Wait for **Verified**. The notebook should open **Настройки**, enable **Учитывать регистр** and show 30 matches. Check both JSON records for `tabChanges=1`, `caseChanges=1`, `wordsChanges=0` and `matches=30`.
 
-Use `-AllowInput -PagesOnly` without any manual switch to check both directions, delayed controls, an already open tab, an already satisfied toggle and extending **Open Settings** with **Whole word**. A missing, duplicate or unrelated control must leave both toggles unchanged and earn no verification.
+To transfer the lesson to a search panel without tabs, use `-ManualDirect` instead of `-ManualPages` in a new scratch folder. Teach the same two steps in FindForms. FindWpf now shows the option immediately. Its preview should say that Replay will skip opening Settings. After approval, expect 30 matches, one case change and no change to whole words. A second preview should say **Already set**.
+
+Use `-AllowInput -PagesOnly` without any manual switch to check both directions, delayed controls, an already open tab, an already satisfied toggle and extending **Open Settings** with **Whole word**. A missing, duplicate or unrelated control must leave both toggles unchanged and earn no verification. The same group checks the direct route in both directions and rejects a duplicate that appears after preview.
 
 ## Transfer a position without using tab names
 
@@ -57,7 +59,7 @@ Use `-CorrectionOnly` to isolate the correction check from the full suite. A new
 
 **ChoicesOnly** starts with an empty store. It demonstrates **Whole words only** twice with a list visible and **Match case** twice with only the options visible. Four Russian windows start at 70 matches. The two with an extra **Поиск по кругу** option run first. The destination checks for 40 matches with the list and 30 without it. The extra option must stay off. The full run also exercises earlier lessons and contested choices.
 
-[AppChecks](AppChecks.cs) supplies synthetic gesture samples to Replay and changes the example controls through Windows UI Automation. It applies lessons through the normal Replay path and reads each app’s own state. Only `-Manual` exercises the mouse input hook with your clicks.
+[AppChecks](AppChecks.cs) supplies synthetic gesture samples to Replay and changes the example controls through Windows UI Automation. It applies lessons through the normal Replay path and reads each app’s own state. The interactive modes `-Manual`, `-ManualPages` and `-ManualDirect` exercise the mouse input hook with your clicks.
 
 ## Checking the choice without a desktop
 

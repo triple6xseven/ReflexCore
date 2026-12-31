@@ -20,6 +20,8 @@ The two tab positions and four Settings sequences have a separate encrypted stor
 
 Only the Settings sequence can resolve a hidden second step. It learns a newly exposed toggle for case, whole word, regular expression or wrap. After selecting Settings, Replay waits for repeated stable readings. A candidate must belong to the selected tab or its visible native pane in the same tab group. Replay checks that relationship again before toggling and on readback. When the option is already correct, Replay leaves it alone. A partial change earns no verification.
 
+A destination with a directly visible search option and no recognized Settings tab can use the same lesson in one step. The preview identifies the actual change. Replay checks for a unique enabled option and the continued absence of a Settings tab before dispatch. It never credits a new demonstration or preference vote for taking this route. The stored sequence stays intact for other apps.
+
 Foreground handoff requires the selected top-level window. During an Apps gesture, Windows may activate a native child pane. Replay accepts a descendant of the same root on the same thread and process. A sibling top-level window or owned dialog interrupts the run.
 
 [Windows examples](../tests/replay_apps/README.md) include different layouts, two languages and destination-side counters. Suggestions use bounded local counts. They do not update model weights.

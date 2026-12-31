@@ -36,8 +36,9 @@ internal sealed class FindWpf : Window
     {
         if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
         string mode = args.Length == 1 ? "normal" : args[1];
-        bool interactive = mode == "try-edges" || mode == "try-notes" || mode == "try-pages";
-        if (interactive) mode = mode == "try-edges" ? "edges" : mode == "try-pages" ? "pages" : "showcase";
+        bool interactive = mode == "try-edges" || mode == "try-notes" || mode == "try-pages" || mode == "try-direct";
+        if (interactive) mode = mode == "try-edges" ? "edges" : mode == "try-pages" ? "pages" :
+            mode == "try-direct" ? "normal" : "showcase";
         switch (mode)
         {
             case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":

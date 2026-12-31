@@ -82,7 +82,7 @@ internal sealed class ReplayAppRun : IDisposable
     bool ByTabPosition => Mode == ReplayAppMode.TeachTabEdge ||
         (Mode is ReplayAppMode.Preview or ReplayAppMode.Apply && Lesson?.IsTabEdge == true);
     internal ReplayAppPart FirstExample { get; private set; }
-    internal bool PairStarted => permission?.Plan?.Lesson.Steps != null && Attempted;
+    internal bool PairStarted => permission?.Plan?.Lesson.Steps != null && !permission.Plan.DirectOption && Attempted;
     internal bool Navigation => Learned ? FirstExample?.Action == ReplayAppAction.SettingsTab || ByTabPosition :
         Lesson?.IsNavigation == true;
     internal string PageFailure { get; private set; }
@@ -92,7 +92,9 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool MayMove => Placement && Attempted;
     internal bool Restoring => permission?.Restore != null;
     internal bool Suggested => permission?.Suggested == true;
-    internal string PairResult => !permission.Plan.NeedFirst ? "Step 1 already set. Step 2 verified." :
+    internal string VerifiedGoal => permission?.Plan?.Goal ?? Lesson.Description;
+    internal string PairResult => permission.Plan.DirectOption ? "Used the visible option. No tab change needed." :
+        !permission.Plan.NeedFirst ? "Step 1 already set. Step 2 verified." :
         (permission.Plan.Reveal ? pageAlreadySet : !permission.Plan.NeedSecond) ?
             "Step 1 verified. Step 2 already set." : "Both steps checked in order.";
     readonly bool recheckingSuggestion;
@@ -192,7 +194,7 @@ internal sealed class ReplayAppRun : IDisposable
         {
             if (prior?.Fits(Lesson, Source) == true && ReplayAppSurface.SameView(prior.After, controls))
                 UnchangedStart = prior; // Keep the original deadline.
-            return End($"Already set · {Lesson.Description}. " +
+            return End($"Already set · {plan.Goal}. " +
                 (UnchangedStart == null ? "No action needed." : "Add a step to show what comes next."));
         }
         Preview = new ReplayAppPreview(plan, Source, controls, profile, suggesting || recheckingSuggestion);
@@ -318,7 +320,7 @@ internal sealed class ReplayAppRun : IDisposable
                     Interlocked.Exchange(ref attempted, 1);
                     bool ok = Placement ? permission.Position.Move(GoalX, GoalY, mark, deadline.Token, permission.Restore) :
                         observed.Dispatch(Desired, mark, deadline.Token, before, partner,
-                            observed == permission.Plan.Start ? permission.Profile : (int?)null);
+                            observed == permission.Plan.Start ? permission : null);
                     return ok ? new Reading() : null;
                 }
                 if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source) };

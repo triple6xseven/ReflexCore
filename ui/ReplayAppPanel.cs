@@ -336,7 +336,7 @@ public sealed partial class StudioWindow
                     SaveSkills(memory, run.Navigation, saved);
                     OfferAppPreview(run.UndoMove(SelectedSkill), run.Extension(SelectedSkill));
                     if (appPreview != null) return "Position verified. Size unchanged. Undo is available for one minute.";
-                    if (!run.Learned) return $"Verified · {saved.Description}. " +
+                    if (!run.Learned) return $"Verified · {run.VerifiedGoal}. " +
                         (saved.Steps != null ? run.PairResult : appStart != null ?
                             "Add a step here or use this action in another window." : "The new state held in the selected window.");
                     var prior = previous.FirstOrDefault(saved.SameIntent);

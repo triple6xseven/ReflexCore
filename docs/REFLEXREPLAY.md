@@ -14,6 +14,8 @@
 
 **If the option is inside Settings**, teach Replay to open the **Settings** tab first. Wait for **Ready · Step 2**, then change an option that appeared on that page. In the next app, choose this lesson explicitly. The preview names both steps and leaves the page closed. **Apply once** opens Settings if necessary and checks the new page for one matching option. A missing, ambiguous or unrelated control stops the attempt. Settings may stay open.
 
+**If the next app already shows the option and has no Settings tab**, the preview shows just the option and explains that Replay will skip navigation. One approval changes that control. If it already has the desired value, Replay leaves it alone. If a separate Settings tab and a matching option outside it are both present, choose a single-action lesson instead.
+
 **Add a step** lets you build on a single action. Teach **Match case** or select that lesson yourself and apply it. Within a minute, click **Add a step** in the same window. Wait for **Ready · Step 2** and open the **Preview** tab. You can also extend **Open Settings** with a newly visible search option. Replay saves the two steps as a separate lesson. Your original shortcut and its history stay available. The button appears only when there is a second supported control. Accepting a suggestion does not start a new lesson.
 
 To correct a pair, demonstrate the same actions in the same order with the outcome you want. Replay names the replaced lesson and resets its history. A different pair, the reverse order and single actions retain their history.

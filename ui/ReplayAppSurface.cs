@@ -413,7 +413,7 @@ internal sealed partial class ReplayAppSurface
     }
 
     internal bool Dispatch(bool desired, uint inputMark, CancellationToken stop, ReplayAppSurface[] initial,
-        ReplayAppSurface partner, int? startingProfile)
+        ReplayAppSurface partner, ReplayAppPreview preview)
     {
         bool Uninterrupted() => !stop.IsCancellationRequested && inputMark != 0 && ReplayTarget.AppFocus(source, ReplayTarget.Front) &&
             !ControlWindow.Escape && ControlWindow.InputMark() == inputMark;
@@ -426,7 +426,8 @@ internal sealed partial class ReplayAppSurface
             var scan = Scan(source, stop, Action, out var candidate, tab?.Order != null);
             // A vote belongs to the reviewed context. A verified first step
             // may legitimately change that context before the second step.
-            if ((startingProfile.HasValue && Profile(scan) != startingProfile.Value) ||
+            if ((preview != null && Profile(scan) != preview.Profile) ||
+                (preview?.Plan.DirectOption == true && scan.Any(c => c.Action == ReplayAppAction.SettingsTab)) ||
                 !StillPresent(scan) || partner?.StillPresent(scan) == false ||
                 (partner?.IsTab == true && !partner.OtherOptionsStable(initial, scan)) ||
                 !OtherOptionsStable(initial, scan) || !Uninterrupted()) return false;
