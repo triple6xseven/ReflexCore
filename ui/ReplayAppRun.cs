@@ -192,13 +192,14 @@ internal sealed class ReplayAppRun : IDisposable
         before = controls;
         int profile = ReplayAppSurface.Profile(controls);
         bool suggesting = Mode == ReplayAppMode.Suggest, familiar = false;
+        ReplayAppAction? omitted = null;
         if (suggesting)
         {
             var candidates = examples.Where(e => e.CanSuggest &&
                 new ReplayAppPlan(e, controls).Pending).ToArray();
             if (candidates.Length == 0) return End("No pending action has a single match here.");
-            Lesson = memory.Choose(candidates, profile, out familiar);
-            if (Lesson == null) return End("Equally supported actions. Choose one and preview it.");
+            Lesson = memory.ChooseForPreview(candidates, profile, out familiar, out omitted);
+            if (Lesson == null) return End("No clear preference. Choose an action and preview it.");
         }
         var plan = new ReplayAppPlan(Lesson, controls, suggesting || recheckingSuggestion ? null : memory);
         if (plan.Problem != null) return End(plan.Problem);
@@ -212,7 +213,19 @@ internal sealed class ReplayAppRun : IDisposable
         Preview = new ReplayAppPreview(plan, Source, controls, profile, suggesting || recheckingSuggestion);
         string prefix = familiar ? memory.IsExact(Lesson, profile) ? "Suggested from your recent choices · " :
             "Suggested from similar windows · " : Preview.Suggested ? "Suggested · " : "";
-        return End($"{prefix}{plan.Description} Apply once to confirm.");
+        string reason = omitted switch
+        {
+            ReplayAppAction.MatchCase => " You chose this with Match case on and off.",
+            ReplayAppAction.WholeWord => " You chose this with Whole word on and off.",
+            ReplayAppAction.WrapSearch => " You chose this with Wrap search on and off.",
+            ReplayAppAction.Regex => " You chose this with Regular expressions on and off.",
+            ReplayAppAction.Scroll => " You chose this at different scroll positions.",
+            ReplayAppAction.PreviewTab => " You chose this both on and off the Preview tab.",
+            ReplayAppAction.SettingsTab => " You chose this both on and off the Settings tab.",
+            ReplayAppAction.HistoryTab => " You chose this both on and off the History tab.",
+            _ => ""
+        };
+        return End($"{prefix}{plan.Description}{reason} Apply once to confirm.");
     }
 
     // Nothing crosses the raw input hook except the position of a click or

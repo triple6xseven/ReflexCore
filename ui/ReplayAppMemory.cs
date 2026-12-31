@@ -165,23 +165,18 @@ internal sealed class ReplayAppMemory
     internal bool Contains(ReplayAppLesson lesson) => Find(lesson) != null;
 
     // Two bits per visible state. Neither app identity nor window geometry enters a profile.
-    internal static int MaskIndex(ReplayAppAction action) => action switch
+    // The order is part of the v1 file format.
+    static readonly ReplayAppAction[] ProfileFields =
     {
-        ReplayAppAction.MatchCase => 0,
-        ReplayAppAction.WholeWord => 1,
-        ReplayAppAction.WrapSearch => 2,
-        ReplayAppAction.Regex => 3,
-        ReplayAppAction.Scroll => 4,
-        ReplayAppAction.PreviewTab => 5,
-        ReplayAppAction.SettingsTab => 6,
-        ReplayAppAction.HistoryTab => 7,
-        _ => -1
+        ReplayAppAction.MatchCase, ReplayAppAction.WholeWord, ReplayAppAction.WrapSearch, ReplayAppAction.Regex,
+        ReplayAppAction.Scroll, ReplayAppAction.PreviewTab, ReplayAppAction.SettingsTab, ReplayAppAction.HistoryTab
     };
+    internal static int MaskIndex(ReplayAppAction action) => Array.IndexOf(ProfileFields, action);
 
     static bool ValidProfile(int profile)
     {
         if (profile is < 1 or > ushort.MaxValue) return false;
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < ProfileFields.Length; ++i)
             if (i != MaskIndex(ReplayAppAction.Scroll) && ((profile >> (2 * i)) & 3) == 3) return false;
         return true;
     }
@@ -201,11 +196,30 @@ internal sealed class ReplayAppMemory
     internal bool IsExact(ReplayAppLesson lesson, int profile) =>
         Habits.Any(h => h.Profile == profile && h.Majority == lesson.Revision);
 
+    // New controls may be present. A changed visible state rules out the
+    // comparison. Missing controls need independent evidence instead.
+    static int MissingFields(int example, int target, out ReplayAppAction? omitted)
+    {
+        int count = 0;
+        omitted = null;
+        for (int i = 0; i < ProfileFields.Length; ++i)
+        {
+            int field = 3 << (2 * i);
+            if ((example & field) == 0 || ((example ^ target) & field) == 0) continue;
+            if ((target & field) != 0) return -1;
+            omitted = ProfileFields[i];
+            count++;
+        }
+        return count;
+    }
+
     // Both settings must have been available in both views. Other eligible
     // lessons can contradict a preference, even when they are two-step goals.
-    bool TryTransfer(ReplayAppLesson[] eligible, int profile, out ReplayAppLesson choice)
+    bool TryTransfer(ReplayAppLesson[] eligible, int profile, out ReplayAppLesson choice,
+        out ReplayAppAction? omitted)
     {
         choice = null;
+        omitted = null;
         if (profile == 0 || eligible.Count(o => ReplayAppLesson.Search(o.Action)) < 2) return false;
         // Only a majority can establish a contrast. Until a view has one,
         // its independent votes can still contradict a proposed transfer.
@@ -214,19 +228,13 @@ internal sealed class ReplayAppMemory
             .Select(o => (h.Profile, Lesson: o, Decided: h.Majority != 0))).ToArray();
         var settings = known.Where(h => h.Decided && ReplayAppLesson.Search(h.Lesson.Action) &&
             ((profile >> (MaskIndex(h.Lesson.Action) * 2)) & 3) == (h.Lesson.Desired ? 1 : 2)).ToArray();
-        static int OptionMask(ReplayAppLesson o) => 3 << (MaskIndex(o.Action) * 2);
+        static int Mask(ReplayAppAction action) => 3 << (MaskIndex(action) * 2);
+        bool compared = false;
         foreach (var example in settings)
         {
-            // A learned view is a subset only when each nonempty two-bit
-            // state still matches. An added option is not a changed one.
-            bool fits = true;
-            for (int shift = 0; shift < 16; shift += 2)
-            {
-                int field = 3 << shift;
-                if ((example.Profile & field) != 0 && ((profile ^ example.Profile) & field) != 0)
-                    fits = false;
-            }
-            if (!fits) continue;
+            int count = MissingFields(example.Profile, profile, out var absent);
+            if (count < 0) continue;
+            int missing = absent.HasValue ? Mask(absent.Value) : 0;
             for (int shift = 0; shift < 16; shift += 2)
             {
                 int field = 3 << shift;
@@ -234,22 +242,41 @@ internal sealed class ReplayAppMemory
                 foreach (var other in settings)
                 {
                     if (other.Lesson == example.Lesson || ((other.Profile ^ example.Profile) & ~field) != 0) continue;
-                    int options = OptionMask(example.Lesson) | OptionMask(other.Lesson);
+                    int options = Mask(example.Lesson.Action) | Mask(other.Lesson.Action);
                     if ((field & options) != 0 || ((profile ^ example.Profile) & options) != 0) continue;
+                    // This view has a meaningful contrast. If too little survives,
+                    // abstain instead of letting global popularity break the tie.
+                    compared = true;
+                    if (count > 1) continue;
+                    // Dropping a field takes two independently supported contrasts.
+                    // When that field changed state, both choices had to repeat
+                    // with every other field held fixed. One coincidence cannot
+                    // establish that a search or navigation option was irrelevant.
+                    if (missing != 0 && !settings.Any(a =>
+                        a.Lesson == example.Lesson && a.Profile != example.Profile && (a.Profile & missing) != 0 &&
+                        ((a.Profile ^ example.Profile) & ~missing) == 0 &&
+                        settings.Any(b => b.Lesson == other.Lesson &&
+                            b.Profile == ((other.Profile & ~missing) | (a.Profile & missing))))) continue;
                     // A conflicting comparison blocks even a popular global default.
                     if (known.Any(h => h.Lesson != example.Lesson && ((h.Profile ^ profile) & (field | options)) == 0) ||
                         choice != null && choice != example.Lesson)
-                    { choice = null; return true; }
+                    { choice = null; omitted = null; return true; }
+                    if (choice == null || !absent.HasValue) omitted = absent;
                     choice = example.Lesson;
                 }
             }
         }
-        return choice != null;
+        return compared;
     }
 
-    internal ReplayAppLesson Choose(IEnumerable<ReplayAppLesson> eligible, int profile, out bool familiar)
+    internal ReplayAppLesson Choose(IEnumerable<ReplayAppLesson> eligible, int profile, out bool familiar) =>
+        ChooseForPreview(eligible, profile, out familiar, out _);
+
+    internal ReplayAppLesson ChooseForPreview(IEnumerable<ReplayAppLesson> eligible, int profile,
+        out bool familiar, out ReplayAppAction? omitted)
     {
         familiar = false;
+        omitted = null;
         if (eligible == null || profile != 0 && !ValidProfile(profile)) return null;
         // The panel retains its objects while the store can gain newer counts.
         var choices = eligible.Select(item => (Item: item, Current: Find(item)))
@@ -262,7 +289,7 @@ internal sealed class ReplayAppMemory
             if (choices.Count(c => exact.Votes.Contains(c.Current.Revision)) > 1) return null;
         }
         // A first local vote can agree with a transfer or block it.
-        if (TryTransfer(choices.Select(c => c.Item).ToArray(), profile, out var transfer))
+        if (TryTransfer(choices.Select(c => c.Item).ToArray(), profile, out var transfer, out omitted))
         {
             familiar = transfer != null;
             return transfer;

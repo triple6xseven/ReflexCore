@@ -11,7 +11,7 @@ using System.Windows.Forms;
 internal sealed class FindForms : Form
 {
     readonly string path, mode;
-    bool Simple { get { return mode == "simple" || mode == "simple-on" || mode == "simple-plus"; } }
+    bool Simple { get { return mode == "simple" || mode == "simple-on" || mode == "simple-plus" || mode == "simple-wrap"; } }
     bool SearchPages { get { return mode == "pages" || mode == "pages-on" || mode == "pages-open"; } }
     readonly Label summary = new Label();
     readonly ListBox results = new ListBox();
@@ -33,7 +33,7 @@ internal sealed class FindForms : Form
         switch (mode)
         {
             case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
-            case "normal-plus": case "simple-plus": case "edges":
+            case "normal-plus": case "simple-plus": case "normal-wrap": case "simple-wrap": case "edges":
             case "pages": case "pages-on": case "pages-open":
             case "position": case "tabs": case "showcase": case "pair-on": case "simple": case "simple-on": break;
             case "sibling": if (File.Exists(args[0] + ".sibling")) return 2; break;
@@ -73,8 +73,9 @@ internal sealed class FindForms : Form
         Controls.Add(summary);
         match = Option("caseFlag", "Match case", 18, mode == "case-on" || mode == "pair-on" || mode == "simple-on" || mode == "pages-on");
         words = Option("wordFlag", "Whole words only", 170, mode == "pair-on");
-        if (mode == "simple-plus" || mode == "normal-plus")
-            wrap = Option("wrapFlag", "Wrap search", 370, false);
+        bool wrapping = mode == "simple-wrap" || mode == "normal-wrap";
+        if (mode == "simple-plus" || mode == "normal-plus" || wrapping)
+            wrap = Option("wrapFlag", "Wrap search", 370, wrapping);
         if (mode == "duplicate") AddDuplicate();
         results.Name = "noteLines";
         Deactivate += delegate { ++deactivations; };

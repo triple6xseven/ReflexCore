@@ -53,7 +53,7 @@ internal sealed partial class ReplayLab
                     else if (args[0] == "--correction") { host.PressApp("apps"); await host.CorrectionCases(); }
                     else if (args[0] == "--extend") { host.PressApp("apps"); await host.ExtendCases(); }
                     else if (args[0] == "--pages") { host.PressApp("apps"); await host.PageCases(); }
-                    else if (args[0] == "--choices") { host.PressApp("apps"); await host.ProfileCases(); }
+                    else if (args[0] == "--choices") { host.PressApp("apps"); await host.ProfileCases(true); await host.ProfileCases(); }
                     else if (args[0] == "--scroll") { host.PressApp("apps"); await host.ScrollCases(); }
                     else await host.AppCases();
                 }
@@ -635,7 +635,7 @@ internal sealed partial class ReplayLab
     async Task RankCases()
     {
         await Choose(true, "simple-on");
-        await Suggest("Equally supported", false);
+        await Suggest("No clear preference", false);
         Require(State()["caseChanges"] == 0 && State()["wordsChanges"] == 0, "tie_effect");
         Note("PASS uncertain_suggestion");
         var picker = (ComboBox)Get(Apps, "appSkills");
@@ -658,33 +658,52 @@ internal sealed partial class ReplayLab
         Note("PASS learned_preference");
     }
 
-    async Task ProfileCases()
+    async Task ProfileCases(bool fewerControls = false)
     {
         var picker = (ComboBox)Get(Apps, "appSkills");
         const string words = "Whole word · on", match = "Match case · on";
-        // This time use demonstrations alone. Neither Russian window is
-        // shown until both sets of English examples have been saved.
-        foreach (var mode in new[] { "normal", "simple" })
+        // Reverse the user's preference in the held-out smaller windows.
+        // The extra Wrap control must vary without changing that preference.
+        if (fewerControls) Require(picker.Items.Count == 0, "preference_dirty_history");
+        var training = fewerControls ? new[] { "normal-plus", "simple-plus", "normal-wrap", "simple-wrap" } :
+            new[] { "normal", "simple" };
+        foreach (var mode in training)
         {
             for (int i = 0; i < 2; i++)
             {
                 await Choose(true, mode);
-                bool simple = mode == "simple";
-                await Teach(simple ? "caseFlag" : "wordFlag", true, simple ? match : words);
+                bool chooseCase = mode.StartsWith("simple") != fewerControls;
+                await Teach(chooseCase ? "caseFlag" : "wordFlag", true, chooseCase ? match : words);
+                if (fewerControls) Require(State()["wrapOn"] == (mode.EndsWith("-wrap") ? 1 : 0), "wrap_context");
             }
+            if (mode != "simple-plus") continue;
+            await Choose(false, "normal");
+            await Suggest("No clear preference", false);
+            Require(State()["matches"] == 70, "preference_before_variation");
+            Note("PASS missing_control_insufficient_examples");
         }
-        foreach (var mode in new[] { "simple-plus", "normal-plus", "simple", "normal" })
+        var destinations = fewerControls ? new[] { "normal", "simple" } :
+            new[] { "simple-plus", "normal-plus", "simple", "normal" };
+        foreach (var mode in destinations)
         {
             await Choose(false, mode);
-            bool simple = mode.StartsWith("simple"), extended = mode.EndsWith("-plus");
-            await Suggest(extended ? "Suggested from similar windows" : "Suggested from your recent choices", true);
-            Require(picker.SelectedItem.ToString() == (simple ? match : words) &&
+            bool chooseCase = mode.StartsWith("simple") != fewerControls, extended = mode.EndsWith("-plus");
+            await Suggest(extended || fewerControls ? "Suggested from similar windows" : "Suggested from your recent choices", true);
+            Require(Caption.Contains("with Wrap search on and off") == fewerControls, "preference_reason_" + mode);
+            Require(picker.SelectedItem.ToString() == (chooseCase ? match : words) &&
                 State()["matches"] == 70, "preference_" + mode);
             await Apply(true);
             if (extended) Require(State()["wrapOn"] == 0, "new_control_effect");
-            Require(State()["matches"] == (simple ? 30 : 40) &&
+            Require(State()["matches"] == (chooseCase ? 30 : 40) &&
                 (int)Property(picker.SelectedItem, "SuggestedVerifications") >= 1, "profile_effect_" + mode);
-            Note("PASS portable_choice_" + mode);
+            Note("PASS " + (fewerControls ? "missing_choice_" : "portable_choice_") + mode);
+        }
+        if (fewerControls)
+        {
+            Require(picker.Items.Count == 2, "unexpected_test_lessons");
+            PressApp("forgetApp");
+            PressApp("forgetApp");
+            Require(picker.Items.Count == 0, "preference_clear");
         }
     }
 

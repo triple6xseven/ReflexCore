@@ -78,7 +78,7 @@ Use `-CorrectionOnly` to isolate the correction check from the full suite. A new
 
 `-ExtendOnly` runs separately with an empty store. After the new pair returns to FindForms, expect `caseChanges=1`, `tabChanges=1`, `wordsChanges=0` and one verified use per lesson. Stopping at **Ready · Step 2** must leave the single lesson intact. Accepting a suggestion must leave **Add a step** hidden.
 
-**ChoicesOnly** starts with an empty store. It demonstrates **Whole words only** twice with a list visible and **Match case** twice with only the options visible. Four Russian windows start at 70 matches. The two with an extra **Поиск по кругу** option run first. The destination checks for 40 matches with the list and 30 without it. The extra option must stay off. The full run also exercises earlier lessons and contested choices.
+**ChoicesOnly** checks both directions with fresh examples. First, teach **Match case** beside a list and **Whole words only** without one. A Russian destination without Wrap search should get no suggestion until both choices repeat with Wrap search off and on. Then check the explanation and 30 matches with the list or 40 without it. Forget both lessons. Teach the opposite preferences in simpler windows, then check four Russian windows starting at 70 matches. Two add **Поиск по кругу**. The destination checks for 40 matches with the list and 30 without it. The extra option must stay off. The full run also exercises earlier lessons and contested choices.
 
 [AppChecks](AppChecks.cs) supplies synthetic gesture samples to Replay and changes the example controls through Windows UI Automation. It applies lessons through the normal Replay path and reads each app’s own state. The interactive modes `-Manual`, `-ManualPages` and `-ManualDirect` exercise the mouse input hook with your clicks.
 
@@ -99,3 +99,15 @@ Two simulated users have opposite preferences. Each shows two choices with a lis
 All four unchanged views matched with either exact lookup or comparison. Replay withheld a suggestion for ten split votes and two conflicting comparisons. The serialized examples had the same digest before and after the run. The set covers a narrow change to known controls. It measures recommendations only. It cannot establish how often Windows exposes the right control or whether an action succeeded in another app.
 
 Two regression sets check how the choice changes as examples accumulate. With a third option or a two-step lesson present, the earlier rule missed eight of nine expectations. With new manual votes, accepted suggestions and forgotten lessons, the next version missed six of eighteen. The revised comparison requires a majority to support a transfer and considers contradictory choices even before they reach a majority. The approved examples retain their own suggestion count. The check expects five recommendations and four abstentions in the first set, then ten recommendations and eight abstentions in the second.
+
+### Missing controls
+
+The same probe omits Wrap search, Regular expressions or History. It varies whether a list is present and whether the destination adds a Preview tab. Some histories give Match case one extra manual verification. The starting memories and scenario definitions are fixed for the three builds below.
+
+| Synthetic choice rule | Expected suggestions returned with the right evidence (36) | Expected abstentions (96) | Missed expectations |
+|---|---:|---:|---:|
+| Before omission support (`2aeec6eb`) | 0 | 48 | 84 |
+| First pass with popularity fallback | 36 | 48 | 48 |
+| Repeated comparisons with conflict handling | 36 | 96 | 0 |
+
+The 48 unwanted suggestions came from a global preference when only one state was known, a vote was weak, the choice flipped, or two controls disappeared. A suggestion with the right label but the wrong evidence also fails the probe. The probe checks the ranking code and memory integrity. Only the separate Windows checks exercise the actual controls.

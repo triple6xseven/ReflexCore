@@ -72,6 +72,7 @@ $fixture = [ordered]@{
         early = @('WrapSearch','WholeWord','WholeWord','Pair')
     }
     checkpoints = [ordered]@{}
+    omissions = [ordered]@{}
 }
 $stores = [ordered]@{}
 foreach ($key in @($fixture.histories.Keys) + @($fixture.mixed.Keys)) {
@@ -153,6 +154,46 @@ foreach ($order in $fixture.orders.Keys) {
     [void]$forget.Invoke($history, @($pair))
     Save-Checkpoint "$order-forgotten" 1045 $null
 }
+# Hold out the simpler layout. Two users make opposite choices depending
+# on the list. An extra control (Wrap, Regex or History) can be on or off
+# during teaching, but disappears at test time. Keep both options eligible.
+foreach ($bit in 16,64,16384) {
+    foreach ($scenario in 'forward','reverse','one_state','weak','flipped','two_missing',
+        'popular_forward','popular_one_state','popular_weak','popular_flipped','popular_two_missing') {
+        $key = "omit-$bit-$scenario"
+        $case = $scenario -replace '^popular_', ''
+        $memory = [Activator]::CreateInstance($type, $true)
+        $baseMask = if ($case -eq 'two_missing') { 5 -bor 4096 } else { 5 }
+        $visible = if ($case -eq 'one_state') { @($bit) } else { @($bit,(2 * $bit)) }
+        foreach ($control in $visible) {
+            $opposite = $case -eq 'reverse' -or ($case -eq 'flipped' -and $control -ne $bit)
+            $rounds = if ($case -eq 'weak' -and $control -ne $bit) { 1 } else { 2 }
+            for ($i = 0; $i -lt $rounds; $i++) {
+                foreach ($list in 0,768) {
+                    $mask = $baseMask -bor $list -bor $control
+                    $name = $fixture.actions[[int](($list -ne 0) -xor $opposite)]
+                    [void]$teach.Invoke($memory, @([Enum]::Parse($action,$name),$true,$mask))
+                }
+            }
+        }
+        if ($scenario.StartsWith('popular_')) {
+            # One more deliberate MatchCase use in the first teaching context
+            # tips the global ranking. It adds no new evidence about omission.
+            $popular = ($memory.Entries | Where-Object { $_.Action.ToString() -ceq 'MatchCase' }).PSObject.BaseObject
+            [void]$confirm.Invoke($memory, @($popular,($baseMask -bor $bit),$false))
+        }
+        $saved = $json.Serialize($memory)
+        $stores[$key] = $json.Deserialize($saved, $type)
+        [void]$validate.Invoke($stores[$key], $null)
+        $expected = [ordered]@{}
+        foreach ($mask in 5,773,1029,1797) {
+            $expected["$mask"] = if ($case -in 'forward','reverse') {
+                $fixture.actions[[int]((($mask -band 768) -ne 0) -xor ($case -eq 'reverse'))]
+            }
+        }
+        $fixture.omissions[$key] = $expected
+    }
+}
 $fixtureHash = Get-Digest ($fixture | ConvertTo-Json -Depth 6 -Compress)
 
 function Get-MemoryDigest {
@@ -223,14 +264,19 @@ foreach ($key in @($abstentions.Keys)) {
 }
 $mixed = [ordered]@{ correct = 0; abstained = 0; errors = 0 }
 $updated = [ordered]@{ correct = 0; abstained = 0; errors = 0 }
+$missing = [ordered]@{ correct = 0; abstained = 0; errors = 0 }
 $failures = @()
-foreach ($key in @($fixture.mixed.Keys) + @($fixture.checkpoints.Keys)) {
+foreach ($key in @($fixture.mixed.Keys) + @($fixture.checkpoints.Keys) + @($fixture.omissions.Keys)) {
     $store = $stores[$key]
     $eligible = $lessons.GetValue($store, $null)
     if ($fixture.mixed.Contains($key)) {
         if ($eligible.Length -ne 3) { throw "Expected three eligible actions for $key." }
         $expected = $fixture.mixed[$key].expect
         $bucket = $mixed
+    } elseif ($fixture.omissions.Contains($key)) {
+        if ($eligible.Length -ne 2) { throw "Expected two eligible actions for $key." }
+        $expected = $fixture.omissions[$key]
+        $bucket = $missing
     } else {
         $expected = $fixture.checkpoints[$key]
         $bucket = $updated
@@ -262,7 +308,9 @@ if ($scores.transfer.learned.hits -ne 16 -or $scores.exact.learned.hits -ne 4 -o
     required_abstentions = $abstentions
     mixed_candidates = $mixed
     history_updates = $updated
+    missing_controls = $missing
 } | ConvertTo-Json -Depth 6 -Compress
 if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
 if ($mixed.correct -ne 5 -or $mixed.abstained -ne 4) { throw 'Incomplete mixed cases.' }
 if ($updated.correct -ne 10 -or $updated.abstained -ne 8) { throw 'Incomplete history checks.' }
+if ($missing.correct -ne 36 -or $missing.abstained -ne 96) { throw 'Incomplete missing-control checks.' }
