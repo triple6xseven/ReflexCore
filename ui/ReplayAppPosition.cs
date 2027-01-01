@@ -181,14 +181,15 @@ internal sealed class ReplayAppPosition
         return true;
     }
 
-    internal string DescribeGoal(Point goal)
+    internal string Side(Point goal)
     {
         if (neighbor == null) throw new InvalidOperationException();
         var box = new Rectangle(goal, frame.Size);
-        string side = box.Right <= neighbor.frame.Left ? "left of" : box.Left >= neighbor.frame.Right ?
+        return box.Right <= neighbor.frame.Left ? "left of" : box.Left >= neighbor.frame.Right ?
             "right of" : box.Bottom <= neighbor.frame.Top ? "above" : "below";
-        return $"{side} {Neighbor.Label}";
     }
+
+    internal string DescribeGoal(Point goal) => $"{Side(goal)} {Neighbor.Label}";
 
     internal bool At(int horizontal, int vertical) => TryGoal(horizontal, vertical, out var point) && At(point);
     internal bool At(Point point) =>
@@ -207,6 +208,25 @@ internal sealed class ReplayAppPosition
         frame.X - outer.X == other.frame.X - other.outer.X && frame.Y - outer.Y == other.frame.Y - other.outer.Y;
 
     internal bool Same(ReplayAppPosition other) => SameEnvironment(other) && frame.Location == other.frame.Location;
+
+    internal bool SamePair(ReplayAppPosition other) => Same(other) && SameNeighbor(other);
+
+    // A search never needs permission to move. Only offer the extra action
+    // for a pair of ordinary, restored windows with an actual free position.
+    internal static ReplayAppPosition Offer(VisionWindowSource target, VisionWindowSource input, ReplayAppLesson lesson)
+    {
+        if (input == null || lesson?.Action != ReplayAppAction.Position) return null;
+        try
+        {
+            var pair = Read(target, input);
+            return pair.TryGoal(lesson.Horizontal.Value, lesson.Vertical.Value, out var goal) && !pair.At(goal) ? pair : null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or Win32Exception or OverflowException)
+        { return null; }
+    }
+
+    internal Point ShiftTo(ReplayAppPosition other) =>
+        new(checked(other.frame.X - frame.X), checked(other.frame.Y - frame.Y));
 
     // A thousandth of the available width can span several physical pixels.
     // Undo belongs to one live window, so keep its exact origin until readback.
@@ -288,6 +308,12 @@ internal sealed class ReplayAppPosition
 
         var left = Sample(-1920, -1040, handle: 2);
         var pair = Sample(-1600, -800, neighbor: left);
+        Check(pair.SamePair(Sample(-1600, -800, neighbor: left)) &&
+            !pair.SamePair(Sample(-1600, -800, neighbor: Sample(-1919, -1040, handle: 2))) &&
+            !pair.SamePair(Sample(-1600, -800)) && !pair.SamePair(null));
+        Check(pair.ShiftTo(Sample(-1000, -1040, neighbor: left)) == new Point(600, -240));
+        Check(pair.Side(new Point(-1000, -1040)) == "right of" &&
+            Sample(-1920, -1040, neighbor: Sample(-1000, -1040, handle: 2)).Side(new Point(-1920, -1040)) == "left of");
         Check(pair.TryGoal(0, 0, out var fit) && fit == new Point(-1000, -1040) &&
             pair.TryGoal(1000, 1000, out fit) && fit == new Point(-920, -540));
         Check(pair.Reached(Sample(-1000, -1040, neighbor: left), 0, 0) &&

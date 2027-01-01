@@ -405,17 +405,27 @@ public sealed partial class StudioWindow
             ReplayAppLesson PositionLesson => appSkills.Items.Cast<ReplayAppLesson>()
                 .FirstOrDefault(e => e.Action == ReplayAppAction.Position);
 
+            void UsePosition(ReplayAppLesson lesson)
+            {
+                changingApp = true;
+                try { appSkills.SelectedItem = lesson; }
+                finally { changingApp = false; }
+            }
+
             void CompareWindows()
             {
                 var target = SelectedApp;
                 var lesson = PositionLesson;
                 if (!desk.CanSwitch || !InApps || target == null || lesson == null) return;
+                if (appPreview?.Alongside != null)
+                {
+                    RunApp(ReplayAppMode.Apply, showBeside: true);
+                    return;
+                }
                 if (recentLookup != null)
                 {
                     if (!recentLookup.CanCompare || !recentLookup.Fits(target)) return;
-                    changingApp = true;
-                    try { appSkills.SelectedItem = lesson; }
-                    finally { changingApp = false; }
+                    UsePosition(lesson);
                     RunApp(ReplayAppMode.Preview, avoid: recentLookup.Source.Window);
                     return;
                 }
@@ -640,13 +650,15 @@ public sealed partial class StudioWindow
                 bool searching = document != null || recentLookup != null;
                 bool arranging = appPreview?.Position != null;
                 bool compare = recentLookup?.CanCompare == true && PositionLesson != null;
-                keepClear.Content = compare ? "Beside source" : "Keep clear of…";
-                keepClear.ToolTip = compare ?
+                bool together = appPreview?.Alongside != null;
+                keepClear.Content = together ? "Show + move" : compare ? "Beside source" : "Keep clear of…";
+                keepClear.ToolTip = together ? appPreview.PlacementHint + "\nSource · " + appPreview.Alongside.Position.Neighbor.Label : compare ?
                     "Preview your saved position for this result without covering the input window." :
                     "Choose another window to keep uncovered. Replay adjusts the saved position if needed.";
-                keepClear.Visibility = compare && !arranging || !searching && skill?.Action == ReplayAppAction.Position
+                keepClear.Visibility = together || compare && !arranging || !searching && skill?.Action == ReplayAppAction.Position
                     ? Visibility.Visible : Visibility.Collapsed;
-                keepClear.IsEnabled = selected && (!compare || recentLookup.Fits(SelectedApp));
+                keepClear.IsEnabled = together ? canReview && appPreview.CanPlace(PositionLesson, SelectedApp) :
+                    selected && (!compare || recentLookup.Fits(SelectedApp));
                 lessonPicker.Visibility = searching ? Visibility.Hidden : Visibility.Visible;
                 routeDetail.Visibility = cancelDocument.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
                 routeDetail.Text = document?.Route ?? recentLookup?.Route ?? "";
@@ -670,7 +682,8 @@ public sealed partial class StudioWindow
                 lookUpAnswer.IsEnabled = offerGuide && (canReview || repeatSearch.IsEnabled);
                 applyApp.Visibility = arranging || recentLookup == null && !needsOrder ? Visibility.Visible : Visibility.Collapsed;
                 cardTitle.Text = document?.Summary ?? recentLookup?.Summary ?? "Learned actions";
-                actionHint.Text = arranging && searching ? "Check again ends this move." :
+                actionHint.Text = together ? "Select only or select and move." :
+                    arranging && searching ? "Check again ends this move." :
                     pending ? "Choose which record to use." :
                     needsOrder ? "Show the first or last answer." :
                     canTeach ? "Show a value beside the key." :
@@ -735,11 +748,12 @@ public sealed partial class StudioWindow
             }
 
             void RunApp(ReplayAppMode mode, ReplayTextRequest text = null, ReplayAppSurface.RepeatSearch repeat = null,
-                VisionWindowSource avoid = null)
+                VisionWindowSource avoid = null, bool showBeside = false)
             {
                 if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null) return;
                 var skill = SelectedSkill;
                 var preview = appPreview;
+                if (showBeside && (mode != ReplayAppMode.Apply || preview?.Alongside == null)) return;
                 var start = appStart;
                 var recheck = resultCheck;
                 var lookup = avoid != null || mode == ReplayAppMode.Apply && preview?.Position != null ? recentLookup : null;
@@ -776,6 +790,7 @@ public sealed partial class StudioWindow
                             }
                         }
                         else if (!preview.Fits(skill, SelectedApp) || !preview.Current(memory) ||
+                            showBeside && (!preview.CanPlace(PositionLesson, SelectedApp) || !preview.Alongside.Current(memory)) ||
                             !preview.Document.Plan.ChoiceCurrent(desk.choiceFolder))
                         { appStatus.Text = "The search preview or its lessons changed. Request it again."; RefreshApps(); return; }
                     }
@@ -802,7 +817,7 @@ public sealed partial class StudioWindow
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
                     mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck,
-                    textPlan, repeat, avoid);
+                    textPlan, repeat, avoid, showBeside);
                 ResumeLookup(lookup);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();
@@ -820,6 +835,14 @@ public sealed partial class StudioWindow
 
             internal string CompleteApp(ReplayAppRun run)
             {
+                if (run.PlacingResult)
+                {
+                    if (!run.Verified) return run.Status;
+                    UsePosition(PositionLesson);
+                    OfferAppPreview(run.UndoMove(SelectedSkill));
+                    ResumeLookup(run.NextSearch);
+                    return $"Verified · {run.NextSearch.Summary}. Selection visible. No overlap. Undo move for one minute.";
+                }
                 if (run.ReadingDocument)
                 {
                     if (run.Learned && run.Mode == ReplayAppMode.TeachAnswer)

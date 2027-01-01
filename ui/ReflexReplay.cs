@@ -603,7 +603,8 @@ public sealed partial class StudioWindow
                 message = AppWindowGone;
             else if (UsingApp && appRun.Attempted && !appRun.Verified && appRun.PageFailure == null)
             {
-                var subject = appRun.PairStarted ? "both steps" : "the action";
+                var subject = appRun.PlacingResult ? "the move after confirming the selection" :
+                    appRun.PairStarted ? "both steps" : "the action";
                 var followUp = taskPanel?.OfferResultCheck(appRun) == true ? " Use Check result to inspect the settings." : "";
                 message = $"Could not verify {subject}. {message}{followUp}";
             }

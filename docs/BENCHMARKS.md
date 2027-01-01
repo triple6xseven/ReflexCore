@@ -2,6 +2,10 @@
 
 ## Comparing an answer with its source
 
+The combined **Show + move** path took one approval after the search preview. The separate path took three clicks for **Show match**, **Beside source** and **Move once**. This compares clicks in one exercise, not task duration.
+
+In an isolated Windows run, changing Calculator from 144 to 72 before approval left the selection empty. An early build lost the combined option at this point. In the revised build the preview changed from line 1 to line 2. After fresh approval, Replay verified the window positions and a separate read of Notepad’s selection returned exactly 72. Undo restored the position and kept the selection. Switching the destination tab after a second preview stopped the operation and left the other tab's 18-character selection intact.
+
 In the opt-in [two-window exercise](../tests/replay_apps/README.md#compare-two-windows), the ordinary position lesson would have covered the fixed window. The adjusted WPF frame had no overlap with the WinForms frame. The apps reported unchanged sizes, an exact return to the original position after undo and no move when the fixed window closed before approval.
 
 A desktop agent then tried generated examples in real Windows apps. In two Notepad windows, a search selected `delivered` on line 6. After a move and undo, changing the source selection to `shipped` found line 4 without picking the windows again. Both selections matched independent readback. Two initial picker clicks cancelled the request. Keyboard selection worked.

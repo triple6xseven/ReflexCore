@@ -184,9 +184,21 @@ internal sealed partial class ReplayAppSurface
         }
 
         internal bool Same(Document other) => SameTarget(other) && input.Same(other.input);
-        bool SameTarget(Document other) => other != null && Plan == other.Plan && dpi == other.dpi &&
-            client == other.client && bounds == other.bounds && root.SequenceEqual(other.root) &&
-            destination.Same(other.destination) && digest.SequenceEqual(other.digest);
+        bool SameTarget(Document other, Point shift = default)
+        {
+            if (other == null || Plan != other.Plan || dpi != other.dpi) return false;
+            var area = client;
+            var editor = bounds;
+            area.Offset(shift);
+            editor.Offset(shift.X, shift.Y);
+            return area == other.client && editor == other.bounds && root.SequenceEqual(other.root) &&
+                destination.Same(other.destination) && digest.SequenceEqual(other.digest);
+        }
+
+        // Only a verified placement may translate the document and its editor.
+        // Changing the tab, text, source, scale or selection still invalidates it.
+        internal bool StillShowing(Document other, Point shift = default) =>
+            SameTarget(other, shift) && input.Same(other.input) && SameSelection(other) && other.Selected && other.Visible;
 
         internal bool SameSelection(Document other) => other != null && selectionStart == other.selectionStart &&
             selectionLength == other.selectionLength;

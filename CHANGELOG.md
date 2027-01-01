@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Show + move** in Replay can highlight a live result and place its window beside the source with one approval. A changed input triggers a fresh preview. You can still highlight without moving or undo only the move.
+
 - [Keep a result beside its source](docs/REFLEXREPLAY.md#keep-a-result-beside-its-source) in the Replay draft. Reuse a taught window position while keeping another app clear. Calculator can now supply a placement example. Preview the move and undo it without resizing either window.
 
 - **[Look up answer](docs/REFLEXREPLAY.md#use-an-answer-in-a-guide)** in the Replay draft can carry a learned result into a third editor. For example, find a shipment status and highlight its meaning. Teach which history record to use without picking all the windows again.

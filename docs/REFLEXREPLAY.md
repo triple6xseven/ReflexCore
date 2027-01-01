@@ -78,7 +78,9 @@ The draft recognises ID, Order, Ticket, Batch, Invoice and Build with common Rus
 
 Put Windows Calculator where you like to work. In **Apps**, select it and click **Remember position**. That gives Replay a preferred spot for other windows, even if they are larger.
 
-Try **Find calculator result** in Tasks and choose a Notepad document. After **Show match**, choose **Beside source**. Replay previews a position for the document that leaves Calculator uncovered. **Move once** moves just the document. **Undo move** restores its original position for up to a minute, until you start another action. **Check again** still uses the original search deadline.
+Try **Find calculator result** in Tasks and choose a Notepad document. The preview names the matching line and, when there is room, the proposed side of Calculator. Choose **Show + move** to highlight the result and place the document there with one approval. Replay checks the selection before moving, then checks the selection and both windows again. A new number requires a new approval.
+
+**Show match** highlights text in place. You can still choose **Beside source** afterwards and approve the move separately with **Move once**. Use **Undo move** within one minute and before starting another action to restore the position. Undo leaves the text selected. **Check again** still uses the original search deadline.
 
 For two other applications, choose the window to move and the saved position in **Apps**. Select **Keep clear of…** and choose the window that should stay put. Replay checks these two windows only. Both must fit on the same monitor in restored mode. If there is no space, make one window smaller or move it closer to an edge and preview again. [Try the exercise](../tests/replay_apps/README.md#compare-two-windows).
 
