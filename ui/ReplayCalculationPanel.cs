@@ -20,7 +20,7 @@ public sealed partial class StudioWindow
             // These live only in this panel. No dimensions, labels from the
             // document, formula or approval are carried to the next request.
             VisionWindowSource sizePaint;
-            ReplayAppSurface.SearchSite sizeEditor;
+            ReplayAppSurface.SizeSource lastSize;
             readonly TextBlock teachHint = Detail("");
             const string GeneralTeaching = "Wait for Ready. Click a search option, switch tabs or scroll to an edge. For two steps, start with a search option or open Settings.";
             bool PaintSelected => SelectedApp?.Label.StartsWith("mspaint ", StringComparison.OrdinalIgnoreCase) == true;
@@ -57,19 +57,25 @@ public sealed partial class StudioWindow
                 });
             }
 
-            void PickSizeSource()
+            void PickSizeSource() => PickSizeEditor(null);
+
+            void PickSizeEditor(VisionWindowSource explorer)
             {
                 var paint = SelectedApp;
                 if (!desk.CanSwitch || !InApps || !PaintSelected || calculation == null) return;
                 var choices = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).ToArray();
-                WindowMenu(sizeFromText, choices, "Select a size such as 320 × 180 px in a separate Notepad window.",
-                    (editor, label) => ReplayTarget.IsEditor(editor) && !paint.SameWindow(editor) ? WindowItem(label, () =>
+                string hint = explorer == null ? "Select a size such as 320 × 180 px in a separate Notepad window." :
+                    "Open a size list in Notepad, one code | size per line.";
+                WindowMenu(sizeFromText, choices, hint, (editor, label) =>
+                    ReplayTarget.IsEditor(editor) && !paint.SameWindow(editor) ?
+                    WindowItem(explorer == null ? label : "2/2 · Size list · " + label, () =>
                     {
-                        if (paint.SameWindow(SelectedApp)) RunApp(ReplayAppMode.PreviewScale, inputWindow: editor);
+                        if (paint.SameWindow(SelectedApp))
+                            RunApp(ReplayAppMode.PreviewScale, sizeSource: new ReplayAppSurface.SizeSource(editor, explorer));
                     }) : null);
             }
 
-            internal void OpenSizeRequest(bool repeat)
+            internal void OpenSizeRequest(bool repeat, bool byFile = false)
             {
                 if (!desk.CanSwitch) return;
                 OpenApps();
@@ -80,30 +86,35 @@ public sealed partial class StudioWindow
                 if (repeat)
                 {
                     var paint = sizePaint == null ? null : canvases.FirstOrDefault(w => w.SameWindow(sizePaint));
-                    if (paint == null || sizeEditor == null || !windows.Any(sizeEditor.In))
+                    if (paint == null || lastSize == null || !lastSize.Present(windows))
                     {
-                        sizeEditor = null;
+                        lastSize = null;
                         sizePaint = null;
-                        appStatus.Text = "No verified pair of windows here. Choose Paint and use Size from text.";
+                        appStatus.Text = "A previous window is missing. Request Size from text or Size by file again.";
                         return;
                     }
                     appWindow.SelectedItem = paint;
-                    if (paint.SameWindow(SelectedApp)) RunApp(ReplayAppMode.PreviewScale, previousSize: sizeEditor);
+                    if (paint.SameWindow(SelectedApp)) RunApp(ReplayAppMode.PreviewScale, sizeSource: lastSize);
                     return;
                 }
 
-                void ChooseEditor(VisionWindowSource paint)
+                void ChooseSource(VisionWindowSource paint)
                 {
                     appWindow.SelectedItem = paint;
-                    // Finish any open picker and let the Paint controls appear.
-                    sizeFromText.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
+                    // Finish the previous picker before opening the next one.
+                    void AfterPicker(Action show) => sizeFromText.Dispatcher.BeginInvoke(
+                        System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
                     {
-                        if (desk.panel?.IsActive == true && paint.SameWindow(SelectedApp)) PickSizeSource();
+                        if (desk.panel?.IsActive == true && desk.CanSwitch && InApps && paint.SameWindow(SelectedApp)) show();
                     }));
+                    if (!byFile) { AfterPicker(PickSizeSource); return; }
+                    AfterPicker(() => WindowMenu(appWindow, windows, "Select one file with a code in Explorer.",
+                        (window, label) => ReplayTarget.ExplorerCandidate(window) ?
+                        WindowItem("1/2 · File · " + label, () => AfterPicker(() => PickSizeEditor(window))) : null));
                 }
-                if (canvases.Length == 1) ChooseEditor(canvases[0]);
-                else WindowMenu(appWindow, canvases, "Open a canvas in Windows Paint and request Size from text again.",
-                    (paint, label) => WindowItem(label, () => ChooseEditor(paint)));
+                if (canvases.Length == 1) ChooseSource(canvases[0]);
+                else WindowMenu(appWindow, canvases, "Open a canvas in Windows Paint and request the size again.",
+                    (paint, label) => WindowItem(label, () => ChooseSource(paint)));
             }
 
             void PickPaint()
@@ -186,7 +197,7 @@ public sealed partial class StudioWindow
                     try
                     {
                         calculation = calculationStore.Replace(calculation, null);
-                        sizeEditor = null;
+                        lastSize = null;
                         sizePaint = null;
                     }
                     catch (Exception) { LoadCalculation(); desk.Say("The operation changed or could not be cleared."); }
@@ -202,7 +213,10 @@ public sealed partial class StudioWindow
 
             void ShowCalculation()
             {
-                nextSize.Visibility = sizeEditor != null ? Visibility.Visible : Visibility.Collapsed;
+                nextSize.Visibility = lastSize != null ? Visibility.Visible : Visibility.Collapsed;
+                nextSize.ToolTip = lastSize?.ByFile == true ?
+                    "Select another file in the same folder view. Look up its size in the same list and preview it in Paint." :
+                    "Read a new size from the last verified editor tab and preview it in the same Paint window.";
                 bool active = calculation?.Saved == true;
                 calculationHint.Text = active ? $"Apply {calculation.Label} to" : "";
                 paintTask.Visibility = calculation?.ScalePercent > 0 ? Visibility.Visible : Visibility.Collapsed;

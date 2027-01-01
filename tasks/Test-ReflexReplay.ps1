@@ -328,6 +328,7 @@ try {
         $paint = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+PaintScale',$true)
         $appPrompt = $studio.GetType('ReflexCore.Studio.StudioWindow+ReplayDesk',$true).GetMethod('AppRequest',$flags)
         foreach ($sample in @('  Size from text  ','SizeFromText'),@('Resize Paint from selection','SizeFromText'),
+            @('Size by file','SizeByFile'),@('Resize by file code','SizeByFile'),@('Size by file and save','None'),
             @('Next size','NextSize'),@('Next size and save','None'),@('Size from text 200x100','None')) {
             if ([string]$appPrompt.Invoke($null,@($sample[0])) -cne $sample[1]) { throw 'Incorrect Paint request route.' }
         }
@@ -586,6 +587,17 @@ try {
             $false -ne (Invoke-ReplayMember $status CodeCorrection @($rows,'B-43',0,5)) -or
             $null -ne (Invoke-ReplayMember $status CodeCorrection @($rows,'B-43',$where,10))) {
             throw 'An exact-code correction did not transfer to a status with reversed columns.'
+        }
+        # A correction on the status list transfers to a different code and
+        # list. The code can be on the right, and only the other cell is a size.
+        $sizeList = Invoke-ReplayMember $status UseAnswer @($identity.Invoke(@(19,[IntPtr]4,[long]101,'list')))
+        $sizes = "Q-750 | 81x40`nQ-75 | 648x324`nq-75 | 648x324`n162x81 px | Q-75"
+        $hit = Invoke-ReplayMember $sizeList LocateReference @($sizes,'Q-75')
+        $cell = Invoke-ReplayMember $sizeList ResultRange @($sizes,'Q-75',$hit.Item1,$hit.Item2)
+        $paint = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+PaintScale',$true)
+        $targetSize = $paint.GetMethod('Requested',$flags).Invoke($null,@($sizes.Substring($cell.Item1,$cell.Item2)))
+        if ($hit.Item1 -ne 2 -or $hit.Item3 -ne 4 -or !$targetSize.Equals([Drawing.Size]::new(162,81))) {
+            throw 'Lost the demonstrated code order or misread the Paint size.'
         }
         $picker = From-FileCode 'Find file code' $lastChoice
         $counter = From-FileCode 'Count file code' $savedCode

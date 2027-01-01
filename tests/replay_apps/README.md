@@ -96,6 +96,25 @@ With the same isolated panel, follow [Reuse a scale in Paint](../../docs/REFLEXR
 
 Teach 50% from the Paint dialog. With a single **Payment 36.txt** selected in Explorer, check an editor containing **amount 180** and **amount 18** on separate lines. The highlight must cover only the second number. Cancel a 200% demonstration and verify that the previous division is still offered. Check a selected region and an inexact reduction separately. Neither may offer **Resize once**. Close the disposable canvas without saving.
 
+## Resize by file code
+
+Start **ManualWindows** with an empty lesson profile, a blank **324 × 162** Paint canvas and one Explorer folder with **Batch B-43.txt**, **Duplicate B-43.txt**, **Q-75.txt** and **RX-913.txt**. Open two different Notepad windows. In the first put `new | B-43` and `sent | B-43` on separate lines. In the second put
+
+```text
+Q-750 | 81x40
+Q-75 | 648 × 324 px
+B-43 | 81 × 40 px
+q-75 | 648 × 324 px
+162 × 81 px | Q-75
+B-43 | 324 × 162 px
+RX-913 | ???
+```
+
+1. With **Q-75** selected, request **Размер по файлу**, choose Explorer and the second document. No size should be offered until you demonstrate the code order.
+2. Select **Batch B-43** and use **File status** in the first document. Choose **Teach code order** and drag over the last status after **Ready**. Verify **Last exact code**. Return to **Q-75** and request **Size by file** with the second document. Expect line 5, **50%**. Confirm once, independently read **162 × 81** in Paint and decline to save the scale.
+3. Select **Batch B-43**. Choose **Tasks → Next size**. Expect line 6, **200%**. Change the selection to **Duplicate B-43** before confirming. Verify the canvas stayed at **162 × 81**. Repeat with **RX-913**. Expect a size error on line 7.
+4. Return to **Duplicate B-43**. Repeat, confirm the new preview and check **324 × 162**. Do not save an image. Undo both resizes.
+
 ## Resize from selected text
 
 Use **ManualWindows**, a blank **270 × 135** Paint canvas and two Notepad windows. In the first put **35**. In the other put **324 × 162 px**, **324x161**, **540x270**, **162x81**, **420**, **42.5** and **42** on separate lines.

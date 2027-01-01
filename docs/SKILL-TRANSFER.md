@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**[Size by file](REFLEXREPLAY.md#resize-by-file-code)** shares one first or last exact code preference between status selection and a Paint resize. The lookup supplies the other cell on the chosen row. The Paint adapter accepts only exact proportional dimensions. A repeat keeps window and control identities for this panel. It reads a fresh Explorer selection, list and canvas. The preview checks the selected item, displayed name, editor tab, document fingerprint and current lesson again through the operation. Only the optional scale and the order lesson can persist.
+
 **[Percentage transfer](REFLEXREPLAY.md#reuse-a-scale-in-paint)** shares an exact ratio between a lesson from two examples and an observed resize. Whole multipliers and divisors retain their original format. Other supported percentages use a version 2 operation in the existing encrypted file. The proposed result must divide exactly on each axis or lookup. Saving a scale replaces the previous operation. An older reader cannot use a version 2 lesson.
 
 **[Reusing two editors](REFLEXREPLAY.md#reuse-two-editors)** takes the last two roles from a verified guide selection. The panel retains two UI Automation sites in memory. A new task binds its own input, optional journal and current lessons. Choosing the pair runs the usual preview and checks both active tabs. No example value, old plan or selection permission transfers.

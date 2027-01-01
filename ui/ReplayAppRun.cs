@@ -141,7 +141,7 @@ internal sealed class ReplayAppRun : IDisposable
         or ReplayAppMode.ReadCalculation or ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale or ReplayAppMode.ReadNumbers;
     readonly ReplayAppSurface.PaintScale.Session paint;
     internal bool Resizing => paint != null;
-    internal ReplayAppSurface.SearchSite VerifiedSizeEditor => paint?.VerifiedEditor;
+    internal ReplayAppSurface.SizeSource VerifiedSizeSource => paint?.VerifiedSource;
     internal bool PaintDialog(IntPtr front) => paint?.Applying == true && Attempted && !sent &&
         ReplayAppSurface.PaintScale.Owned(Source, front);
     internal bool Teaching => Mode is ReplayAppMode.Teach or ReplayAppMode.TeachPair or ReplayAppMode.TeachTabEdge
@@ -249,7 +249,7 @@ internal sealed class ReplayAppRun : IDisposable
                           ReplayAppPlan.ResultCheck recheck = null, ReplayTextPlan text = null,
                           ReplayAppSurface.RepeatSearch repeat = null, VisionWindowSource keepClear = null,
                           bool showBeside = false, ReplayCalculation scale = null, VisionWindowSource inputWindow = null,
-                          ReplayAppSurface.SearchSite previousSize = null)
+                          ReplayAppSurface.SizeSource sizeSource = null)
     {
         Mode = mode;
         Source = source;
@@ -266,7 +266,7 @@ internal sealed class ReplayAppRun : IDisposable
             numberSource = inputWindow ?? previousExample.Example.Window;
         }
         if (mode is ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale || permission?.Paint != null)
-            paint = new ReplayAppSurface.PaintScale.Session(scale, permission?.Paint, inputWindow, previousSize);
+            paint = new ReplayAppSurface.PaintScale.Session(scale, permission?.Paint, sizeSource, folder);
         if (Placement && !Restoring)
             KeepClear = mode == ReplayAppMode.Preview ? keepClear : permission?.Position?.Neighbor;
         if (mode == ReplayAppMode.TeachAnswer)
@@ -503,10 +503,10 @@ internal sealed class ReplayAppRun : IDisposable
                     return new Reading { Numbers = new NumberPair(numberSource, Source, previousExample?.Example, token) };
                 if (paint != null)
                 {
-                    if (!apply) return new Reading { PaintDone = paint.Read(Source) };
+                    if (!apply) return new Reading { PaintDone = paint.Read(Source, token) };
                     using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
                     limit.CancelAfter(3200);
-                    paint.Apply(Source, folder, mark, limit.Token, () => permission.Fits(null, Source),
+                    paint.Apply(Source, mark, limit.Token, () => permission.Fits(null, Source),
                         () => Interlocked.Exchange(ref attempted, 1));
                     return new Reading();
                 }

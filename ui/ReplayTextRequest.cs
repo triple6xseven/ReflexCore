@@ -29,6 +29,9 @@ internal sealed class ReplayTextRequest
         Calculation = calculation; GuideLesson = guideLesson; GuideHistory = guideHistory;
     }
 
+    internal static ReplayTextRequest FileRecord(VisionWindowSource source) =>
+        new(Target.Status, null, Input.ExplorerCode, source);
+
     internal static ReplayTextRequest Calculate(Input from, ReplayCalculation rule) =>
         from is Input.Selection or Input.ExplorerNumber or Input.Calculator && rule?.Saved == true && rule.Valid ?
             new(Target.Preferred, null, from, calculation: rule) : throw new ArgumentException("Expected a learned operation.");
@@ -126,7 +129,7 @@ internal sealed class ReplayTextRequest
             "count file code" or "посчитай совпадения кода из проводника" =>
                 new ReplayTextRequest(Target.Count, null, Input.ExplorerCode),
             "find file status" or "статус файла" or "найди статус файла" =>
-                new ReplayTextRequest(Target.Status, null, Input.ExplorerCode),
+                FileRecord(null),
             "find status for selection" or "найди статус по выделенному коду" =>
                 new ReplayTextRequest(Target.Status, null, Input.Selection),
             "explain file status" or "объясни статус файла" =>

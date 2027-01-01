@@ -207,6 +207,7 @@ internal sealed partial class ReplayAppSurface
         readonly SearchInput origin;
         readonly byte[] fingerprint, historyFingerprint;
         readonly int matches, line, historyLine;
+        internal int AnswerLine => historyLine;
         internal bool OrderPending => History != null && Value == null;
 
         SearchInput(string value, SearchSite source = null) { Value = value; Source = source; }
@@ -302,7 +303,7 @@ internal sealed partial class ReplayAppSurface
             var text = Document.ReadText(provider.DocumentRange);
             var (count, at, line) = plan.LocateReference(text, record.Value);
             if (count == 0) throw new Document.Problem(plan.Request.Status ?
-                "No matching code in the status log. Nothing selected." : "No matching record in the history. Nothing selected.",
+                "No matching code in the chosen list. Nothing selected." : "No matching record in the history. Nothing selected.",
                 record.Source, site);
             // No value may reach the guide until the user teaches an order.
             if (plan.NeedsOrder(count)) return new SearchInput(record, site, text, null, 0);

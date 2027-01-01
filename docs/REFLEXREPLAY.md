@@ -117,6 +117,15 @@ You can select a number on its own line through the line ending. One trailing li
 
 If **New source…** sees part of a number, a missing selection or a file name with two numbers, correct the choice in that same window and use **Check again**. This keeps the original deadline and destination. A fresh preview still precedes every selection.
 
+### Resize by file code
+
+In the Windows draft, select one file such as `Q-75.txt` in Explorer. Open a size list in Notepad and a separate image in Paint. The file name supplies a code. Replay leaves the file itself alone. **Resize once** changes the whole image already open in Paint.
+
+1. In **Tasks**, enter **Size by file** or **Размер по файлу**. Pick Paint if asked, then choose the folder window and the editor containing the list.
+2. Use one code and one size per line, for example `162 × 81 px | Q-75`. The two columns can trade places. Use one pipe, semicolon or tab between them. The lookup shares the exact code order you teach with [File status](#find-a-status-by-file-code). If the code repeats and you have no preference, teach first or last before resizing.
+3. Check the line, original dimensions and proposed percentage. **Resize once** uses the [same limits as a selected size](#resize-from-selected-text). Check the result in Paint. Use Undo there to revert it. Replay never saves the image.
+4. Select another file in the same folder view. **Tasks → Next size** checks the same editor tab, reads the current canvas and proposes a new percentage. Choosing another item after preview requires a fresh preview, even if its code matches.
+
 ### Resize from selected text
 
 1. Select **324 × 162 px** in Notepad. In **Tasks**, enter **Size from text** or **Размер из текста**. Choose the Paint window if several are open, then pick the editor. You can also use **Apps → mspaint → Size from text…**. Start with a blank **270 × 135** canvas and no selected region in Windows Paint.

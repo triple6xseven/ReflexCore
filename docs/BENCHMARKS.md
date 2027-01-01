@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## From file status to an image size
+
+In [a supervised Windows exercise](../tests/replay_apps/README.md#resize-by-file-code), Replay initially stopped on two sizes for **Q-75**. A single drag over the last status for **B-43** in another Notepad window taught the order. Repeating the size request for **Q-75** used line 5 with the columns reversed. One approval resized a blank Paint canvas from **324 × 162** to **162 × 81**.
+
+After **Next size** previewed **200%**, switching to another file with the same code blocked the old request. An invalid size on line 7 also left the canvas unchanged. With a fresh selection, **Next size** found line 6 without choosing windows again. A new approval restored **324 × 162**. Paint's status bar independently confirmed both changes. This checks exact row selection and composition on one machine. It does not measure image quality or model training.
+
 ## Resize from selected text
 
 In a second session, **Размер из текста** led to a preview from **162х81** with a Cyrillic separator. Three stacked Notepad windows had the same dimensions and process ID. The picker distinguished them by stacking order. Paint went from **324 × 162** to **162 × 81**. A tab change blocked **Next size**. Restoring the tab and selecting the original size produced a fresh **200%** preview without another window choice. An independent status bar read confirmed **324 × 162** after approval. Declining to save the new scale preserved **÷ 2**. A repeated request for the current size offered no change, and forgetting the operation cleared the window pair.

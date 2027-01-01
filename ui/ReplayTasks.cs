@@ -22,12 +22,13 @@ public sealed partial class StudioWindow
         bool DoingTask => taskJob != null;
         bool CanSwitch => !Busy && !DoingTask && !choosingOutput && fileJob == null && !disposed;
 
-        enum AppPrompt { None, Open, Suggest, Document, SizeFromText, NextSize }
+        enum AppPrompt { None, Open, Suggest, Document, SizeFromText, SizeByFile, NextSize }
         static AppPrompt AppRequest(string text) => text?.Trim().ToLowerInvariant() switch
         {
             "app skills" or "навыки программ" or "навыки приложений" => AppPrompt.Open,
             "size from text" or "resize from text" or "resize paint from selection" or
                 "размер из текста" or "подгони размер в paint" => AppPrompt.SizeFromText,
+            "size by file" or "resize by file code" or "размер по файлу" or "размер по коду файла" => AppPrompt.SizeByFile,
             "next size" or "следующий размер" => AppPrompt.NextSize,
             "suggest an app skill" or "do what i showed you" or "подбери навык" or
                 "сделай как я показывал" or "сделай как я показывала" => AppPrompt.Suggest,
@@ -51,8 +52,8 @@ public sealed partial class StudioWindow
             {
                 if (!CanSwitch) { studio.ShowLimitNotice("Finish the current Replay action first."); return true; }
                 Show();
-                if (prompt is AppPrompt.SizeFromText or AppPrompt.NextSize)
-                    taskPanel?.OpenSizeRequest(prompt == AppPrompt.NextSize);
+                if (prompt is AppPrompt.SizeFromText or AppPrompt.SizeByFile or AppPrompt.NextSize)
+                    taskPanel?.OpenSizeRequest(prompt == AppPrompt.NextSize, prompt == AppPrompt.SizeByFile);
                 else taskPanel?.OpenAppList(prompt != AppPrompt.Open,
                     prompt == AppPrompt.Document ? ReplayTextRequest.Parse(text) : null);
                 return true;
@@ -178,13 +179,12 @@ public sealed partial class StudioWindow
                 Suggest("Cat photos", "Find photos of cats");
                 Suggest("Temp size", "Measure Temp");
                 var fileStatus = desk.Button("File status", () => { ask.Text = "Find file status"; Preview(); });
-                fileStatus.ToolTip = "Use one selected Explorer name. To consult a guide, try Explain file status or Объясни выделенный код in Tasks.";
+                fileStatus.ToolTip = "Use one selected Explorer name. Try Explain file status for a guide, or Size by file / Размер по файлу for a size list and Paint.";
                 suggestions.Children.Add(fileStatus);
                 var openTask = desk.Button("Open task…", () => OpenTaskFile(null));
                 openTask.ToolTip = "Review a task saved as a .txt file. You can also drop the file on the task box.";
                 examples.Children.Add(openTask);
                 nextSize = desk.Button("Next size", () => OpenSizeRequest(true));
-                nextSize.ToolTip = "Read a new size from the last verified editor tab and preview it in the same Paint window.";
                 nextSize.Visibility = Visibility.Collapsed;
                 examples.Children.Add(nextSize);
                 AcceptDrop(ask, OpenTaskFile, "Drop one ReflexReplay .txt task here.");
