@@ -298,7 +298,8 @@ internal sealed partial class ReplayAppSurface
             ReadCalculator(VisionWindowSource source, System.Drawing.Rectangle client, SearchSite expected)
         {
             var app = ReplayTarget.FrameContent(source) ?? source;
-            if (!Calculator(app)) throw new Document.Problem("Choose the standard Windows Calculator as the source.");
+            if (!InPackage(app, "Microsoft.WindowsCalculator_8wekyb3d8bbwe"))
+                throw new Document.Problem("Choose the standard Windows Calculator as the source.");
             var window = AutomationElement.FromHandle(app.Window);
             var result = CalculatorPart(window, app, client, "CalculatorResults");
             var screen = new SearchSite(app, result, null, expected, source);
@@ -354,14 +355,14 @@ internal sealed partial class ReplayAppSurface
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         static extern int GetPackageFamilyName(IntPtr process, ref uint length, StringBuilder family);
 
-        static bool Calculator(VisionWindowSource app)
+        internal static bool InPackage(VisionWindowSource app, string name)
         {
             using var process = Process.GetProcessById(app.Pid);
             var family = new StringBuilder(160);
             uint length = (uint)family.Capacity;
             return process.StartTime.ToUniversalTime().ToFileTimeUtc() == app.CreationFileTime &&
                 GetPackageFamilyName(process.Handle, ref length, family) == 0 &&
-                family.ToString() == "Microsoft.WindowsCalculator_8wekyb3d8bbwe";
+                family.ToString() == name;
         }
 
         // Accept complete digits only. Never interpret a localized decimal,

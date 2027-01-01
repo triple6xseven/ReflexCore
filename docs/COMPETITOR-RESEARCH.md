@@ -1,5 +1,9 @@
 # Upstream engineering decisions
 
+## Transfer a scale between tools
+
+[PowerToys Image Resizer](https://github.com/microsoft/PowerToys/blob/41277b82e55647de815e2ec307b0d9f8ee25aba1/src/modules/imageresizer/ui/Models/ResizeSize.cs#L73-L82) derives both pixel dimensions from one percentage when preserving proportions. [Replay](REFLEXREPLAY.md#reuse-a-scale-in-paint) carries one exact factor across applications. Paint performs the resize through its own controls. Replay checks that both displayed percentages agree and reads the resulting dimensions separately. Rounding, cropping and file encoding are outside this lesson.
+
 ## Carry roles across editor windows
 
 [PowerToys Workspaces](https://github.com/microsoft/PowerToys/blob/41277b82e55647de815e2ec307b0d9f8ee25aba1/src/modules/Workspaces/WorkspacesWindowArranger/WindowArranger.cpp#L152-L259) excludes windows it already moved and compares candidate distances. [Replay](REFLEXREPLAY.md#choose-the-three-editors-together) first matches previously verified window identities. When the entire set changes, it can offer the role order from a distinct row or column. The operator reviews all three roles together. The picker moves no windows.

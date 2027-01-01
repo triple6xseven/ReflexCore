@@ -11,6 +11,12 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Transfer a scale
+
+With the same isolated panel, follow [Reuse a scale in Paint](../../docs/REFLEXREPLAY.md#reuse-a-scale-in-paint). Use a blank, unsaved Windows Paint canvas with both sides even. Record the original dimensions. Check them in the status bar after resizing, independently of the Replay message. A zoom change alone must never count.
+
+Teach 50% from the Paint dialog. With a single **Payment 36.txt** selected in Explorer, check an editor containing **amount 180** and **amount 18** on separate lines. The highlight must cover only the second number. Cancel a 200% demonstration and verify that the previous division is still offered. Check a selected region and an inexact reduction separately. Neither may offer **Resize once**. Close the disposable canvas without saving.
+
 ## Follow a pack count
 
 Use three separate Notepad windows. Put the following lines in the journal, history and guide respectively. Use plain text. Prepare four empty files in a folder with the names below.

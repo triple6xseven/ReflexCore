@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Reuse a scale in Paint](docs/REFLEXREPLAY.md#reuse-a-scale-in-paint)** in the Windows Replay draft. Teach a multiplier in Calculator and preview both dimensions in Paint. Or demonstrate a proportional resize, save the operation and use it to find a different value in an editor. Every image change needs a separate approval. Replay leaves saving to you.
+
 - **[Choose three editors together](docs/REFLEXREPLAY.md#choose-the-three-editors-together)** in the Replay draft. A verified lookup can offer the same windows after a move or reuse their arrangement with a new journal, history and guide.
 
 - **[Go straight to the guide](docs/REFLEXREPLAY.md#go-straight-to-the-guide)** in Replay Tasks combines an optional calculation, a learned lookup and a status with a single final preview. A whole numeric journal field now excludes decimal and code fragments.

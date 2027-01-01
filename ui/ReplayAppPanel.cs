@@ -162,7 +162,7 @@ public sealed partial class StudioWindow
                 teachPair.ToolTip = "Open Settings and show a search option, or start with a visible search option. Wait for step 2.";
                 stopApp = desk.Button("Stop", desk.Stop);
                 Space(appPane, Row(Heading("Show Replay", 15), teachApp, teachPair, stopApp), 14);
-                Space(appPane, Detail("Wait for Ready. Click a search option, switch tabs or scroll to an edge. For two steps, start with a search option or open Settings."), 6);
+                Space(appPane, teachHint, 6);
                 rememberPosition = desk.Button("Remember position", () => RunApp(ReplayAppMode.Position));
                 rememberPosition.ToolTip = "Arrange this window first. Other windows keep their own size and monitor.";
                 teachTabEdge = desk.Button("Teach tab position", () => RunApp(ReplayAppMode.TeachTabEdge));
@@ -173,7 +173,11 @@ public sealed partial class StudioWindow
                 teachField.ToolTip = "Highlight a code after ID, Order, Batch, Ticket, Invoice or Build. Replay remembers only the field type.";
                 readCalculation = desk.Button("Read calculation", () => RunApp(ReplayAppMode.ReadCalculation));
                 readCalculation.ToolTip = "Finish a calculation such as 7 × 4 = 28. Preview just the operation before saving.";
-                Space(appPane, Row(Detail("Teach"), teachMatch, teachField, readCalculation, teachTabEdge, rememberPosition), 8);
+                readScale = desk.Button("Read scale", () => RunApp(ReplayAppMode.ReadScale));
+                readScale.ToolTip = "In Paint, enter a percentage such as 200% in Resize and skew. Leave it open, click Read scale, then wait for Ready.";
+                previewScale = desk.Button("Preview scale", () => RunApp(ReplayAppMode.PreviewScale));
+                previewScale.ToolTip = "Calculate both dimensions from the current canvas. Resize once changes Paint without saving.";
+                Space(appPane, Row(Detail("Teach"), teachMatch, teachField, readCalculation, readScale, previewScale, teachTabEdge, rememberPosition), 8);
                 forgetMatch = desk.Button("Forget match", () => ForgetMatch(false));
                 forgetField = desk.Button("Forget key", () => ForgetMatch(true));
                 forgetAnswer = desk.Button("Forget answer", () => ForgetMatch(false, true));
@@ -469,7 +473,7 @@ public sealed partial class StudioWindow
                 return item;
             }
 
-            void WindowMenu(Button button, VisionWindowSource[] windows, string empty,
+            void WindowMenu(FrameworkElement button, VisionWindowSource[] windows, string empty,
                 Func<VisionWindowSource, string, MenuItem> create)
             {
                 var menu = new ContextMenu { PlacementTarget = button,
@@ -754,7 +758,8 @@ public sealed partial class StudioWindow
                 bool calculator = SelectedApp?.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase) == true;
                 readCalculation.Visibility = calculator ? Visibility.Visible : Visibility.Collapsed;
                 readCalculation.IsEnabled = selected && calculation != null;
-                teachMatch.Visibility = teachField.Visibility = calculator ? Visibility.Collapsed : Visibility.Visible;
+                ShowScales(selected);
+                teachMatch.Visibility = teachField.Visibility = calculator || PaintSelected ? Visibility.Collapsed : Visibility.Visible;
                 bool hasMatch = matchChoice?.Last != null, hasField = matchChoice != null && matchChoice.Field != ReplayField.None;
                 bool hasAnswer = hasField && matchChoice.Answer != ReplayAnswer.None;
                 forgetAnswer.IsEnabled = idle && appReady && hasAnswer;
@@ -851,13 +856,30 @@ public sealed partial class StudioWindow
                     (skill.SuggestedVerifications == 0 ? "" : $"  ·  {skill.SuggestedVerifications} from suggestions");
                 if (appPreview?.Calculation is ReplayCalculation example)
                 {
-                    cardTitle.Text = "Calculator · " + example.Label;
+                    cardTitle.Text = (PaintSelected ? "Paint · " : "Calculator · ") + example.Label;
                     appCounts.Text = "Reuse the operation with a selected number or a number in a file name.";
                     actionHint.Text = calculation?.Saved == true ? "Replace " + calculation.Label + " with this operation?" : "Save the operation only.";
                     routeDetail.Text = "New number → " + example.Label + " → find the result in another editor";
                     routeDetail.Visibility = cancelDocument.Visibility = Visibility.Visible;
                     lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility = keepClear.Visibility = Visibility.Collapsed;
                     applyApp.Content = "Save " + example.Label;
+                }
+                else if (appPreview?.Paint is { } scale)
+                {
+                    cardTitle.Text = "Paint · " + scale.Summary;
+                    appCounts.Text = "Changes the whole open image in Paint. No file is saved.";
+                    actionHint.Text = "Use Undo in Paint to revert.";
+                    routeDetail.Text = "Resize and skew → linked percentages → check canvas size";
+                    routeDetail.Visibility = cancelDocument.Visibility = Visibility.Visible;
+                    lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility = keepClear.Visibility = Visibility.Collapsed;
+                    applyApp.Content = "Resize once";
+                }
+                else if (PaintSelected && skill == null && !searching && calculation?.ScalePercent > 0)
+                {
+                    cardTitle.Text = "Saved scale · " + calculation.Label;
+                    appCounts.Text = "Close the resize dialog, deselect any region, then preview the whole image.";
+                    actionHint.Text = "The image stays unsaved in Paint.";
+                    lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility = applyApp.Visibility = Visibility.Collapsed;
                 }
             }
 
@@ -923,7 +945,26 @@ public sealed partial class StudioWindow
                 ReplayTextPlan textPlan = null;
                 if (mode == ReplayAppMode.TeachAnswer && preview?.Document?.CanTeachAnswer != true)
                 { appStatus.Text = "Preview a linked record first."; RefreshApps(); return; }
-                if (text != null || (mode is ReplayAppMode.Apply or ReplayAppMode.TeachAnswer) && preview?.Document != null)
+                ReplayCalculation scale = null;
+                if (mode is ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale ||
+                    mode == ReplayAppMode.Apply && preview?.Paint != null)
+                {
+                    if (!PaintSelected) return;
+                    skill = null;
+                    if (mode != ReplayAppMode.ReadScale)
+                    {
+                        scale = mode == ReplayAppMode.Apply ? preview.Paint.Rule : calculation;
+                        if (scale == null || scale.ScalePercent == 0) return;
+                        try
+                        {
+                            if (!scale.Same(new ReplayCalculationStore(desk.choiceFolder).Load()) ||
+                                mode == ReplayAppMode.Apply && !preview.Fits(null, SelectedApp))
+                            { appStatus.Text = "Operation changed or expired. Refresh and preview it again."; RefreshApps(); return; }
+                        }
+                        catch (Exception) { appStatus.Text = "Could not read the saved operation."; RefreshApps(); return; }
+                    }
+                }
+                else if (text != null || (mode is ReplayAppMode.Apply or ReplayAppMode.TeachAnswer) && preview?.Document != null)
                 {
                     try
                     {
@@ -978,7 +1019,7 @@ public sealed partial class StudioWindow
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
                     mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck,
-                    textPlan, repeat, avoid, showBeside);
+                    textPlan, repeat, avoid, showBeside, scale);
                 ResumeLookup(lookup);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();
@@ -996,6 +1037,11 @@ public sealed partial class StudioWindow
 
             internal string CompleteApp(ReplayAppRun run)
             {
+                if (run.Resizing)
+                {
+                    OfferAppPreview(run.Preview);
+                    return run.Status;
+                }
                 if (run.Verified && run.DocumentPlan?.History != null && run.DocumentPlan.Choice?.CanGuide == true)
                 {
                     lastGuide = run.DocumentPlan.Choice;

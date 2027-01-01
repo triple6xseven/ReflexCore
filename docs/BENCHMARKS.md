@@ -1,5 +1,19 @@
 # Windows acceptance measurements
 
+## Calculator, Paint and a document lookup
+
+An operator used [the isolated Replay panel](../tests/replay_apps/README.md#transfer-a-scale) with Windows Calculator, Paint, File Explorer and Notepad. In the first build the managed point lookup failed before opening the resize dialog. The next build changed the canvas but missed two teaching examples when Paint removed fields during a read. The revised reader discards an interrupted sample and requires two fresh matching dimensions.
+
+| Action on the revised build | Independent Windows observation |
+|---|---|
+| Learn ×2 from 3 × 2 = 6 and approve a resize | Paint reported 4 × 2 → 8 × 4 pixels |
+| Enter 50% manually and confirm after Ready | Paint reported 4 × 2 pixels. Replay offered ÷2 |
+| Apply the saved division to the changed canvas | Paint reported 2 × 1 pixels |
+| Select Payment 36.txt and show the result in Notepad | Selected exactly 18 on line 5, skipping 180 |
+| Select Invoice 72.txt and check again | Selected exactly 36 on line 1, the first of two matches |
+
+The editor stayed unmodified. An active selection and a fractional output did not offer a resize. Cancelling a 200% example preserved ÷2. This was an assisted functional check on a tiny blank canvas in English. It establishes neither image quality nor throughput, file persistence, localized coverage or generalization to arbitrary programs.
+
 ## Reusing three editor roles
 
 An operator demonstrated **36 ÷ 2**, a Batch field and the last status in an isolated Replay panel on Windows. The first implementation offered no shortcut for overlapping Notepad windows. The revised picker recognized those same windows by identity and required a clear arrangement to transfer to a different set. The operator approved each preview and checked selected text independently in Notepad.

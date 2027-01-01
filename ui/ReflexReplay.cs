@@ -305,7 +305,8 @@ public sealed partial class StudioWindow
                     return;
                 }
                 var foreground = ReplayTarget.Front;
-                if (foreground != target.Window && !(UsingApp && ReplayTarget.AppFocus(target.Source, foreground)))
+                if (foreground != target.Window && !(UsingApp &&
+                    (ReplayTarget.AppFocus(target.Source, foreground) || appRun.PaintDialog(foreground))))
                 {
                     if (UsingApp && foreground == IntPtr.Zero)
                         Finish("Windows reported no active window. Stopped.");

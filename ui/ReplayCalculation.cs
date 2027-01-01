@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace ReflexCore.Studio;
 
-// Replay learns the operation the user actually finished in Calculator.
+// Replay learns a finished calculation or an observed proportional resize.
 // Neither the example's input nor its answer belongs in the encrypted lesson.
 internal sealed class ReplayCalculation
 {
@@ -22,6 +22,23 @@ internal sealed class ReplayCalculation
         Operand == 0);
     internal bool Same(ReplayCalculation other) => other != null && Revision == other.Revision &&
         Version == other.Version && Operator == other.Operator && Operand == other.Operand;
+
+    // Both axes must use exactly the same rule. A numeric answer alone
+    // cannot tell us whether the user meant to resize, crop or zoom.
+    internal int ScalePercent => !Valid ? 0 : Operator switch
+    {
+        "×" when Operand is >= 2 and <= 8 => 100 * Operand,
+        "÷" when Operand is 2 or 4 or 5 or 10 => 100 / Operand,
+        _ => 0
+    };
+
+    internal static ReplayCalculation FromPercent(int percent)
+    {
+        if (percent is < 10 or > 800) return null;
+        var rule = new ReplayCalculation { Revision = 1, Operator = percent < 100 ? "÷" : "×",
+            Operand = percent < 100 ? 100 / percent : percent / 100 };
+        return rule.ScalePercent == percent ? rule : null;
+    }
 
     internal string Apply(string input)
     {

@@ -64,6 +64,18 @@ Calculator must show a completed two-number expression with addition, subtractio
 
 Replay saves one operator and its fixed operand with a version and revision under Windows user encryption. The example, source names, document text and results stay out of that lesson. **Forget operation** removes the rule. Ordinary text searches do not apply it.
 
+### Reuse a scale in Paint
+
+Suppose your design needs a double-size version. In Windows Calculator finish **3 × 2 =** and use **Apps → CalculatorApp → Read calculation → Save × 2**. In **Tasks**, choose **Paint…** and select the open canvas. Check both pixel dimensions before choosing **Resize once**. Replay opens **Resize and skew**, changes one percentage, checks that Paint linked both axes, then checks the canvas dimensions twice after the dialog closes. Use **Undo** in Paint to revert. Replay sends no Save command.
+
+You can teach the operation in the other direction.
+
+1. Select the Paint window in **Apps**. In Paint open **Resize and skew**, keep **Percentage** selected, link the axes, enter **50%** and leave both skew angles at zero. Use a disposable canvas with even dimensions.
+2. With the dialog still open, choose **Read scale** in Replay. Wait for **Ready**, then press **OK** in Paint within 30 seconds. Replay watches the dimensions. Cancelling leaves the previous lesson intact.
+3. Check the result and choose **Save ÷ 2** to replace the saved operation. Now **Tasks → File number** can use a selection called **Payment 36.txt** in Explorer to find a standalone **18** in a separate editor. **Check again** reads a fresh value from the same source.
+
+Use the packaged Windows Paint with an expanded ribbon, visible pixel dimensions and no selected region. Supported factors are ×2 through ×8 and ÷2, ÷4, ÷5 or ÷10. Each side must be a whole number from 1 to 8,192 pixels. Neither image can exceed 16 million pixels. Leave the selected canvas unchanged between preview and approval. The check concerns dimensions only. If interrupted, inspect Paint for a pending dialog or an unsaved change before trying again.
+
 ### Use a number from File Explorer
 
 Select one visible item such as `Invoice 036.txt`. Ask **Find Explorer number** or **Найди номер из Проводника** and pick the folder window, then an editor. **Count Explorer number** only counts matches. Replay reads the displayed name in the active tab. It keeps leading zeros and leaves the file closed. Use a simple name with one number of up to 16 digits. Extra numbers, paths and multiple selections are unsupported.

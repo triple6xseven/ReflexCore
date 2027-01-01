@@ -20,6 +20,7 @@ internal sealed class ReplayAppPreview
     internal readonly ReplayAppSurface.Document Document;
     internal readonly ReplayAppPreview Alongside;
     internal readonly ReplayCalculation Calculation;
+    internal readonly ReplayAppSurface.PaintScale Paint;
     internal readonly int Profile;
     internal readonly bool Suggested;
 
@@ -29,6 +30,9 @@ internal sealed class ReplayAppPreview
 
     internal ReplayAppPreview(VisionWindowSource source, ReplayCalculation rule)
     { Source = source; Calculation = rule; }
+
+    internal ReplayAppPreview(VisionWindowSource source, ReplayAppSurface.PaintScale scale)
+    { Source = source; Paint = scale; }
 
     internal string PlacementHint
     {
@@ -63,7 +67,7 @@ internal sealed class ReplayAppPreview
     }
 
     internal bool Fits(ReplayAppLesson lesson, VisionWindowSource source) =>
-        (Document != null || Calculation != null || ReferenceEquals(lesson, Lesson)) &&
+        (Document != null || Calculation != null || Paint != null || ReferenceEquals(lesson, Lesson)) &&
         Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
 
     internal bool CanPlace(ReplayAppLesson lesson, VisionWindowSource source) => Alongside != null &&
@@ -75,7 +79,7 @@ internal sealed class ReplayAppPreview
 
     internal bool Current(ReplayAppMemory memory)
     {
-        if (Calculation != null) return false; // Saved separately, never a dispatch permission.
+        if (Calculation != null || Paint != null) return false; // Checked separately against the operation store.
         if (Document != null) return Document.Plan.Current(memory);
         if (!memory.Contains(Lesson) || Plan?.Route != null && !memory.Contains(Plan.Route)) return false;
         if (Plan?.FollowUp == null) return true;
@@ -90,7 +94,7 @@ internal sealed class ReplayAppPreview
         Plan.FollowUp != null && step == Plan.Second ? Plan.IntermediateProfile : Profile;
 }
 
-internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend, TeachAnswer, ReadCalculation }
+internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend, TeachAnswer, ReadCalculation, ReadScale, PreviewScale }
 
 // Only a single demonstrated or verified first action can start a pair.
 // The second gesture needs a new opt-in. The first is never dispatched again.
@@ -121,7 +125,12 @@ internal sealed class ReplayAppRun : IDisposable
     internal readonly VisionWindowSource Source;
     internal ReplayAppPreview Preview { get; private set; }
     internal ReplayAppStart UnchangedStart { get; private set; }
-    internal bool Passive => Mode is ReplayAppMode.Preview or ReplayAppMode.Position or ReplayAppMode.Suggest or ReplayAppMode.ReadCalculation;
+    internal bool Passive => Mode is ReplayAppMode.Preview or ReplayAppMode.Position or ReplayAppMode.Suggest
+        or ReplayAppMode.ReadCalculation or ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale;
+    readonly ReplayAppSurface.PaintScale.Session paint;
+    internal bool Resizing => paint != null;
+    internal bool PaintDialog(IntPtr front) => paint?.Applying == true && Attempted && !sent &&
+        ReplayAppSurface.PaintScale.Owned(Source, front);
     internal bool Teaching => Mode is ReplayAppMode.Teach or ReplayAppMode.TeachPair or ReplayAppMode.TeachTabEdge
         or ReplayAppMode.Extend or ReplayAppMode.TeachAnswer;
     readonly ReplayAppStart prior;
@@ -198,6 +207,7 @@ internal sealed class ReplayAppRun : IDisposable
         internal ReplayAppPosition Placement;
         internal ReplayAppSurface.Document Document;
         internal ReplayAppSurface.SearchInput.CalculationExample Calculation;
+        internal bool PaintDone;
         internal bool WrongControl;
     }
     Task<Reading> work;
@@ -217,7 +227,7 @@ internal sealed class ReplayAppRun : IDisposable
                           ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start,
                           ReplayAppPlan.ResultCheck recheck = null, ReplayTextPlan text = null,
                           ReplayAppSurface.RepeatSearch repeat = null, VisionWindowSource keepClear = null,
-                          bool showBeside = false)
+                          bool showBeside = false, ReplayCalculation scale = null)
     {
         Mode = mode;
         Source = source;
@@ -228,6 +238,8 @@ internal sealed class ReplayAppRun : IDisposable
         this.recheck = mode == ReplayAppMode.Preview ? recheck : null;
         prior = mode is ReplayAppMode.Extend or ReplayAppMode.Preview ? start : null;
         permission = mode == ReplayAppMode.Apply ? preview : null;
+        if (mode is ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale || permission?.Paint != null)
+            paint = new ReplayAppSurface.PaintScale.Session(scale, permission?.Paint);
         if (Placement && !Restoring)
             KeepClear = mode == ReplayAppMode.Preview ? keepClear : permission?.Position?.Neighbor;
         if (mode == ReplayAppMode.TeachAnswer)
@@ -248,7 +260,8 @@ internal sealed class ReplayAppRun : IDisposable
         }
         this.repeat = mode == ReplayAppMode.Preview ? repeat : null;
         this.folder = folder;
-        Status = Mode == ReplayAppMode.ReadCalculation ? "Checking the expression against the Calculator result…" :
+        Status = Resizing ? "Checking the Paint canvas…" :
+            Mode == ReplayAppMode.ReadCalculation ? "Checking the expression against the Calculator result…" :
             ReadingDocument ? textPlan.Request.Source == null ? "Checking the text in the selected editor…" :
             "Checking the source and searching the chosen editor…" :
             this.recheck != null ? "Checking current settings. No input will be sent." :
@@ -458,6 +471,15 @@ internal sealed class ReplayAppRun : IDisposable
                 token.ThrowIfCancellationRequested();
                 if (Mode == ReplayAppMode.ReadCalculation)
                     return new Reading { Calculation = new ReplayAppSurface.SearchInput.CalculationExample(Source) };
+                if (paint != null)
+                {
+                    if (!apply) return new Reading { PaintDone = paint.Read(Source) };
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    limit.CancelAfter(3200);
+                    paint.Apply(Source, folder, mark, limit.Token, () => permission.Fits(null, Source),
+                        () => Interlocked.Exchange(ref attempted, 1));
+                    return new Reading();
+                }
                 if (apply)
                 {
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -678,7 +700,7 @@ internal sealed class ReplayAppRun : IDisposable
             if (permission?.Fits(Lesson, Source) != true) return End("Preview this window again.");
             started = true;
             before = permission.State;
-            if (!Placement && !ReadingDocument)
+            if (!Placement && !ReadingDocument && !Resizing)
             {
                 var plan = permission.Plan;
                 observed = plan.Start;
@@ -693,7 +715,7 @@ internal sealed class ReplayAppRun : IDisposable
         if (now - began > 3500 || work.Status != TaskStatus.RanToCompletion)
         {
             var failure = work.Exception?.GetBaseException();
-            if ((ReadingDocument || Mode == ReplayAppMode.ReadCalculation) &&
+            if ((ReadingDocument || Mode == ReplayAppMode.ReadCalculation || Resizing) &&
                 failure is ReplayAppSurface.Document.Problem problem)
             {
                 if (problem.CanCorrectInput && Mode == ReplayAppMode.Preview && !Attempted && now - began <= 3500)
@@ -710,6 +732,17 @@ internal sealed class ReplayAppRun : IDisposable
         }
         var reading = work.Result;
         work = null;
+        if (paint != null)
+        {
+            sent = paint.Applying;
+            Status = paint.Status;
+            nextRead = now + (paint.Watching ? 350 : 200);
+            if (!reading.PaintDone) return false;
+            Verified = paint.Verified;
+            if (paint.Preview != null) Preview = paint.Watching ?
+                new ReplayAppPreview(Source, paint.Preview.Rule) : new ReplayAppPreview(Source, paint.Preview);
+            return true;
+        }
         if (reading?.Calculation != null)
         {
             if (firstCalculation == null)

@@ -305,6 +305,27 @@ try {
         }
         $divide = $read.Invoke($null,@('8 / 2 =','4'))
         $minus = $read.Invoke($null,@('7 - 4 =','3'))
+        $paint = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+PaintScale',$true)
+        $canvas = $paint.GetMethod('Parse',$flags)
+        $scale = $paint.GetMethod('Scale',$flags)
+        $ratio = $studio.GetType('ReflexCore.Studio.ReplayCalculation',$true).GetMethod('FromPercent',$flags)
+        $first = $canvas.Invoke($null,@("320 $([char]0xd7) 180px"))
+        $second = $scale.Invoke($null,@($first,$example))
+        if ($second.Width -ne 1280 -or $second.Height -ne 720 -or
+            !$scale.Invoke($null,@($second,$divide)).Equals([Drawing.Size]::new(640,360))) { throw 'Paint scale.' }
+        foreach ($size in '12x34','0x20','100%','2, 4px',"12 $([char]0xd7) 13","0 $([char]0xd7) 7px") {
+            if (!$canvas.Invoke($null,@($size)).IsEmpty) { throw 'Mistook a coordinate or zoom for the canvas.' }
+        }
+        foreach ($value in -1,0,9,24,49,99,100,101,150,801,900) {
+            if ($null -ne $ratio.Invoke($null,@($value))) { throw 'Ambiguous or unsupported ratio.' }
+        }
+        $half = $ratio.Invoke($null,@(50))
+        if (!(Invoke-ReplayMember $half Same @($divide)) -or
+            (Invoke-ReplayMember $half Apply @('72')) -cne '36' -or
+            !$scale.Invoke($null,@([Drawing.Size]::new(1024,577),$half)).IsEmpty -or
+            !$scale.Invoke($null,@([Drawing.Size]::new(2000,2000),$example)).IsEmpty -or
+            !$scale.Invoke($null,@([Drawing.Size]::new(2049,10),$example)).IsEmpty -or
+            !$scale.Invoke($null,@($first,$minus)).IsEmpty) { throw 'Unsafe or inexact resize.' }
         if ($null -ne (Invoke-ReplayMember $divide Apply @('7')) -or $null -ne (Invoke-ReplayMember $minus Apply @('3')) -or
             (Invoke-ReplayMember $minus Apply @('4')) -cne '0') { throw 'Inexact or signed calculation.' }
         foreach ($bad in '036','-1','1.2','2 5','250000000','1e2','') {

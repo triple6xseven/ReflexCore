@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -14,7 +15,39 @@ public sealed partial class StudioWindow
             ReplayCalculationStore calculationStore;
             readonly TextBlock calculationHint = Detail("");
             readonly DockPanel calculationSources;
-            Button readCalculation;
+            Button readCalculation, readScale, previewScale, paintTask;
+            readonly TextBlock teachHint = Detail("");
+            const string GeneralTeaching = "Wait for Ready. Click a search option, switch tabs or scroll to an edge. For two steps, start with a search option or open Settings.";
+            bool PaintSelected => SelectedApp?.Label.StartsWith("mspaint ", StringComparison.OrdinalIgnoreCase) == true;
+
+            void ShowScales(bool selected)
+            {
+                teachHint.Text = PaintSelected ?
+                    "To teach a scale, enter 200% or 50% in Paint’s Resize and skew. Leave it open, select Read scale, wait for Ready, then press OK in Paint." :
+                    GeneralTeaching;
+                readScale.Visibility = PaintSelected ? Visibility.Visible : Visibility.Collapsed;
+                readScale.IsEnabled = selected && calculation != null;
+                previewScale.Visibility = PaintSelected && calculation?.ScalePercent > 0 ?
+                    Visibility.Visible : Visibility.Collapsed;
+                previewScale.Content = "Preview " + calculation?.Label;
+                previewScale.IsEnabled = selected && calculation?.ScalePercent > 0;
+            }
+
+            void PickPaint()
+            {
+                if (!desk.CanSwitch || calculation?.ScalePercent is not > 0) return;
+                var previous = calculation;
+                OpenApps();
+                if (!appReady || !InApps) return;
+                if (!previous.Same(calculation)) { appStatus.Text = "The saved operation changed. Check Tasks."; return; }
+                WindowMenu(appWindow, appWindow.Items.Cast<ReflexCore.Vision.VisionWindowSource>().ToArray(),
+                    "Open an image in Windows Paint, then choose its window and preview the scale.", (source, label) =>
+                    source.Label.StartsWith("mspaint ", StringComparison.OrdinalIgnoreCase) ? WindowItem(label, () =>
+                    {
+                        appWindow.SelectedItem = source;
+                        if (source.SameWindow(SelectedApp)) RunApp(ReplayAppMode.PreviewScale);
+                    }) : null);
+            }
 
             void LoadCalculation()
             {
@@ -55,8 +88,10 @@ public sealed partial class StudioWindow
                     catch (Exception) { LoadCalculation(); desk.Say("The operation changed or could not be cleared."); }
                     ShowCalculation();
                 });
+                paintTask = desk.Button("Paint…", PickPaint);
+                paintTask.ToolTip = "Preview the saved scale on an open Paint canvas. No resize until you approve.";
                 var row = Row(calculationHint, Use("Selected number", ReplayTextRequest.Input.Selection),
-                    Use("File number", ReplayTextRequest.Input.ExplorerNumber), forget);
+                    Use("File number", ReplayTextRequest.Input.ExplorerNumber), paintTask, forget);
                 row.Visibility = Visibility.Collapsed;
                 return row;
             }
@@ -64,7 +99,8 @@ public sealed partial class StudioWindow
             void ShowCalculation()
             {
                 bool active = calculation?.Saved == true;
-                calculationHint.Text = active ? $"Find result of {calculation.Label} from" : "";
+                calculationHint.Text = active ? $"Apply {calculation.Label} to" : "";
+                paintTask.Visibility = calculation?.ScalePercent > 0 ? Visibility.Visible : Visibility.Collapsed;
                 calculationSources.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             }
         }
