@@ -846,6 +846,44 @@ internal sealed partial class ReplayLab
         PressApp("refreshApp");
         Counts(1);
         Note("PASS two_separate_habits_one_approval");
+
+        async Task OfferRemaining(string layout)
+        {
+            await Choose(false, layout);
+            await Suggest(prefix, true);
+            PressApp("applyApp");
+            await WaitFor(() => !Busy || State()["caseChanges"] == 1, "stop_after_step_one");
+            Require(Busy && State()["wordsChanges"] == 0, "missed_first_step");
+            PressApp("stopApp");
+            Require(!Busy && !apply.IsEnabled, "automatic_resume");
+            await Preview();
+            Require(Caption.StartsWith("1 of 2 match.") && (string)apply.Content == "Apply step 2" &&
+                State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 &&
+                State()["matches"] == 30, "remaining_preview_" + Phase());
+            Counts(1);
+        }
+        await OfferRemaining("late-duplicate");
+        File.WriteAllText(Evidence + ".duplicate", "1");
+        await WaitFor(() => State()["hasDuplicate"] == 1, "duplicate_after_resume_preview");
+        await Apply(false);
+        Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 &&
+            State()["duplicateChanges"] == 0, "stale_resume_changed_window");
+        Counts(1);
+        Note("PASS replacement_after_remaining_preview_no_input");
+
+        await OfferRemaining("normal");
+        await Apply(true);
+        Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 1 &&
+            State()["matches"] == 10 && Caption.Contains("Step 2 verified"), "remaining_result");
+        PressApp("refreshApp");
+        foreach (var item in picker.Items.Cast<object>())
+        {
+            int expected = Property(item, "Action").ToString() == "WholeWord" ? 2 : 1;
+            Require((int)Property(item, "Verified") == expected &&
+                (int)Property(item, "SuggestedVerifications") == expected &&
+                (int)Property(item, "Demonstrations") == 2, "resume_history");
+        }
+        Note("PASS resume_only_unsent_step_no_revote");
         PressApp("forgetApp");
         PressApp("forgetApp");
 

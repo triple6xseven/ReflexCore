@@ -239,7 +239,9 @@ Already taught Replay a skill? Enter **Suggest an app skill** or **Подбер�
 
 After a stop, use **Check result** within one minute to read the original search controls twice. Replay reports **Already set** or **Not set** for one option. For two visible options it shows both values and how many match. If Replay only opened Settings before you stopped it, the check reports whether the tab is open. Once Replay has identified the option on that page, it checks that specific option. The check also works when the other app shows the option directly.
 
-The check never clicks or updates history, even when both options match. A missing, replaced or ambiguous option cannot confirm a result. Changing the window or lesson clears the check. To make a change, preview it again.
+The check never clicks or updates history, even when both options match. A missing, replaced or ambiguous option cannot confirm a result. Changing the window or lesson clears the check.
+
+If you stopped a suggested pair after the first setting changed, look for **Apply step 2**. This fresh preview is available only when Replay has never attempted the second change and still recognizes the original options and the expected intermediate view. The original one-minute deadline still applies. Review the second setting before clicking. Replay checks the view again and credits only the verified second change. An uncertain second attempt remains read-only.
 
 In the window list, **(dialog)** identifies a standard Windows dialog separately from the program that opened it. [Try transferring a lesson between Windows Find and a WPF notebook](../tests/replay_apps/README.md#try-windows-find).
 

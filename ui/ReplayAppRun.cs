@@ -62,8 +62,9 @@ internal sealed class ReplayAppPreview
     }
 
     internal ReplayAppPreview(ReplayAppPlan plan, VisionWindowSource source, ReplayAppSurface[] state,
-        int profile, bool suggested)
+        int profile, bool suggested, Stopwatch originalDeadline = null)
     {
+        if (originalDeadline != null) age = originalDeadline;
         Lesson = plan.Lesson;
         Plan = plan;
         Source = source;
@@ -181,7 +182,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool CoversControl(System.Windows.Rect popup) =>
         (after ?? pageReading ?? before ?? permission?.State)?.Any(control => control.UnderNotice(popup)) == true;
     internal ReplayAppPart FirstExample { get; private set; }
-    internal bool PairStarted => permission?.Plan?.TwoSteps == true && !permission.Plan.DirectOption && Attempted;
+    internal bool PairStarted => permission?.Plan?.TwoSteps == true && permission.Plan.NeedFirst && Attempted;
     internal bool Composed => permission?.Plan?.Route != null;
     internal bool OnlyOpened => Composed && pageAlreadySet;
     internal bool Navigation => Learned ? FirstExample?.Action == ReplayAppAction.SettingsTab || ByTabPosition :
@@ -196,6 +197,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool Restoring => permission?.Restore != null;
     internal bool Suggested => permission?.Suggested == true;
     internal ReplayAppLesson FollowUp => permission?.Plan?.FollowUp;
+    internal bool RemainingOnly => permission?.Plan?.RemainingOnly == true;
     internal string VerifiedGoal => permission?.Plan?.Goal ?? Lesson.Description;
     internal string PairResult => Composed ? "Opened Settings using the separate lesson." :
         permission.Plan.DirectOption ? "Used the visible option. No tab change needed." :
@@ -214,7 +216,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal string Status { get; private set; }
     internal bool Attempted => Volatile.Read(ref attempted) != 0;
     internal ReplayAppPlan.ResultCheck UnconfirmedOptions => Attempted && !Verified ?
-        ReplayAppPlan.ResultCheck.For(permission?.Plan, observed) : null;
+        ReplayAppPlan.ResultCheck.For(permission, observed) : null;
     internal ReplayAppSurface.PaintScale.ResultCheck UnconfirmedCanvas =>
         Attempted && !Verified && permission?.Paint != null ? new(permission.Paint) : paint?.PendingCheck;
     readonly ReplayAppPlan.ResultCheck recheck;
@@ -362,7 +364,13 @@ internal sealed class ReplayAppRun : IDisposable
     bool Offer(ReplayAppSurface[] controls)
     {
         before = controls;
-        if (recheck != null) return End(recheck.Read(controls));
+        if (recheck != null)
+        {
+            string status = recheck.Read(controls, Lesson, memory, out var remaining);
+            if (remaining != null)
+                Preview = new ReplayAppPreview(remaining, Source, controls, recheck.InitialProfile, true, recheck.Age);
+            return End(status);
+        }
         int profile = ReplayAppSurface.Profile(controls);
         bool suggesting = Mode == ReplayAppMode.Suggest, familiar = false;
         ReplayAppAction? omitted = null;

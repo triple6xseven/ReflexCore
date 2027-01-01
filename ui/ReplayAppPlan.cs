@@ -15,6 +15,7 @@ internal sealed class ReplayAppPlan
     internal bool Pending => Problem == null && (NeedFirst || NeedSecond);
     internal ReplayAppSurface Start => NeedFirst ? First : Second;
     internal bool TwoSteps => Lesson.Steps != null || Route != null || FollowUp != null;
+    internal bool RemainingOnly => FollowUp != null && !NeedFirst;
     internal ReplayAppAction SecondAction => FollowUp?.Action ?? (Route != null ? Lesson.Action : Lesson.Steps[1].Action);
     internal bool SecondGoal => FollowUp?.Desired ?? (Route != null ? Lesson.Desired : Lesson.Steps[1].State.Value);
     bool FirstGoal => Route?.State ?? Lesson.Steps?[0].State ?? Lesson.Desired;
@@ -22,21 +23,25 @@ internal sealed class ReplayAppPlan
     bool UsesSettings => Lesson.OpensSettings || Route != null;
     internal bool Reveal => UsesSettings && NeedFirst;
     internal bool DirectOption => Lesson.OpensSettings && First == null && Second != null;
-    internal string Goal => FollowUp != null ? $"{Lesson.Description} → {FollowUp.Description}" :
+    internal string Goal => RemainingOnly ? FollowUp.Description :
+        FollowUp != null ? $"{Lesson.Description} → {FollowUp.Description}" :
         DirectOption ? ReplayAppLesson.Describe(Second.Action, StartGoal) : Lesson.Description;
 
-    // Keep only the original visible options and their goals after a stop.
-    // No dispatch permission, learned sequence or attribution survives.
+    // Keep the original visible options and goals, never dispatch permission.
+    // A stopped suggestion may identify one step that was never attempted.
     internal sealed class ResultCheck
     {
         readonly (ReplayAppSurface Option, bool Goal)[] targets;
-        readonly Stopwatch age = Stopwatch.StartNew();
-        internal bool Current => age.ElapsedMilliseconds < 60000;
+        internal readonly Stopwatch Age = Stopwatch.StartNew();
+        internal bool Current => Age.ElapsedMilliseconds < 60000;
+        internal int InitialProfile { get; private set; }
+        long firstRevision, nextRevision;
 
         ResultCheck(params (ReplayAppSurface, bool)[] targets) => this.targets = targets;
 
-        internal static ResultCheck For(ReplayAppPlan plan, ReplayAppSurface last)
+        internal static ResultCheck For(ReplayAppPreview preview, ReplayAppSurface last)
         {
+            var plan = preview?.Plan;
             if (plan?.DirectOption == true) return new((plan.Second, plan.SecondGoal));
             if (plan?.UsesSettings == true)
             {
@@ -48,12 +53,23 @@ internal sealed class ReplayAppPlan
             }
             if (plan?.First == null || !ReplayAppLesson.Search(plan.First.Action)) return null;
             if (!plan.TwoSteps) return new((plan.First, plan.FirstGoal));
-            return plan.Second != null && ReplayAppLesson.Search(plan.Second.Action) ?
-                new((plan.First, plan.FirstGoal), (plan.Second, plan.SecondGoal)) : null;
+            if (plan.Second == null || !ReplayAppLesson.Search(plan.Second.Action)) return null;
+            var check = new ResultCheck((plan.First, plan.FirstGoal), (plan.Second, plan.SecondGoal));
+            // AdvanceVerified switches last to Second before queuing any work
+            // for it. Even an uncertain second dispatch rules out resumption.
+            if (plan.FollowUp != null && plan.NeedFirst && plan.NeedSecond && last == plan.First)
+            {
+                check.InitialProfile = preview.Profile;
+                check.firstRevision = plan.Lesson.Revision;
+                check.nextRevision = plan.FollowUp.Revision;
+            }
+            return check;
         }
 
-        internal string Read(ReplayAppSurface[] controls)
+        internal string Read(ReplayAppSurface[] controls, ReplayAppLesson lesson,
+            ReplayAppMemory memory, out ReplayAppPlan remaining)
         {
+            remaining = null;
             if (!Current) return "Result check expired. Preview again. Nothing sent.";
             int matched = 0;
             var states = new string[targets.Length];
@@ -72,6 +88,18 @@ internal sealed class ReplayAppPlan
             string result = targets.Length == 1 ?
                 (matched == 1 ? "Already set" : "Not set") + " · " + states[0] :
                 $"{matched} of 2 match. {states[0]}. {states[1]}";
+            if (matched == 1 && InitialProfile != 0 && lesson?.Revision == firstRevision &&
+                memory?.FollowUp(lesson, InitialProfile, out int intermediate) is { } next &&
+                next.Revision == nextRevision && ReplayAppSurface.Profile(controls) == intermediate)
+            {
+                var first = new ReplayAppPlan(lesson, controls);
+                var second = new ReplayAppPlan(next, controls);
+                if (first.Problem == null && !first.Pending && second.Pending && Current)
+                {
+                    remaining = new ReplayAppPlan(first, second, intermediate);
+                    return $"{result}. No input sent. Review step 2 only · {next.Description}.";
+                }
+            }
             return result + ". Read only. History unchanged.";
         }
     }
@@ -91,9 +119,10 @@ internal sealed class ReplayAppPlan
         Lesson = first.Lesson;
         FollowUp = second.Lesson;
         IntermediateProfile = intermediate;
-        First = first.Start;
+        First = first.First;
         Second = second.Start;
-        NeedFirst = NeedSecond = true;
+        NeedFirst = first.NeedFirst;
+        NeedSecond = true;
     }
 
     static ReplayAppSurface Bind(ReplayAppSurface[] state, ReplayAppAction action, out string problem)

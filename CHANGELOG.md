@@ -1,5 +1,7 @@
 ## Unreleased
 
+- After stopping a suggested pair of search settings, use **Check result** to see whether Replay can finish only the unsent second step. It asks again before changing anything.
+
 - The Windows Replay exercise announces when to demonstrate a search option. The two test windows now build from both Windows PowerShell 5.1 and PowerShell 7.
 
 - Inspect [Replay exercise history](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) without reopening applications. See which step was interrupted and compare earlier search counts with the application's own record.

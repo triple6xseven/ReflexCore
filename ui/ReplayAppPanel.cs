@@ -975,6 +975,7 @@ public sealed partial class StudioWindow
                     recentLookup != null ? "New value? Check the same windows for 1 min." :
                     document != null ? "Select and reveal. No edits." : "Review before applying.";
                 applyApp.Content = document != null ? document.RevealLabel :
+                    appPreview?.Plan?.RemainingOnly == true ? "Apply step 2" :
                     appPreview?.Plan?.FollowUp != null ? "Apply both" :
                     appPreview?.Restore != null ? "Undo move" :
                     appPreview?.Position?.Neighbor != null ? "Move once" : "Apply once";
@@ -1351,7 +1352,7 @@ public sealed partial class StudioWindow
                     else
                     {
                         saved = run.Lesson;
-                        memory.Confirm(saved, run.Profile, run.Suggested);
+                        if (!run.RemainingOnly) memory.Confirm(saved, run.Profile, run.Suggested);
                         if (run.FollowUp != null) memory.Confirm(run.FollowUp, suggested: true);
                     }
                     SaveSkills(memory, run.Navigation, saved);

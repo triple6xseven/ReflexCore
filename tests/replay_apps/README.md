@@ -369,6 +369,8 @@ Start a fresh `-ManualWindows` example. The two apps share two search options. I
 
 To try an interruption instead, press **Esc** after Match case turns on, while Whole word is still off. Choose **Check result** in Replay. Expect **1 of 2 match** and both current values. **Find Next** should give 3 of 8. Checking leaves both counts untouched. If you stopped after the second change, you may see **2 of 2 match** and 1 of 8 instead.
 
+When the first change is visible and the second was never attempted, **Apply step 2** offers just the remaining setting. The button requires a new click. The WPF exercise checks that each option changes exactly once and only Whole word gains a verified use. It also introduces a duplicate option after this preview and checks that neither copy changes. A different list position blocks the offer.
+
 With one change outstanding, use **Suggest** again to find the remaining lesson. If you taught an explicit pair with **Teach two steps**, preview that pair again. Expect **Only step 2 will run**. **Apply once** should finish the second step without toggling Match case off.
 
 The order comes from two independent choices in two visible states. It does not require the two demonstrations to have occurred in the same session. Replay never captures the intervening activity. Use **Teach two steps** if you need to specify a different order.
