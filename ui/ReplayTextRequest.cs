@@ -63,6 +63,17 @@ internal sealed class ReplayTextRequest
         if (NeedsIndex) return new(Destination, Term, From, Source, picked, Calculation, GuideLesson);
         return new(Destination, Term, From, Source, Through, Calculation, GuideLesson, picked);
     }
+
+    // Both routes end with the same two editor roles. Only offer this
+    // shortcut at the history picker, after choosing all upstream windows.
+    internal ReplayTextRequest BindPair(VisionWindowSource log, VisionWindowSource guide)
+    {
+        if (NeedsSource || NeedsIndex || !NeedsWindow || Source == null || log == null || guide == null ||
+            log.SameWindow(guide) || log.SameWindow(Source) || guide.SameWindow(Source) ||
+            log.SameWindow(Through) || guide.SameWindow(Through)) return null;
+        return Bind(log);
+    }
+
     internal ReplayTextRequest TraceCalculation(VisionWindowSource journal) =>
         Calculation != null && !Trace && Source != null && journal != null && !Source.SameWindow(journal)
             ? new(Target.Trace, null, From, Source, journal, Calculation) : null;

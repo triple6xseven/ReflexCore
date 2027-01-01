@@ -11,6 +11,12 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Reuse a verified pair
+
+Start with the [code exercise](#explain-a-code). Before any verified result, expect no **Same log + guide**. After verifying **Dispatched today** from a selected B-43, click **Done**. Start a new **Explain file status** request with Q-75.txt selected in Explorer. Choose **Same log + guide**. The old selection must remain intact until **Show explanation**. Check **Warehouse received** and verify that the log selection stayed put.
+
+Switch the guide to a blank tab. In a new **Explain selected code** request, selecting the pair must stop before offering any selection. Restore the guide tab. Choosing the log as the input must hide the pair. Choosing the original code window instead should offer the pair and find **Dispatched today** again.
+
 ## Explain a code
 
 Use the [files and log below](#transfer-a-code-to-explorer). Open a separate Notepad window for this guide.

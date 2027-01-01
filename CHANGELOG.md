@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Same log + guide](docs/REFLEXREPLAY.md#reuse-two-editors)** offers the last verified pair of editors in a new Replay task. Pick a different source and preview the current answer. Changing the active tab blocks the shortcut.
+
 - **[Explain a status](docs/REFLEXREPLAY.md#explain-a-status)** in Replay follows a code from Explorer or a text selection through a log to a separate guide. Teach an order once and switch sources. A partial code or conflicting explanation leaves the current selection alone and offers a fresh check.
 
 - **[File status](docs/REFLEXREPLAY.md#find-a-status-by-file-code)** in Replay uses the code in one selected Explorer name to find the corresponding value in an open editor. Show a first or last record once, then change files and choose **Check again**. An invalid first selection can now be corrected in place.

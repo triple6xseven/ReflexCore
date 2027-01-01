@@ -744,6 +744,14 @@ try {
                     throw 'A guide request proceeded before binding a status log.'
                 }
                 $secondWindow = Invoke-ReplayMember $firstWindow Bind @($index)
+                $paired = Invoke-ReplayMember $firstWindow BindPair @($index,$folder)
+                if (!(Compose-Search $paired) -or (Invoke-ReplayMember $paired get_NeedsWindow) -or
+                    (Invoke-ReplayMember $secondWindow BindPair @($index,$folder)) -or
+                    (Invoke-ReplayMember $firstWindow BindPair @($src,$folder)) -or
+                    (Invoke-ReplayMember $firstWindow BindPair @($index,(New-ReplayIdentity 1))) -or
+                    (Invoke-ReplayMember $firstWindow BindPair @($index,(New-ReplayIdentity 2)))) {
+                    throw 'Reuse must bind a distinct log and guide exactly once, after the source.'
+                }
                 $directStatus = Invoke-ReplayMember (Compose-Search $secondWindow) WithChoice @($savedCode)
                 $replaceBy = if ($task -ceq 'Explain selected code') { $fromLabel } else { $fromText }
                 $changedStatus = Invoke-ReplayMember $directStatus ChangeInput @($replaceBy,$folder)
@@ -813,12 +821,20 @@ try {
                     if (Invoke-ReplayMember $first ToGuide @($two)) { throw 'No answer lesson yet.' }
                     $direct = Invoke-ReplayMember $first ToGuide @($picked)
                     foreach ($window in $src,$index,$history) {
+                        $pairRoute = Invoke-ReplayMember $direct BindPair @($history,$folder)
+                        if (($null -ne $pairRoute) -ne ($window -eq $history) -or
+                            (Invoke-ReplayMember $direct BindPair @($index,$folder)) -or
+                            (Invoke-ReplayMember $direct BindPair @($history,$index))) {
+                            throw 'A guide pair skipped a source or reused a journal window.'
+                        }
                         if (!(Invoke-ReplayMember $direct get_NeedsWindow) -or (Compose-Search $direct)) {
                             throw 'Incomplete guide pick accepted.'
                         }
                         $direct = Invoke-ReplayMember $direct Bind @($window)
                     }
                     $guided = Compose-Search $direct
+                    $pairedHit = Invoke-ReplayMember (Compose-Search $pairRoute) LinkedRecord @($journal,$amount)
+                    if ($pairedHit.Item1 -cne 'TX-9') { throw 'Reusing a pair changed the upstream calculation or key.' }
                     $request = $guided.GetType().GetField('Request',$flags).GetValue($guided)
                     $directHit = Invoke-ReplayMember $guided LinkedRecord @($journal,$amount)
                     if ($directHit.Item1 -cne 'TX-9') { throw "Guide matched the wrong amount on line $($directHit.Item2)." }

@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**[Reusing two editors](REFLEXREPLAY.md#reuse-two-editors)** takes the last two roles from a verified guide selection. The panel retains two UI Automation sites in memory. A new task binds its own input, optional journal and current lessons. Choosing the pair runs the usual preview and checks both active tabs. No example value, old plan or selection permission transfers.
+
 **[Explain a status](REFLEXREPLAY.md#explain-a-status)** composes code extraction, a learned record order and a unique two-cell guide lookup. It can start at the code, skipping the earlier numeric journal. Only the log uses the first/last lesson. Two guide matches return a visible conflict with no selectable range. Changing the source retains the log and guide control identities for a fresh read. Rechecking an invalid initial selection also binds the destination tabs without reading their text.
 
 **[File status](REFLEXREPLAY.md#find-a-status-by-file-code)** reuses one preference across two input methods. An editor correction or a drag over an adjacent status teaches first or last among complete, case-sensitive codes. A file label supplies a fresh code. The log supplies the current answer. This uses the existing code preference independently of literal text, calculations and history order. An invalid initial value in a two-window lookup can retain the checked controls for a fresh preview without reading the target text. Neither approval nor a selection range carries over.

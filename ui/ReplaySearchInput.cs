@@ -43,6 +43,29 @@ internal sealed partial class ReplayAppSurface
 
     internal sealed class RepeatSearch
     {
+        // A verified guide can teach a pair of roles for this panel. Store
+        // just the sites, never the request, input, digest, range or approval.
+        internal sealed class GuidePair
+        {
+            readonly SearchSite log, guide;
+
+            internal GuidePair(RepeatSearch verified)
+            {
+                log = verified.History;
+                guide = verified.Destination;
+            }
+
+            internal ReplayTextRequest Bind(ReplayTextRequest request, VisionWindowSource[] windows) =>
+                request?.BindPair(log.Window, guide.Window) is ReplayTextRequest bound &&
+                windows.Any(log.In) && windows.Any(guide.In) ? bound : null;
+
+            internal RepeatSearch Preview(ReplayTextPlan plan) => plan != null && log.In(plan.History) ?
+                new RepeatSearch(null, plan, null, log, guide) : null;
+
+            public override string ToString() =>
+                $"Same log + guide  ·  0x{log.Window.Window.ToInt64():X} → 0x{guide.Window.Window.ToInt64():X}";
+        }
+
         readonly Stopwatch age;
         internal readonly ReplayTextPlan Plan;
         internal readonly SearchSite Source, Index, History, Destination, SavedGuide;

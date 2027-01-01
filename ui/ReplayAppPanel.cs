@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using GuidePair = ReflexCore.Studio.ReplayAppSurface.RepeatSearch.GuidePair;
 
 namespace ReflexCore.Studio;
 
@@ -113,6 +114,7 @@ public sealed partial class StudioWindow
                 {
                     if (!suggestOnPick) return;
                     var layout = appWindow.SelectedItem as GuidePick;
+                    var pair = appWindow.SelectedItem as GuidePair;
                     if (RestoreEditorChoices())
                     {
                         ReopenPicker(textOnPick);
@@ -127,7 +129,8 @@ public sealed partial class StudioWindow
                     var picked = SelectedApp;
                     if (appWindow.Items.Filter != null) appWindow.Items.Filter = null;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
-                    if (layout != null) PreviewLayout(text, layout);
+                    if (pair != null) PreviewPair(text, pair);
+                    else if (layout != null) PreviewLayout(text, layout);
                     else if (picked == null) appStatus.Text = "No window chosen. Request cancelled.";
                     else if (text?.NeedsWindow == true)
                     {
@@ -344,6 +347,7 @@ public sealed partial class StudioWindow
                         _ => matchStore.Change(matchChoice, null)
                     };
                     layoutLesson = null;
+                    lastPair = null;
                     guideRoles = null;
                     guideWindows = null;
                     appStatus.Text = part switch
@@ -388,7 +392,7 @@ public sealed partial class StudioWindow
                 }
                 public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
                     value is VisionWindowSource item ? Describe(item) :
-                    value is GuidePick pick ? pick.ToString() : value as string ?? "";
+                    value is GuidePick or GuidePair ? value.ToString() : value as string ?? "";
 
                 internal string Describe(VisionWindowSource item) =>
                     hints.TryGetValue(item, out var hint) ? $"{hint} · {item.Label}" : item.Label;
@@ -533,6 +537,22 @@ public sealed partial class StudioWindow
             VisionWindowSource[] guideWindows;
             string[] guideRoles;
             ReplayMatchChoice layoutLesson;
+            GuidePair lastPair;
+
+            void PreviewPair(ReplayTextRequest text, GuidePair pair)
+            {
+                // This was an explicit picker choice. Reuse only the two
+                // editors. The normal preview rechecks both controls and tabs.
+                var open = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).ToArray();
+                var bound = pair == lastPair ? pair.Bind(text, open) : null;
+                if (bound == null) { appStatus.Text = "The editor pair changed. Choose the windows again."; return; }
+                ReplayTextPlan plan;
+                try { plan = bound.Compose(appStore.Load()); }
+                catch (Exception) { appStatus.Text = "Could not read the search lessons. Refresh and try again."; return; }
+                var next = pair.Preview(plan?.WithChoice(matchChoice));
+                if (next == null) { appStatus.Text = "Review the lookup rules and preview again."; return; }
+                PreviewBoundDocument(next);
+            }
 
             sealed class GuidePick
             {
@@ -591,9 +611,11 @@ public sealed partial class StudioWindow
                 var all = appWindow.Items.Cast<VisionWindowSource>().ToArray();
                 var editors = all.Where(ReplayTarget.IsEditor).ToArray();
                 var layout = LayoutFor(text, editors);
-                if (editors.Length == 0 || editors.Length == all.Length && layout == null) return;
+                bool pair = lastPair?.Bind(text, all) != null;
+                if (!pair && (editors.Length == 0 || editors.Length == all.Length && layout == null)) return;
                 editorChoices = all;
                 var choices = editors.Cast<object>().ToList();
+                if (pair) choices.Insert(0, lastPair);
                 if (layout != null) choices.Add(layout);
                 if (editors.Length != all.Length) choices.Add(MoreEditors);
                 appWindow.ItemsSource = choices;
@@ -653,6 +675,8 @@ public sealed partial class StudioWindow
                 if (text == null) return "Choose one window for a suggestion. Nothing will run until you approve.";
                 if (text.Status && text.NeedsSource && !text.FileCode)
                     return "Choose the editor with one complete code selected, such as B-43.";
+                if (lastPair != null && appWindow.Items.Contains(lastPair))
+                    return "Use the same log and guide for a fresh preview, or choose another log below.";
                 if (text.Explain && text.GuideHistory != null)
                     return "Choose a separate editor with one explanation for each status. Only the explanation will be offered.";
                 if (text.GuideLesson != null && !text.NeedsSource)
@@ -1116,6 +1140,8 @@ public sealed partial class StudioWindow
                     OfferAppPreview(run.Preview);
                     return run.Status;
                 }
+                if (run.Verified && run.NextSearch?.History != null && run.NextSearch.Destination != null)
+                    lastPair = new GuidePair(run.NextSearch);
                 if (run.Verified && run.DocumentPlan?.History != null && run.DocumentPlan.Request.Trace &&
                     run.DocumentPlan.Choice?.CanGuide == true)
                 {

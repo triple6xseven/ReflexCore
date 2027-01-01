@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## Reusing a log and guide
+
+One [supervised Windows exercise](../tests/replay_apps/README.md#reuse-a-verified-pair) verified three selections. A Notepad selection established the pair, a new Explorer request reused it, and a new Notepad request used it again. The operator chose both editors together in the last two requests. The intermediate log selection stayed unchanged. Activating a blank guide tab blocked the preview and using the log as input hid the shortcut. Reuse after a calculated journal lookup has plan tests only.
+
 ## Code to explanation
 
 In the [three-window exercise](../tests/replay_apps/README.md#explain-a-code) the operator chose the windows and approved the final selection. The first Windows build verified four selections across Explorer and Notepad, including switching the input both ways. Changing a code to one with conflicting explanations before approval prevented selection but lost the retry controls.

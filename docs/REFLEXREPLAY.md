@@ -73,6 +73,12 @@ After you teach a journal lookup and an answer, **Tasks → Go straight to the g
 
 Replay keeps the option on in this panel after a verified guide selection. Clear it to inspect each step. Forgetting the answer or key removes the option. The preference creates no new saved lesson or list of windows. For a whole-number field in a journal, use a separate column. **144** cannot select the row for **144.5**, **144%** or **A-144** under a whole-word rule.
 
+### Reuse two editors
+
+After **Show explanation** succeeds, choose **Done**. In the same Replay panel start another **Explain selected code** or **Explain file status** request. Choose the new input and click **Same log + guide** at the log prompt. You can also use this pair after choosing a journal in a direct guide request. Replay reads the current values and offers a new preview. Review the proposed line before selecting it.
+
+The option remembers two controls and their tabs for this panel only. It disappears when either editor is missing or already fills another role. A changed tab stops the preview. Restore the original tab or choose the windows individually. [Try it in Windows](../tests/replay_apps/README.md#reuse-a-verified-pair).
+
 ### Choose the three editors together
 
 After **Show explanation** succeeds, start another direct guide request from Calculator or File Explorer. At the journal prompt, review the roles printed beside the three individual choices.
