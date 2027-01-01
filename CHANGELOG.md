@@ -1,5 +1,7 @@
 ## Unreleased
 
+- The Windows Replay exercise announces when to demonstrate a search option. The two test windows now build from both Windows PowerShell 5.1 and PowerShell 7.
+
 - Inspect [Replay exercise history](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) without reopening applications. See which step was interrupted and compare earlier search counts with the application's own record.
 
 - Replay now waits for the last independent target check and a clean exit before showing a skill in the exercise registry. An interrupted exercise keeps earlier verified examples without publishing the skill.

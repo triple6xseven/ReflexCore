@@ -3,7 +3,9 @@ param([Parameter(Mandatory)][string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($OutputDirectory)
 [void][IO.Directory]::CreateDirectory($root)
-$framework = [Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
+# PowerShell 7 runs on modern .NET. Its runtime folder has no Framework compiler.
+$compiler = Join-Path ([Environment]::GetFolderPath('Windows')) 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'The Windows .NET Framework x64 compiler is required.' }
 $refs = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8'
 foreach ($name in 'FindForms','FindWpf') {
     $out = Join-Path $root "$name.exe"
@@ -14,7 +16,7 @@ foreach ($name in 'FindForms','FindWpf') {
     $manifest = [IO.Path]::GetFullPath("$PSScriptRoot\..\replay_export\fixtures\app.manifest")
     $sources = @("$PSScriptRoot\WindowBounds.cs","$PSScriptRoot\$name.cs")
     if ($name -eq 'FindForms') { $sources += "$PSScriptRoot\WindowsFind.cs" }
-    & "$framework\csc.exe" /nologo /noconfig /nostdlib+ /target:winexe /platform:x64 /optimize+ /warnaserror+ @references "/out:$out" "/win32manifest:$manifest" @sources
+    & $compiler /nologo /noconfig /nostdlib+ /target:winexe /platform:x64 /optimize+ /warnaserror+ @references "/out:$out" "/win32manifest:$manifest" @sources
     if ($LASTEXITCODE) { throw "Compilation failed for $name" }
     Get-FileHash -LiteralPath $out
 }

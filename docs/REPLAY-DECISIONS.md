@@ -12,7 +12,7 @@ $scratch = Join-Path $env:TEMP ('Replay-' + [guid]::NewGuid().ToString('N'))
 .\tests\replay_apps\Test-Decision.ps1 -Scratch $scratch -AllowInput -AdmitPreview
 ```
 
-1. Click **Run app checks**. Wait for **Ready**.
+1. Click **Run app checks**. Wait for **Replay ready** in the console or **Ready · Click a search option** in Replay. **Ready to preview** appears before recording starts.
 2. In **Find in notes** click **Match case** or **Whole words only** once. Leave the other box alone.
 3. Let Replay complete the checks. Press Esc to interrupt. The console reports the outcome and the private exercise directory.
 
@@ -60,5 +60,7 @@ Two runs used real Windows controls and an operator click supplied through Compu
 Both runs passed the six interruption and conflict controls. A separate readback compared all 24 records with the fixtures. Earlier runs exposed a missing font catalog, an incorrect WPF viewport reading from recycled list items and a missed demonstration deadline. The missed demonstration received no credit.
 
 The history reader also matched all 48 steps in four saved runs, including their negative controls. Only one run used the newer completion record. Closing the source window during a separate demonstration left one unconfirmed step, zero examples and no preview. Reading that session again left its database unchanged.
+
+A separate attempt timed out during handoff. The exercise now announces when the recording hook is ready. A new Match case run after that signal reproduced the four counts above with sample collection off. The signal does not extend the deadline.
 
 This tests two known operations in two instrumented applications. The limited choice set and generated effects cannot establish performance in an unrelated application or game. See [the acquisition experiment](TRANSFER-ACQUISITION.md) for the separate synthetic comparison and [Oracle's evidence boundary](TRANSFER-ORACLE-BOUNDARY.md) for unresolved field requirements.

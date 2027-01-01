@@ -104,7 +104,18 @@ internal sealed partial class ReplayLab
                     // The first choice comes from the normal Replay hook.
                     // Never inject a demonstration if it is missed or cancelled.
                     PressApp("teachApp");
-                    await WaitFor(() => !Busy, "show_timeout", 27000);
+                    bool announced = false;
+                    await WaitFor(() =>
+                    {
+                        if (!Busy) return true;
+                        if (!announced && Caption.StartsWith("Ready ·", StringComparison.Ordinal))
+                        {
+                            announced = true;
+                            Note("demonstration_ready");
+                            Console.Error.WriteLine("Replay ready. Click Match case or Whole words only once in Find in notes.");
+                        }
+                        return false;
+                    }, "show_timeout", 27000);
                     Require(Caption.StartsWith("Learned ·"), "no_demonstration_" + Phase());
                     selected = Property(picker.SelectedItem, "Action").ToString() switch
                     {
