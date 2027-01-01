@@ -43,6 +43,10 @@ Use **Show match** to reveal a result. Verify the five selected characters and l
 
 In the exercise above, choose Notepad in **Apps**, click **Teach match** and wait for **Ready**. Drag across `Phase` in the last line. Open a different text document containing several copies of another word. Ask **Show “invoice”** if the new word is `invoice`. Check the last matching line, approve once and check that Notepad reveals the selection. Repeat with **Show first “invoice”** to override the preference once. Changing tabs between preview and approval should cancel the selection. **Forget match** should leave both search options intact.
 
+### Pass a result between apps
+
+Keep the last-match and whole-word lessons. In one Notepad window put each of `72`, `144`, `72`, `720`, `144` on its own line. Leave the caret at the start. In a separate window use `144`, `144A`, `144`. In Calculator compute 36 × 2. Ask **Find calculator result** and choose the first window. Expect line 3. Double the result before clicking **Show match**. Expect a new preview for line 5 and no selection. Approve once. Ask **Count selection** and choose both windows in order. Expect two and no change to the second window. No numbers belong in the request or the saved lessons.
+
 ## Ask for a suggestion
 
 After teaching a single action in one sample window, choose **Tasks** and type **Suggest an app skill**. You can also use **Do what I showed you**, **Подбери навык**, **Сделай как я показывал** or **Сделай как я показывала**. Use these exact phrases. They also work in the Studio Overview composer.

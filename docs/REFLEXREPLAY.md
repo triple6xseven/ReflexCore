@@ -14,6 +14,14 @@ Select an editor in **Apps → Teach match**. After **Ready**, drag across the f
 
 Demonstrate the opposite choice to correct the preference. **Forget match** clears it separately. The encrypted preference contains the direction, example count and revision. A selection made by Replay never supplies a demonstration.
 
+### Find a value from another app
+
+Leave a result visible in Windows Calculator. Ask **Find calculator result** or **Найди результат калькулятора**. Choose the editor to search. Replay can use a single open Calculator automatically. If there are several, choose the source first. The draft supports English and Russian display labels and nonnegative integers of up to 16 digits without separators.
+
+For text, select a short visible phrase in another editor, ask **Find selection** or **Найди выделенное**, then choose the source and destination windows. Use **Count selection** or **Посчитай выделенное** to leave the destination untouched. The same search lessons apply. No clipboard access is needed.
+
+If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
+
 ## Teach an action in one app and use it in another
 
 **Windows draft.** In **ReflexReplay → Apps**, show Replay what you want to change in a window. For example, two editors can both search for whole words even if the option is in a different place and uses another language. [Try two sample notebooks](../tests/replay_apps/README.md) with local test data.

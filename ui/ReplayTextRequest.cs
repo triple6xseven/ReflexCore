@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using ReflexCore.Vision;
 
 namespace ReflexCore.Studio;
 
@@ -9,10 +10,15 @@ namespace ReflexCore.Studio;
 internal sealed class ReplayTextRequest
 {
     internal enum Target { Count, First, Last, Preferred, Teach }
+    internal enum Input { Literal, Calculator, Selection }
     internal readonly Target Destination;
+    internal readonly Input From;
+    internal readonly VisionWindowSource Source;
     internal readonly string Term;
 
-    ReplayTextRequest(Target destination, string term) { Destination = destination; Term = term; }
+    ReplayTextRequest(Target destination, string term, Input from = Input.Literal, VisionWindowSource source = null)
+    { Destination = destination; Term = term; From = from; Source = source; }
+    internal ReplayTextRequest Bind(VisionWindowSource source) => new(Destination, Term, From, source);
     internal static ReplayTextRequest Demonstration => new(Target.Teach, null);
     internal bool UsesChoice => Destination is Target.Teach or Target.Preferred;
 
@@ -24,6 +30,19 @@ internal sealed class ReplayTextRequest
     {
         if (text == null || text.Length > 160) return null;
         text = text.Trim();
+        var link = text.ToLowerInvariant() switch
+        {
+            "find calculator result" or "find the calculator result" or "найди результат калькулятора" =>
+                new ReplayTextRequest(Target.Preferred, null, Input.Calculator),
+            "count calculator result" or "посчитай совпадения результата калькулятора" =>
+                new ReplayTextRequest(Target.Count, null, Input.Calculator),
+            "find selection" or "find selected text" or "найди выделенное" or "найди выделенный текст" =>
+                new ReplayTextRequest(Target.Preferred, null, Input.Selection),
+            "count selection" or "посчитай выделенное" =>
+                new ReplayTextRequest(Target.Count, null, Input.Selection),
+            _ => null
+        };
+        if (link != null) return link;
         int open = text.IndexOfAny(new[] { '"', '«', '“' });
         if (open < 1 || text[open - 1] != ' ' || text.Length - open is < 3 or > 98 ||
             text[text.Length - 1] != (text[open] == '«' ? '»' : text[open] == '“' ? '”' : '"')) return null;
@@ -96,7 +115,13 @@ internal sealed class ReplayTextPlan
 
     // Count non-overlapping literal matches. A rejected fragment must not
     // consume the start of a later whole word.
-    internal (int Count, int Offset, int Line) Locate(string text) => Search(text, Request.Term, Last);
+    internal (int Count, int Offset, int Line) Locate(string text) => LocateValue(text, Request.Term);
+
+    internal (int Count, int Offset, int Line) LocateValue(string text, string term)
+    {
+        if (!ReplayTextRequest.Literal(term)) throw new ArgumentException("Expected a literal.");
+        return Search(text, term, Last);
+    }
 
     // Infer only an unambiguous edge. The demonstrated word never becomes
     // the next query, and a single occurrence cannot teach a preference.

@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Calculator and two Windows Notepad windows
+
+In an isolated draft session a desktop agent demonstrated whole-word search and last match in separate windows. With 144 on the Windows Calculator display, Replay found three whole numbers among 46 literal matches in a generated 260-line ledger. It selected the third on line 217. After a later change to 72, the original build cancelled a stale preview. A fresh request found the last match on line 222. Using that selection as the next input located 72 on line 5 in a second window, skipping 72B, 1722 and 720.
+
+After adding preview refresh, a reverse change from 72 to 144 produced a new preview for line 217. Notepad stayed at line 1 until a new approval. Its status bar then reported three selected characters at line 217. A count in the second window returned three and preserved its selection. Both generated files retained their original hashes. The operator chose the windows and approved highlights. These are individual Windows observations with generated data.
+
 ## Searching a real editor with lessons from two windows
 
 On 31 December 2026 the [Windows Notepad exercise](../tests/replay_apps/README.md#search-in-windows-notepad) used one generated ten-line document. With the same request, the Replay draft counted **9 → 6 → 4 → 7** matches after successive demonstrations of case on, whole word on and case off. An independent count agreed at all four stages. The second stage was preview only. At the other three stages Notepad showed five selected characters on lines **10, 8 and 10**. The file hash remained unchanged. Repeating the third request produced no second selection. These are supervised checks on one document. The two teaching windows were test applications, one hosting the system Find dialog.

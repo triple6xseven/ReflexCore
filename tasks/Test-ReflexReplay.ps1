@@ -338,6 +338,23 @@ try {
         $reopen = New-ReplayObject ReplayMatchStore @($dir)
         $lastPlan = Invoke-ReplayMember $auto WithChoice @((Invoke-ReplayMember $reopen Load))
         Check-Match $lastPlan $text 3 ($text.LastIndexOf('Retry')) 4
+        $display = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+SearchInput',$true).GetMethod('DisplayNumber',$flags)
+        foreach ($label in '72','Display is 72',([regex]::Unescape('\u041e\u0442\u043e\u0431\u0440\u0430\u0436\u0430\u0442\u044c \u043a\u0430\u043a 72'))) {
+            if ($display.Invoke($null,@($label)) -cne '72') { throw 'Calculator result not understood.' }
+        }
+        foreach ($label in '','-72','72.0','Display is 7,200','72 000','72+2','72 units','12345678901234567') {
+            if ($null -ne $display.Invoke($null,@($label))) { throw 'Partial display interpreted as an integer.' }
+        }
+        foreach ($pair in @(@('Find calculator result','Calculator',2),@('\u041d\u0430\u0439\u0434\u0438 \u0432\u044b\u0434\u0435\u043b\u0435\u043d\u043d\u043e\u0435','Selection',2),
+                            @('Count selection','Selection',1),@('\u041f\u043e\u0441\u0447\u0438\u0442\u0430\u0439 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u044f \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u043a\u0430\u043b\u044c\u043a\u0443\u043b\u044f\u0442\u043e\u0440\u0430','Calculator',1))) {
+            $linked = $parse.Invoke($null,@([regex]::Unescape($pair[0])))
+            if ($linked.GetType().GetField('From',$flags).GetValue($linked).ToString() -cne $pair[1]) { throw 'Unexpected source.' }
+            $derived = Invoke-ReplayMember (Compose-Search $linked) WithChoice @($lastChoice)
+            $hit = Invoke-ReplayMember $derived LocateValue @("72 72B 1722 720`n72",'72')
+            if ($hit.Item1 -ne 2 -or $hit.Item3 -ne $pair[2]) { throw 'Lost word or direction lesson across apps.' }
+        }
+        if ($parse.Invoke($null,@('Find calculator result in all editors')) -or
+            $parse.Invoke($null,@('Find selection "72"'))) { throw 'Overbroad source request.' }
         if (!(Invoke-ReplayMember $lastPlan ChoiceCurrent @($dir))) { throw 'Direction did not survive reopen.' }
         $newChoice = Invoke-ReplayMember $pref Change @($lastChoice,$false)
         if ($newChoice.Examples -ne 1 -or (Invoke-ReplayMember $lastPlan ChoiceCurrent @($dir))) { throw 'Old direction survived.' }

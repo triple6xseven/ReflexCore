@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Search with a value from another app](docs/REFLEXREPLAY.md#find-a-value-from-another-app)** in the Replay draft. Use a Calculator result or a selection from another editor. Replay reuses your match preferences, checks both windows and requests a fresh review when the source value changes.
+
 - **[Teach Replay which match to show](docs/REFLEXREPLAY.md#teach-which-match-to-show)**. Demonstrate a first or last selection in one document and reuse the preference with another query. Override it once, correct it by example or forget it on this PC.
 
 - **[Find a match in an open editor](docs/REFLEXREPLAY.md#search-an-open-document)** in the Replay draft. A single request combines independently taught search settings. Check the match count and line before letting Replay select and reveal the result. It checks the selection and text again.

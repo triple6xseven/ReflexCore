@@ -59,6 +59,7 @@ public sealed partial class StudioWindow
             readonly TextBlock appStatus = Detail("", 13), appCounts = Detail("", 12);
             readonly TextBlock cardTitle = Heading("Learned actions", 15), actionHint = Detail("Review before applying.");
             DockPanel lessonPicker;
+            readonly TextBlock routeDetail = Detail("", 13);
             readonly TextBlock windowHint = Detail("Select an app window…", 13);
             Button teachApp, teachPair, teachTabEdge, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
             Button extendApp, cancelDocument, teachMatch, forgetMatch;
@@ -103,6 +104,29 @@ public sealed partial class StudioWindow
                     textOnPick = null;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
                     if (SelectedApp == null) appStatus.Text = "No window chosen. Request cancelled.";
+                    else if (text != null && text.From != ReplayTextRequest.Input.Literal && text.Source == null)
+                    {
+                        var bound = text.Bind(SelectedApp);
+                        textOnPick = bound;
+                        suggestOnPick = true;
+                        changingApp = true;
+                        try
+                        {
+                            ExcludeSource(bound);
+                        }
+                        finally { changingApp = false; }
+                        // Let the first popup close before opening the destination picker.
+                        // Never inspect the source if its user cancels this second choice.
+                        appWindow.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                        {
+                            if (!ReferenceEquals(textOnPick, bound)) return;
+                            if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) { CancelAppRequest(); return; }
+                            if (!HasDestination()) return;
+                            appStatus.Text = "Now choose a different editor to search. Nothing has been read yet.";
+                            appWindow.Focus();
+                            appWindow.IsDropDownOpen = true;
+                        }));
+                    }
                     else if (text != null) RunApp(ReplayAppMode.Preview, text);
                     else RunApp(ReplayAppMode.Suggest);
                 };
@@ -134,7 +158,11 @@ public sealed partial class StudioWindow
                 var card = new StackPanel { Margin = new Thickness(14) };
                 card.Children.Add(cardTitle);
                 forgetApp = desk.Button("Forget action", ForgetApp);
-                Space(card, lessonPicker = Row(appSkills, forgetApp), 8);
+                var review = new Grid();
+                review.Children.Add(lessonPicker = Row(appSkills, forgetApp));
+                routeDetail.VerticalAlignment = VerticalAlignment.Center;
+                review.Children.Add(routeDetail);
+                Space(card, review, 8);
                 extendApp = desk.Button("Add a step", () => RunApp(ReplayAppMode.Extend));
                 extendApp.ToolTip = "Keep this change and show what comes next in the same window. Available for one minute.";
                 extendApp.Visibility = Visibility.Collapsed;
@@ -251,6 +279,22 @@ public sealed partial class StudioWindow
                 appStatus.Text = "Request cancelled. Nothing changed.";
             }
 
+            void ExcludeSource(ReplayTextRequest text)
+            {
+                appWindow.ItemsSource = appWindow.Items.Cast<VisionWindowSource>()
+                    .Where(w => !w.SameWindow(text.Source)).ToList();
+                appWindow.SelectedItem = null;
+                windowHint.Visibility = Visibility.Visible;
+            }
+
+            bool HasDestination()
+            {
+                if (appWindow.Items.Count > 0) return true;
+                CancelAppRequest();
+                appStatus.Text = "Open a different editor to search, then try again.";
+                return false;
+            }
+
             internal void OpenAppList(bool suggest, ReplayTextRequest text = null)
             {
                 if (!desk.CanSwitch) return;
@@ -288,8 +332,27 @@ public sealed partial class StudioWindow
                 // A request owns just this picker opening. Never reuse a previous
                 // window or inspect intermediate items while the user browses.
                 if (!desk.panel.IsActive) { appStatus.Text = "Return to Tasks and preview the request again."; return; }
-                appStatus.Text = text == null ? "Choose one window for a suggestion. Nothing will run until you approve." :
-                    "Choose one editor to search its document locally. Text stays in memory. Selecting a match requires approval.";
+                if (text?.From == ReplayTextRequest.Input.Calculator)
+                {
+                    // Labels only narrow the picker. Verify the actual Windows package
+                    // on the UIA worker before reading anything from the display.
+                    var calculators = appWindow.Items.Cast<VisionWindowSource>()
+                        .Where(w => w.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                    if (calculators.Length == 1)
+                    {
+                        text = text.Bind(calculators[0]);
+                        ExcludeSource(text);
+                        if (!HasDestination()) return;
+                    }
+                }
+                appStatus.Text = text?.From switch
+                {
+                    null => "Choose one window for a suggestion. Nothing will run until you approve.",
+                    ReplayTextRequest.Input.Selection => "Choose the editor with the selection first. Then choose another window to search.",
+                    ReplayTextRequest.Input.Calculator => text.Source == null ? "Choose Windows Calculator first. Then choose an editor." :
+                        "Choose an editor to search for the integer on the Windows Calculator display. No clipboard access.",
+                    _ => "Choose one editor to search its document locally. Text stays in memory. Selecting a match requires approval."
+                };
                 appWindow.Focus();
                 textOnPick = text;
                 suggestOnPick = true;
@@ -342,10 +405,12 @@ public sealed partial class StudioWindow
                     "LivingPrimary" : "LivingButton");
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
                 var document = appPreview?.Document;
-                lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility =
-                    document == null ? Visibility.Visible : Visibility.Collapsed;
+                lessonPicker.Visibility = document == null ? Visibility.Visible : Visibility.Hidden;
+                routeDetail.Visibility = document == null ? Visibility.Collapsed : Visibility.Visible;
+                routeDetail.Text = document?.Route ?? "";
+                previewApp.Visibility = suggestApp.Visibility = document == null ? Visibility.Visible : Visibility.Collapsed;
                 cancelDocument.Visibility = document == null ? Visibility.Collapsed : Visibility.Visible;
-                cardTitle.Text = document?.Summary ?? "Learned actions";
+                cardTitle.Text = document == null ? "Learned actions" : document.Summary;
                 actionHint.Text = document == null ? "Review before applying." : "Select and reveal. No edits.";
                 applyApp.Content = document != null ? "Show match" :
                     appPreview?.Plan?.FollowUp != null ? "Apply both" :
