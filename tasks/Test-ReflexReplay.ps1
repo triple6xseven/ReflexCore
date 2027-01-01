@@ -29,6 +29,36 @@ function Assert-Rejected([scriptblock]$Probe) {
     throw 'Invalid replay accepted.'
 }
 
+# Old UIA values can outlive a closed Paint dialog or a completed editor
+# drag. Only an observed change and a second matching sample may finish.
+& {
+    function Assert-Observation($Check, [int]$At, [bool]$Old, [string]$Expected, [int]$Delay=0) {
+        $actual = Invoke-ReplayMember $Check Observe @($At,$Old)
+        if ([string]$actual -cne $Expected -or ($Delay -and
+            $Check.GetType().GetProperty('Delay',$flags).GetValue($Check) -ne $Delay)) {
+            throw "Incorrect observation after $At ms ($actual, wanted $Expected)."
+        }
+    }
+    $lag = New-ReplayObject ReplayChange
+    Assert-Observation $lag 12000 $true Waiting 200
+    Assert-Observation $lag 12200 $true Waiting 200
+    Assert-Observation $lag 12400 $true Waiting 400
+    Assert-Observation $lag 12800 $false Checking 200
+    Assert-Observation $lag 13000 $false Confirmed
+    $cancel = New-ReplayObject ReplayChange
+    Assert-Observation $cancel 100 $true Waiting
+    Assert-Observation $cancel 2500 $true Waiting
+    Assert-Observation $cancel 2700 $true Unchanged
+    Assert-Observation $cancel 3100 $false Unchanged
+    $revert = New-ReplayObject ReplayChange
+    Assert-Observation $revert 0 $false Checking
+    Assert-Observation $revert 200 $true Conflict
+    Assert-Observation $revert 400 $false Conflict
+    $late = New-ReplayObject ReplayChange
+    Assert-Observation $late 0 $true Waiting
+    Assert-Observation $late 2700 $false Unchanged
+}
+
 # The gate can schedule reads only. An idle sample does not count again.
 & {
     $next = $studio.GetType('ReflexCore.Studio.PendingReadback',$true).GetMethod('Next',$flags)

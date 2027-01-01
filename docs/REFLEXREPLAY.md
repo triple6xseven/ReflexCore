@@ -147,6 +147,8 @@ If identical Notepad windows overlap, the picker may label them **Front**, **Mid
 
 ### Reuse a scale in Paint
 
+After a drag in an editor or a resize in Paint, Windows can briefly report the old value. Leave the window as it is. Replay waits up to 2.6 seconds for a change from the first stale sample, then checks the new result again. It never repeats the gesture or sends **OK** again. If confirmation fails, check the canvas before starting a new task.
+
 Show **12 → 9** and **24 → 18** in two editors using **Teach from pairs…**. The first pair could mean subtract three. The second leaves only **75%**. Choose **Save 75%**. With **36** selected, **Check next** now finds **27**. To use the same lesson on an image, open **Tasks → Paint…**. A **160 × 80** canvas previews **120 × 60**. **Resize once** applies the change to the open image.
 
 Suppose your design needs a double-size version. In Windows Calculator finish **3 × 2 =** and use **Apps → CalculatorApp → Read calculation → Save × 2**. In **Tasks**, choose **Paint…** and select the open canvas. Check both pixel dimensions before choosing **Resize once**. Replay opens **Resize and skew**, changes one percentage, checks that Paint linked both axes, then checks the canvas dimensions twice after the dialog closes. Use **Undo** in Paint to revert. Replay sends no Save command.

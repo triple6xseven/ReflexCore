@@ -296,10 +296,12 @@ internal sealed partial class ReplayAppSurface
             PaintScale plan;
             int[] dialog;
             IntPtr modal;
-            bool waiting, confirming, closing;
+            readonly ReplayChange change = new();
+            bool closing;
             internal string Status { get; private set; }
             internal bool Watching => approved == null && saved == null;
-            internal bool ReadingResult => closing || waiting || confirming;
+            internal bool ReadingResult => closing || change.State != ReplayChange.Result.Initial;
+            internal int ReadDelay => change.Delay;
             internal bool Applying => approved != null;
             internal PaintScale Preview { get; private set; }
             internal bool Verified { get; private set; }
@@ -310,11 +312,12 @@ internal sealed partial class ReplayAppSurface
             internal Session(ReplayCalculation saved, PaintScale approved, SizeSource request, string folder)
             { this.saved = saved; this.approved = approved; this.request = request; this.folder = folder; }
 
-            internal bool Read(VisionWindowSource source, CancellationToken stop)
+            internal bool Read(VisionWindowSource source, CancellationToken stop, int now)
             {
                 using var pixels = new ReplayTarget.Physical();
-                try { return Observe(source, stop); }
-                catch (Exception ex) when (plan != null && (Watching || Applying) && !confirming && !closing &&
+                try { return Observe(source, stop, now); }
+                catch (Exception ex) when (plan != null && (Watching || Applying) &&
+                    change.State != ReplayChange.Result.Checking && !closing &&
                     ex is ElementNotAvailableException or COMException or MissingPart)
                 {
                     // A worker can be partway through reading the dialog
@@ -322,12 +325,13 @@ internal sealed partial class ReplayAppSurface
                     // Only a closed dialog and two fresh matching canvas
                     // reads can resolve it. Never replay any of the input.
                     closing = true;
+                    Status = "Checking the resulting canvas dimensions in Paint…";
                     return false;
                 }
                 catch (MissingPart ex) { throw new Problem(ex.Message); }
             }
 
-            bool Observe(VisionWindowSource source, CancellationToken stop)
+            bool Observe(VisionWindowSource source, CancellationToken stop, int now)
             {
                 var view = new View(source);
                 if (plan == null)
@@ -372,7 +376,7 @@ internal sealed partial class ReplayAppSurface
                 {
                     if (view.Dialog != null)
                     {
-                        if (closing || waiting || confirming || new IntPtr(view.Dialog.Current.NativeWindowHandle) != modal ||
+                        if (ReadingResult || new IntPtr(view.Dialog.Current.NativeWindowHandle) != modal ||
                             !dialog.SequenceEqual(Identity(view.Dialog)))
                             throw new Problem("The resize dialog changed. Check Paint.");
                         var fields = new Fields(view);
@@ -380,10 +384,24 @@ internal sealed partial class ReplayAppSurface
                             throw new Problem("The resize changed. Check Paint. Nothing learned.");
                         return false;
                     }
-                    if (view.Size == plan.original && !waiting && !confirming) { waiting = true; return false; }
-                    if (Watching && view.Size == plan.original) throw new Problem("Resize cancelled or unchanged. No operation learned.");
-                    if (view.Size != plan.result) throw new Problem("The canvas did not reach the expected size. Check Paint.");
-                    if (!confirming) { confirming = true; return false; }
+                    if (view.Size != plan.original && view.Size != plan.result)
+                        throw new Problem("Unexpected canvas dimensions. Check Paint.");
+                    switch (change.Observe(now, view.Size == plan.original))
+                    {
+                        case ReplayChange.Result.Waiting:
+                            Status = "Waiting for Paint to report a new canvas size…";
+                            return false;
+                        case ReplayChange.Result.Checking:
+                            Status = $"Paint shows {plan.Goal}. Checking again…";
+                            return false;
+                        case ReplayChange.Result.Confirmed:
+                            break;
+                        case ReplayChange.Result.Unchanged:
+                            throw new Problem(Watching ? "Resize cancelled or unchanged. No operation learned." :
+                                "New size not confirmed in time. Check Paint. No retry.");
+                        default:
+                            throw new Problem("The new canvas size did not hold. Check Paint.");
+                    }
                     if (Applying)
                     {
                         try { plan.request?.Check(source, folder, stop); }

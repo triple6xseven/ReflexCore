@@ -1,5 +1,9 @@
 # Upstream engineering decisions
 
+## Wait for an observable result
+
+[Playwright](https://github.com/microsoft/playwright/blob/7be01948d35d03e7a57e677231d6d8d786a8a07b/packages/playwright-core/src/server/frames.ts#L1426-L1469) checks an expectation immediately, then spaces out later observations. [FlaUI](https://github.com/FlaUI/FlaUI/blob/fd7cc64ab01908a0ae4cc7d05e704caa34f98d16/src/FlaUI.Core/Tools/Retry.cs#L39-L84) distinguishes timeout from the last value read. [Replay](../ui/ReplayAppRun.cs) uses its existing window timer to recheck only the exact old value during a short grace period. A conflicting size or a changed document stops the task. Two fresh matching readings are still required. [Checks and limits](BENCHMARKS.md#delayed-observations).
+
 ## Learning a rule from examples
 
 [Microsoft PROSE's text extraction sample](https://github.com/microsoft/prose/blob/e04b29deac8ebda1be7edf9a7162d22bc29fbe62/api-samples/Extraction.Text/SampleProgram.cs#L38-L64) separates showing examples, learning a program and running it. [Replay](REFLEXREPLAY.md#teach-a-number-rule-with-two-examples) uses that separation with four integer operations. A second input distinguishes rules that give the same answer on the first input. Saving the result and acting on another document or canvas each need a separate decision. No PROSE dependency or training service is involved.

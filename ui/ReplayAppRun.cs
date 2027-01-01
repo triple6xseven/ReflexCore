@@ -128,6 +128,31 @@ internal sealed class ReplayAppStart
         Matches(lesson, source) && age.ElapsedMilliseconds < 60000;
 }
 
+// The provider can still expose the pre-gesture value for several reads.
+// Only that exact value can wait. Once a change is seen, require the next
+// observation to confirm it. This object cannot dispatch or repeat input.
+internal sealed class ReplayChange
+{
+    internal enum Result { Initial, Waiting, Checking, Confirmed, Unchanged, Conflict }
+    internal Result State { get; private set; }
+    internal int Delay { get; private set; } = 200;
+    int since = -1;
+
+    internal Result Observe(int now, bool previous)
+    {
+        if (State is Result.Confirmed or Result.Conflict or Result.Unchanged) return State;
+        if (since < 0) since = now;
+        int elapsed = now - since;
+        if (elapsed < 0) return State = Result.Conflict;
+        if (State == Result.Checking)
+            return State = previous ? Result.Conflict : Result.Confirmed;
+        if (elapsed >= 2600) return State = Result.Unchanged;
+        if (!previous) { Delay = 200; return State = Result.Checking; }
+        Delay = elapsed < 400 ? 200 : 400;
+        return State = Result.Waiting;
+    }
+}
+
 internal sealed class ReplayAppRun : IDisposable
 {
     internal readonly ReplayAppMode Mode;
@@ -193,6 +218,7 @@ internal sealed class ReplayAppRun : IDisposable
     readonly ReplayAppSurface.RepeatSearch repeat;
     internal ReplayAppSurface.RepeatSearch NextSearch { get; private set; }
     ReplayAppSurface.Document firstDocument, beforeSelection;
+    ReplayChange selectionChange;
     ReplayStep selectionEnd;
     internal bool ReadingDocument => textPlan != null;
     internal ReplayTextPlan DocumentPlan => textPlan;
@@ -503,7 +529,7 @@ internal sealed class ReplayAppRun : IDisposable
                     return new Reading { Numbers = new NumberPair(numberSource, Source, previousExample?.Example, token) };
                 if (paint != null)
                 {
-                    if (!apply) return new Reading { PaintDone = paint.Read(Source, token) };
+                    if (!apply) return new Reading { PaintDone = paint.Read(Source, token, now) };
                     using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
                     limit.CancelAfter(3200);
                     paint.Apply(Source, mark, limit.Token, () => permission.Fits(null, Source),
@@ -632,6 +658,7 @@ internal sealed class ReplayAppRun : IDisposable
         if (buttons != 2 || down == null || down.Surface != step.Surface || step.Ms - down.Ms > 10000)
             return End("Drag over a single word, then release the left mouse button.");
         selectionEnd = step;
+        selectionChange = new ReplayChange();
         progressAt = lastGesture = step.Ms;
         nextRead = step.Ms + 180;
         Status = "Checking the selection and other matches…";
@@ -648,6 +675,23 @@ internal sealed class ReplayAppRun : IDisposable
             firstDocument = null;
             nextRead = now + 200;
             return now - lastGesture > 2600 && End("The expected selection is not visible. No retry.");
+        }
+        if (selectionChange != null)
+        {
+            if (!beforeSelection.Same(document)) return End("The editor or text changed. No preference saved.");
+            switch (selectionChange.Observe(now, beforeSelection.SameSelection(document)))
+            {
+                case ReplayChange.Result.Waiting:
+                    nextRead = now + selectionChange.Delay;
+                    Status = "Waiting for the editor to report the new selection…";
+                    return false;
+                case ReplayChange.Result.Unchanged:
+                case ReplayChange.Result.Conflict:
+                    return End("No stable new selection appeared. No preference saved.");
+                case ReplayChange.Result.Checking:
+                    Status = "Checking the new selection again…";
+                    break;
+            }
         }
         if (firstDocument == null)
         {
@@ -675,8 +719,6 @@ internal sealed class ReplayAppRun : IDisposable
                     "Ready · Drag over the first or last copy of a word or standalone number.";
                 return false;
             }
-            if (!beforeSelection.Same(document)) return End("The editor or text changed. No preference saved.");
-            if (beforeSelection.SameSelection(document)) return End("Show a different selection. No preference saved.");
             if (textPlan.TeachingField && (document.Field == ReplayField.None || document.Field != firstDocument.Field))
                 return End("Select one complete labelled reference, like the digits in Batch 123. No field saved.");
             if (answerExample != null && (document.Answer == ReplayAnswer.None || document.Answer != firstDocument.Answer))
@@ -811,12 +853,11 @@ internal sealed class ReplayAppRun : IDisposable
         {
             sent = paint.Applying;
             Status = paint.Status;
-            nextRead = now + 200;
+            nextRead = now + paint.ReadDelay;
             if (paint.Watching && !reading.PaintDone)
             {
                 if (scaleReadyAt < 0) scaleReadyAt = now;
-                if (paint.ReadingResult) Status = "Checking the resulting canvas dimensions in Paint…";
-                else
+                if (!paint.ReadingResult)
                 {
                     int deadline = WindowLimit(Mode, scaleReadyAt, readback: false);
                     if (now >= deadline) return End(PaintExpired);

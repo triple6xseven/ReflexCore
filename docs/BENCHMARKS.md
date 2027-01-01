@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Delayed observations
+
+In a fresh Windows profile for Replay, one drag on line 6 taught the last size for **Q-75**. For **B-43**, Replay found the value in the other column on line 7. After approval, Paint showed **648 × 324 → 324 × 162**. A file with two codes produced no preview. With **RX-913** selected, **Tasks → Next size** used line 8 without another window choice. Paint showed **162 × 81** after a second approval. Both changes were undone. The exercise used a blank canvas.
+
+The [controlled checks](../tasks/Test-ReflexReplay.ps1) supplied the previous value at 0, 200 and 400 ms and the new one at 800 and 1,000 ms. Only the last sample confirmed the change. A reversal, an unchanged value at 2,600 ms and a first change at 2,700 ms all failed. The Windows exercise checks the workflow. It did not induce or measure that delay.
+
 ## Correct a size in place
 
 Two [supervised Windows runs](../tests/replay_apps/README.md#correct-a-size-in-place) used separate lesson profiles, Explorer, Notepad and a blank Paint canvas. All four approved changes reached the requested dimensions, independently checked in Paint. The two runs used successive builds on one PC.
