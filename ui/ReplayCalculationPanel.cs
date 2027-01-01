@@ -28,7 +28,7 @@ public sealed partial class StudioWindow
             void ShowScales(bool selected)
             {
                 teachHint.Text = PaintSelected ?
-                    "Select a size in an editor, then choose Size from text. To teach a percentage, leave Resize and skew open, click Read scale, wait for Ready and click OK in Paint within 90 seconds." :
+                    "Use Size from text for a selection or Tasks → Size by file for a list. To teach a scale, leave Resize and skew open, click Read scale, wait for Ready and click OK in Paint within 90 seconds." :
                     GeneralTeaching;
                 sizeFromText.Visibility = readScale.Visibility = PaintSelected ? Visibility.Visible : Visibility.Collapsed;
                 sizeFromText.IsEnabled = readScale.IsEnabled = selected && calculation != null;
@@ -73,6 +73,19 @@ public sealed partial class StudioWindow
                         if (paint.SameWindow(SelectedApp))
                             RunApp(ReplayAppMode.PreviewScale, sizeSource: new ReplayAppSurface.SizeSource(editor, explorer));
                     }) : null);
+            }
+
+            void PreviewTaughtSize(ReplayAppSurface.RepeatSearch lesson)
+            {
+                if (lesson.SizeCanvas == null || !lesson.Fits(SelectedApp)) return;
+                try
+                {
+                    if (!lesson.Plan.ChoiceCurrent(desk.choiceFolder))
+                    { appStatus.Text = "Code order changed. Request Size by file again."; return; }
+                }
+                catch (Exception) { appStatus.Text = "Could not read the code order. Request Size by file again."; return; }
+                SelectBoundWindow(lesson.SizeCanvas);
+                RunApp(ReplayAppMode.PreviewScale, sizeSource: new ReplayAppSurface.SizeSource(lesson.Destination, lesson.Source));
             }
 
             internal void OpenSizeRequest(bool repeat, bool byFile = false)

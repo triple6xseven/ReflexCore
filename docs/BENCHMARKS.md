@@ -2,6 +2,10 @@
 
 ## From file status to an image size
 
+A second [Windows exercise](../tests/replay_apps/README.md#resize-by-file-code) began in **Tasks → Size by file** with a clean lesson profile. Changing the selected file before teaching stopped the lesson. A drag over part of the size also saved nothing. Showing the full last size on line 6 for **B-43** taught **Last exact code**. With **Q-75** selected before **Preview size**, Replay offered line 5, **25%**, without asking for the windows again. One approval changed the Paint canvas from **648 × 324** to **162 × 81**. Saving **÷ 4** and supplying **36** in a different Notepad window selected **9** in a third document. Independent reads confirmed the canvas size and the selected character.
+
+An earlier build of this lesson accepted a first-row example for **Q-75** and used that order to select the first **B-43** status in another document. The final reader also rejects a code that resembles dimensions when the operator selects the key itself. That last case was checked in the local test suite.
+
 In [a supervised Windows exercise](../tests/replay_apps/README.md#resize-by-file-code), Replay initially stopped on two sizes for **Q-75**. A single drag over the last status for **B-43** in another Notepad window taught the order. Repeating the size request for **Q-75** used line 5 with the columns reversed. One approval resized a blank Paint canvas from **324 × 162** to **162 × 81**.
 
 After **Next size** previewed **200%**, switching to another file with the same code blocked the old request. An invalid size on line 7 also left the canvas unchanged. With a fresh selection, **Next size** found line 6 without choosing windows again. A new approval restored **324 × 162**. Paint's status bar independently confirmed both changes. This checks exact row selection and composition on one machine. It does not measure image quality or model training.

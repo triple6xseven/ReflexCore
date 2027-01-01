@@ -1,6 +1,6 @@
 ## Unreleased
 
-- **[Size by file](docs/REFLEXREPLAY.md#resize-by-file-code)** in Replay uses the code in a selected Explorer name to look up dimensions in an open list. A first or last row preference taught with **File status** carries over. Review the size before resizing a Paint canvas once.
+- In **Replay → Tasks**, choose **[Size by file](docs/REFLEXREPLAY.md#resize-by-file-code)** to look up dimensions from a selected Explorer name and preview a resize in Paint. When a code repeats, show the first or last size directly in the list. This order also works in **File status**.
 
 - In Replay **Tasks**, request **Size from text** or **Размер из текста**. After a successful resize, **Next size** checks a fresh selection in the same editor tab and previews it in Paint. Front and back labels help distinguish stacked Notepad windows.
 

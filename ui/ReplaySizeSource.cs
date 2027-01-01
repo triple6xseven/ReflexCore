@@ -18,7 +18,7 @@ internal sealed partial class ReplayAppSurface
         internal SizeSource(VisionWindowSource editor, VisionWindowSource explorer = null)
         { this.editor = editor; this.explorer = explorer; }
 
-        SizeSource(SearchSite text, SearchSite folder) : this(text.Window, folder?.Window)
+        internal SizeSource(SearchSite text, SearchSite folder) : this(text.Window, folder?.Window)
         { editorSite = text; fileSite = folder; }
 
         internal bool Present(VisionWindowSource[] windows) =>
@@ -40,6 +40,7 @@ internal sealed partial class ReplayAppSurface
         internal sealed class Reading
         {
             internal readonly SizeSource Route;
+            internal readonly RepeatSearch Order;
             internal readonly Size Value;
             readonly ReplayTextPlan lookup;
             readonly SearchInput item;
@@ -59,8 +60,8 @@ internal sealed partial class ReplayAppSurface
                     .WithChoice(new ReplayMatchStore(folder).Load()).UseAnswer(from.editor);
                 if (lookup == null) throw new Problem("Choose separate windows for the file and size list.");
                 item = SearchInput.Read(lookup, paint, stop, from.fileSite, null, from.editorSite);
-                if (item.OrderPending)
-                    throw new Problem("Several records for this code. Use File status → Teach code order to choose first or last, then request Size by file again.");
+                Order = item.SizeOrder(lookup, paint);
+                if (Order != null) return;
                 Value = PaintScale.Requested(item.Value);
                 if (Value.IsEmpty)
                     throw new Problem($"Expected a pixel size beside the file code on line {item.AnswerLine}, such as 320 × 180 px.");

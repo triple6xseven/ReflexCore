@@ -32,9 +32,14 @@ internal sealed partial class ReplayTextPlan
         return (left + start, value.Length);
     }
 
-    // A status correction demonstrates the order of the file code, not
-    // the separate history lesson. The status can be on either side.
-    bool? StatusCorrection(string text, string key, int start, int length)
+    internal bool? SizeCorrection(string text, string key, int start, int length) =>
+        Request.Status && CanCorrectCode(key) && length is > 0 and <= 32 && start >= 0 && start <= text.Length - length &&
+        !ReplayAppSurface.PaintScale.Requested(text.Substring(start, length)).IsEmpty
+            ? StatusCorrection(text, key, start, length, valueOnly: true) : null;
+
+    // A status correction can point to the key or its value. For Paint the
+    // selected text must be the value even if the key looks like a size.
+    bool? StatusCorrection(string text, string key, int start, int length, bool valueOnly = false)
     {
         bool Chosen(bool last)
         {
@@ -42,7 +47,8 @@ internal sealed partial class ReplayTextPlan
             var hit = Search(text, key, last, reference: true);
             if (hit.Count < 2) return false;
             var cell = OtherCell(text, hit.Offset, key);
-            return cell.Length > 0 && ((start, length) == cell || (start, length) == (hit.Offset, key.Length));
+            return cell.Length > 0 && ((start, length) == cell ||
+                !valueOnly && (start, length) == (hit.Offset, key.Length));
         }
         if (Chosen(false)) return false;
         return Chosen(true) ? true : null;

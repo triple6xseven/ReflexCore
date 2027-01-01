@@ -203,7 +203,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool CorrectingMatch => Mode == ReplayAppMode.Teach && repeat?.Correctable != null;
     internal bool TaughtCode => Learned && CorrectingMatch && firstDocument.TeachingCode;
     internal ReplayAppSurface.RepeatSearch RecheckLesson(ReplayMatchChoice saved) =>
-        Learned && (answerExample != null || CorrectingMatch) ? firstDocument.RecheckLesson(saved) : null;
+        Learned && (answerExample != null || CorrectingMatch) ? firstDocument.RecheckLesson(saved, repeat?.SizeCanvas) : null;
     internal ReplayAppSurface.RepeatSearch FollowLink(ReplayMatchChoice saved) =>
         Learned && textPlan.Request.TeachLink ? firstDocument.Follow(Source, saved) : null;
 
@@ -666,6 +666,7 @@ internal sealed class ReplayAppRun : IDisposable
                 firstDocument = null;
                 progressAt = now;
                 Status = answerExample != null ? "Ready · Drag over the answer beside the first or last copy of the key." :
+                    repeat?.SizeCanvas != null ? "Ready · Drag over the full size next to the first or last exact code." :
                     CorrectingMatch ? document.CorrectionHint :
                     textPlan.Request.TeachLink ? "Ready · Drag over the reference code on the matching line." :
                     textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
@@ -682,6 +683,8 @@ internal sealed class ReplayAppRun : IDisposable
                 firstDocument.Direction != document.Direction || firstDocument.TeachingCode != document.TeachingCode))
             {
                 if (CorrectingMatch) NextSearch = repeat;
+                if (repeat?.SizeCanvas != null)
+                    return End("Select a complete pixel size beside the first or last exact code. No preference saved.");
                 return End(CorrectingMatch ? "Choose a different first or last match. Exact codes need two complete copies. Nothing learned." :
                     "Choose the first or last copy of a repeated word or standalone number.");
             }
@@ -819,6 +822,7 @@ internal sealed class ReplayAppRun : IDisposable
                 }
             }
             if (!reading.PaintDone) return false;
+            NextSearch = paint.PendingOrder;
             Verified = paint.Verified;
             if (paint.Preview != null) Preview = paint.Watching || paint.Verified ?
                 new ReplayAppPreview(Source, paint.Preview.Rule) : new ReplayAppPreview(Source, paint.Preview);

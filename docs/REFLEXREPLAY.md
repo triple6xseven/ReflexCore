@@ -121,10 +121,13 @@ If **New source…** sees part of a number, a missing selection or a file name w
 
 In the Windows draft, select one file such as `Q-75.txt` in Explorer. Open a size list in Notepad and a separate image in Paint. The file name supplies a code. Replay leaves the file itself alone. **Resize once** changes the whole image already open in Paint.
 
-1. In **Tasks**, enter **Size by file** or **Размер по файлу**. Pick Paint if asked, then choose the folder window and the editor containing the list.
-2. Use one code and one size per line, for example `162 × 81 px | Q-75`. The two columns can trade places. Use one pipe, semicolon or tab between them. The lookup shares the exact code order you teach with [File status](#find-a-status-by-file-code). If the code repeats and you have no preference, teach first or last before resizing.
-3. Check the line, original dimensions and proposed percentage. **Resize once** uses the [same limits as a selected size](#resize-from-selected-text). Check the result in Paint. Use Undo there to revert it. Replay never saves the image.
-4. Select another file in the same folder view. **Tasks → Next size** checks the same editor tab, reads the current canvas and proposes a new percentage. Choosing another item after preview requires a fresh preview, even if its code matches.
+1. Use one code and one size per line, for example `162 × 81 px | Q-75`. The two columns can trade places. Use one pipe, semicolon or tab between them.
+2. Click **Tasks → Size by file** or enter **Размер по файлу**. Pick Paint if asked, then choose the folder window and the editor containing the list.
+3. If Replay asks **Which size?**, choose **Teach code order**. After **Ready**, drag over the full size beside the first or last matching code. Include the unit if shown. The preference also applies to [File status](#find-a-status-by-file-code) and vice versa. **Forget codes** removes that preference.
+4. Choose **Preview size** after teaching. You can select a different file first. Check the new line, original dimensions and proposed percentage. **Resize once** uses the [same limits as a selected size](#resize-from-selected-text). Check the result in Paint. Use Undo there to revert it. Replay never saves the image.
+5. Select another file in the same folder view. **Tasks → Next size** checks the same editor tab, reads the current canvas and proposes a new percentage. Choosing another item after preview requires a fresh preview, even if its code matches.
+
+The order and the percentage are separate lessons. For example, after a verified **25%** resize, choose **Save ÷ 4**. With **36** selected in a different document, **Tasks → Selected number** can now find **9** in another editor.
 
 ### Resize from selected text
 

@@ -179,8 +179,11 @@ public sealed partial class StudioWindow
                 Suggest("Cat photos", "Find photos of cats");
                 Suggest("Temp size", "Measure Temp");
                 var fileStatus = desk.Button("File status", () => { ask.Text = "Find file status"; Preview(); });
-                fileStatus.ToolTip = "Use one selected Explorer name. Try Explain file status for a guide, or Size by file / Размер по файлу for a size list and Paint.";
+                fileStatus.ToolTip = "Use one selected Explorer name. To consult a guide, try Explain file status or Объясни выделенный код in Tasks.";
                 suggestions.Children.Add(fileStatus);
+                var byFile = desk.Button("Size by file", () => { ask.Text = "Size by file"; Preview(); });
+                byFile.ToolTip = "Размер по файлу · Look up a selected file code in a size list, then preview a resize of the open Paint canvas.";
+                suggestions.Children.Add(byFile);
                 var openTask = desk.Button("Open task…", () => OpenTaskFile(null));
                 openTask.ToolTip = "Review a task saved as a .txt file. You can also drop the file on the task box.";
                 examples.Children.Add(openTask);

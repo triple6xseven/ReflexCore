@@ -68,10 +68,10 @@ internal sealed partial class ReplayAppSurface
             new RepeatSearch(Plan, input, destination, Summary, count > 0 && !NeedsOrder, started, savedGuide, LinkLine, Correctable);
         internal RepeatSearch Follow(VisionWindowSource journal, ReplayMatchChoice saved) =>
             input.Source == null ? null : new RepeatSearch(Plan.Follow(journal, saved), input.Source, destination);
-        internal RepeatSearch RecheckLesson(ReplayMatchChoice saved) =>
+        internal RepeatSearch RecheckLesson(ReplayMatchChoice saved, VisionWindowSource sizeCanvas) =>
             input.Source == null ? null : new RepeatSearch(Plan.WithChoice(saved), input, destination,
                 Plan.Request.Trace ? "Answer learned" : TeachingCode ? saved.CodeDescription : saved.Description, true,
-                savedGuide: savedGuide);
+                savedGuide: savedGuide, sizeCanvas: sizeCanvas);
         internal string PreviewText => guideIssue != null ?
             guideIssue + " Nothing selected. Correct the guide or change the input, then use Check again." : input.OrderPending ?
             Plan.Request.Status ? "Several statuses. Choose Review status to teach the order and return to this guide. Nothing selected." :
@@ -150,7 +150,7 @@ internal sealed partial class ReplayAppSurface
 
         Document(ReplayTextPlan plan, SearchInput input, int[] rootId, SearchSite site, Rectangle client, uint dpi, Rect bounds,
                  string value, TextPattern provider, TextPatternRange full, bool teachingAnswer, SearchSite savedGuide,
-                 Match correction)
+                 Match correction, bool sizeOrder)
         {
             Plan = plan;
             this.input = input;
@@ -204,7 +204,8 @@ internal sealed partial class ReplayAppSurface
                     Direction = plan.CorrectionOf(value, input.Value, selectionStart, selectionLength);
                     if (Direction == null)
                     {
-                        Direction = plan.CodeCorrection(value, input.Value, selectionStart, selectionLength);
+                        Direction = sizeOrder ? plan.SizeCorrection(value, input.Value, selectionStart, selectionLength) :
+                            plan.CodeCorrection(value, input.Value, selectionStart, selectionLength);
                         TeachingCode = Direction.HasValue;
                     }
                 }
@@ -334,7 +335,8 @@ internal sealed partial class ReplayAppSurface
             var full = provider.DocumentRange;
             var value = input.OrderPending ? "" : ReadText(full);
             var current = new Document(plan, input, Identity(root), site, client, dpi, bounds, value, provider, full,
-                answerExample != null, repeat?.SavedGuide ?? expected?.savedGuide, correcting ? repeat.Correctable : null);
+                answerExample != null, repeat?.SavedGuide ?? expected?.savedGuide, correcting ? repeat.Correctable : null,
+                repeat?.SizeCanvas != null);
             if (answerExample != null && !answerExample.Same(current))
                 throw new Problem("The source, journal or result changed. Nothing learned.");
             if (approved == null) return current;

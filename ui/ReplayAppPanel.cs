@@ -226,7 +226,12 @@ public sealed partial class StudioWindow
                 {
                     var recent = recentLookup;
                     if (recent == null || !recent.Fits(SelectedApp)) return;
-                    if (recent.OrderPending) PreviewBoundDocument(recent.ReviewHistory(SelectedApp));
+                    if (recent.SizeCanvas != null)
+                    {
+                        if (recent.Correctable != null) RunApp(ReplayAppMode.Teach, recent.Plan.Request, recent);
+                        else PreviewTaughtSize(recent);
+                    }
+                    else if (recent.OrderPending) PreviewBoundDocument(recent.ReviewHistory(SelectedApp));
                     else if (recent.PickingDestination) OpenAppList(true, recent.Plan.Request, recent);
                     else RunApp(ReplayAppMode.Preview, recent.Plan.Request, recent);
                 }, true);
@@ -415,6 +420,12 @@ public sealed partial class StudioWindow
             {
                 var target = next?.Destination?.Window;
                 if (!desk.CanSwitch || !InApps || target == null || !next.CanRead(target)) return;
+                SelectBoundWindow(target);
+                RunApp(ReplayAppMode.Preview, next.Plan.Request, next);
+            }
+
+            void SelectBoundWindow(VisionWindowSource target)
+            {
                 changingApp = true;
                 try
                 {
@@ -422,7 +433,6 @@ public sealed partial class StudioWindow
                     appWindow.SelectedItem = target;
                 }
                 finally { changingApp = false; }
-                RunApp(ReplayAppMode.Preview, next.Plan.Request, next);
             }
 
             // Only list other windows. Don't read any values while the menu
@@ -942,7 +952,17 @@ public sealed partial class StudioWindow
                         "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +
                     (skill.SuggestedVerifications == 0 ? "" : $"  ·  {skill.SuggestedVerifications} from suggestions");
-                if (appPreview?.Example is { } pair)
+                if (recentLookup?.SizeCanvas != null)
+                {
+                    bool choose = recentLookup.Correctable != null;
+                    teachMatch.Visibility = Visibility.Collapsed;
+                    repeatSearch.Content = choose ? "Teach code order" : "Preview size";
+                    repeatSearch.ToolTip = choose ? "Wait for Ready, then drag over the full first or last size in this list." :
+                        "Read the current file, list and Paint canvas again. No resize until you approve.";
+                    routeDetail.Text = "Explorer code → size list → Paint";
+                    actionHint.Text = choose ? "Show a size in the list." : "Check the new size first.";
+                }
+                else if (appPreview?.Example is { } pair)
                 {
                     cardTitle.Text = "Example 1 of 2 · " + ReplayTake.Count(pair.Options, "possible operation");
                     routeDetail.Text = "Input · " + pair.Window.Label;
@@ -1149,6 +1169,11 @@ public sealed partial class StudioWindow
                         sizePaint = run.Source;
                     }
                     OfferAppPreview(run.Preview);
+                    if (run.NextSearch?.SizeCanvas != null)
+                    {
+                        SelectBoundWindow(run.NextSearch.Destination.Window);
+                        ResumeLookup(run.NextSearch);
+                    }
                     return run.Status;
                 }
                 if (run.Verified && run.NextSearch?.History != null && run.NextSearch.Destination != null)
@@ -1206,6 +1231,8 @@ public sealed partial class StudioWindow
                                 if (run.CorrectingMatch)
                                 {
                                     ResumeLookup(run.RecheckLesson(matchChoice));
+                                    if (recentLookup?.SizeCanvas != null)
+                                        return $"Learned · {matchChoice.CodeDescription}. Choose Preview size to check the canvas.";
                                     return $"Learned · {(run.TaughtCode ? matchChoice.CodeDescription : matchChoice.Description)}. Use Check again for a new preview.";
                                 }
                                 return $"Learned · {matchChoice.Description}. Try Show “RETRY” in Tasks. No text saved.";

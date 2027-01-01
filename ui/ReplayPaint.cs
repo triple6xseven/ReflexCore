@@ -297,6 +297,7 @@ internal sealed partial class ReplayAppSurface
             internal bool Verified { get; private set; }
 
             internal SizeSource VerifiedSource => Verified ? plan.request?.Route : null;
+            internal RepeatSearch PendingOrder { get; private set; }
 
             internal Session(ReplayCalculation saved, PaintScale approved, SizeSource request, string folder)
             { this.saved = saved; this.approved = approved; this.request = request; this.folder = folder; }
@@ -337,6 +338,12 @@ internal sealed partial class ReplayAppSurface
                     {
                         if (view.Dialog != null) throw new Problem("Close the Paint dialog first, then preview the whole canvas.");
                         var selected = request == null ? null : new SizeSource.Reading(request, source, folder, stop);
+                        if (selected?.Order != null)
+                        {
+                            PendingOrder = selected.Order;
+                            Status = "Several sizes for this code. Choose Teach code order and show the first or last size in the list.";
+                            return true;
+                        }
                         plan = new PaintScale(view, saved, selected);
                         Status = "Checking the canvas dimensions again…";
                     }

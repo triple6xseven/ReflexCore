@@ -599,6 +599,16 @@ try {
         if ($hit.Item1 -ne 2 -or $hit.Item3 -ne 4 -or !$targetSize.Equals([Drawing.Size]::new(162,81))) {
             throw 'Lost the demonstrated code order or misread the Paint size.'
         }
+        $sizeOrder = From-FileCode 'Find file status' $lastChoice
+        $sizeKeys = "20x10 | 600x300 px`n20x10 | 404x202`n300x150 | 20x10"
+        if ($false -ne (Invoke-ReplayMember $sizeOrder SizeCorrection @($sizeKeys,'20x10',8,10)) -or
+            $true -ne (Invoke-ReplayMember $sizeOrder SizeCorrection @($sizeKeys,'20x10',$sizeKeys.IndexOf('300x150'),7)) -or
+            $null -ne (Invoke-ReplayMember $sizeOrder SizeCorrection @($sizeKeys,'20x10',0,5)) -or
+            $null -ne (Invoke-ReplayMember $sizeOrder SizeCorrection @($sizeKeys,'20x10',8,7)) -or
+            $null -ne (Invoke-ReplayMember $sizeOrder SizeCorrection @($sizeKeys,'20x10',$sizeKeys.IndexOf('404x202'),7)) -or
+            $null -ne (Invoke-ReplayMember $sizeOrder SizeCorrection @($rows,'B-43',$where,10))) {
+            throw 'Size demonstration accepted a key, partial or middle value, or rejected a valid complete endpoint.'
+        }
         $picker = From-FileCode 'Find file code' $lastChoice
         $counter = From-FileCode 'Count file code' $savedCode
         if ((Invoke-ReplayMember $picker LocateValue @($rows,'B-43')).Item3 -ne 1 -or

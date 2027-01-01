@@ -115,6 +115,8 @@ RX-913 | ???
 3. Select **Batch B-43**. Choose **Tasks → Next size**. Expect line 6, **200%**. Change the selection to **Duplicate B-43** before confirming. Verify the canvas stayed at **162 × 81**. Repeat with **RX-913**. Expect a size error on line 7.
 4. Return to **Duplicate B-43**. Repeat, confirm the new preview and check **324 × 162**. Do not save an image. Undo both resizes.
 
+**Teach directly in the list.** Use a fresh profile and a **648 × 324** canvas. Choose **Size by file** with **Q-75** selected. Change to **Batch B-43** before clicking **Teach code order**. Expect the changed input to stop the lesson. Request the same task again with **Batch B-43**. Show only **81 × 40** on line 3 without the unit. No order should be saved. Retry with **324 × 162 px** on line 6. Check **Last exact code**. Select **Q-75** before **Preview size**. Expect line 5 and **25%**, without picking windows again. Approve once. Read **162 × 81** independently and choose **Save ÷ 4**. Use **Tasks → Selected number** on **36** in another window to find **9** in a third document. Check the selected range and undo the resize.
+
 ## Resize from selected text
 
 Use **ManualWindows**, a blank **270 × 135** Paint canvas and two Notepad windows. In the first put **35**. In the other put **324 × 162 px**, **324x161**, **540x270**, **162x81**, **420**, **42.5** and **42** on separate lines.

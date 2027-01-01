@@ -70,9 +70,12 @@ internal sealed partial class ReplayAppSurface
         readonly Stopwatch age;
         internal readonly ReplayTextPlan Plan;
         internal readonly SearchSite Source, Index, History, Destination, SavedGuide;
+        // After choosing a row, return to this canvas for a new preview.
+        // It grants no permission to change either application.
+        internal readonly VisionWindowSource SizeCanvas;
         internal readonly string Summary, Route;
         internal bool PickingDestination => Destination == null;
-        internal bool CanChangeInput => Source != null && Destination != null &&
+        internal bool CanChangeInput => SizeCanvas == null && Source != null && Destination != null &&
             (Plan.Request.Status || Plan.Request.Calculation != null || Index != null && Plan.Request.Trace);
         internal readonly bool CanUseAnswer, OrderPending, CanCompare, FromExamples;
         internal readonly Document.Match Correctable;
@@ -81,7 +84,7 @@ internal sealed partial class ReplayAppSurface
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary,
             bool found, Stopwatch started = null, SearchSite savedGuide = null, int linkLine = 0,
-            Document.Match correctable = null)
+            Document.Match correctable = null, VisionWindowSource sizeCanvas = null)
         {
             if (plan.Request.Term != null || plan.Request.Source == null || plan.Teaching)
                 throw new ArgumentException("Only a live source can be checked again.");
@@ -93,10 +96,11 @@ internal sealed partial class ReplayAppSurface
             SavedGuide = savedGuide;
             OrderPending = input.OrderPending;
             Correctable = correctable;
+            SizeCanvas = sizeCanvas;
             SearchDescription = plan.DescribeValue(input.Value);
-            CanUseAnswer = found && plan.CanUseAnswer;
+            CanUseAnswer = sizeCanvas == null && found && plan.CanUseAnswer;
             LinkLine = found ? linkLine : 0;
-            CanCompare = found && !plan.CountOnly && Source != null && Destination != null;
+            CanCompare = sizeCanvas == null && found && !plan.CountOnly && Source != null && Destination != null;
             age = started ?? Stopwatch.StartNew();
             Summary = summary;
             Route = input.Route(plan);
@@ -168,6 +172,7 @@ internal sealed partial class ReplayAppSurface
 
         internal RepeatSearch CorrectInput(VisionWindowSource target, SearchSite checkedInput)
         {
+            if (SizeCanvas != null) return null;
             // After New source the value may be invalid on the first read.
             // Keep the freshly verified control, never the old source or value.
             var input = Source ?? checkedInput;
@@ -209,6 +214,11 @@ internal sealed partial class ReplayAppSurface
         readonly int matches, line, historyLine;
         internal int AnswerLine => historyLine;
         internal bool OrderPending => History != null && Value == null;
+
+        internal RepeatSearch SizeOrder(ReplayTextPlan plan, VisionWindowSource canvas) =>
+            OrderPending && plan.Request.Status && plan.Request.From == ReplayTextRequest.Input.ExplorerCode ?
+                new RepeatSearch(plan.ReviewHistory(), origin, History, "Which size?", false,
+                    correctable: new Document.Match(historyFingerprint, origin), sizeCanvas: canvas) : null;
 
         SearchInput(string value, SearchSite source = null) { Value = value; Source = source; }
 
