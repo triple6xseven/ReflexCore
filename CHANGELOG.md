@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Replay now waits for the last independent target check and a clean exit before showing a skill in the exercise registry. An interrupted exercise keeps earlier verified examples without publishing the skill.
+
 - Replay can suggest two familiar search settings together in a smaller app. It checks that both choices repeated with the extra option on and off or at different list positions.
 
 - **Check result** now follows a search lesson through Settings or straight to an option in a different layout. After a stop it reports the last identified control for one minute without retrying or counting a success.

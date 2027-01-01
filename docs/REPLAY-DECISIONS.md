@@ -22,7 +22,7 @@ Omit `-AllowInput` and `-AdmitPreview` for a build only. Use a fresh directory f
 | --- | --- |
 | `-Learn` | Allow two eligible verified actions to contribute numeric examples in this run. Off by default. |
 | `-Controls` | Exercise stop, stale preview and an application that undoes a change, in both applications. |
-| `-AdmitPreview` | Include controls and allow one local preview entry after source retention. The final WPF check looks it up. |
+| `-AdmitPreview` | Include controls and allow one local preview entry after source retention, a final WPF check and a clean exit. |
 | `-Goal match-case` or `-Goal whole-word` | Supply the teaching gesture for repeatability. The report distinguishes this from the observed click. |
 
 ## What counts
@@ -31,7 +31,7 @@ The Rust owner binds the Studio assembly, font catalog and three example executa
 
 The UI actor rechecks the preview. Rust independently reads the target application's counters from the same file identity before and after the action. It checks which setting changed, the number of changes, the new result count and the visible rows. Neither the actor's return value alone nor a late observation settles a request. A stop after dispatch permits readback only. A changed target, stale preview or reversal earns no training credit. A crash can leave a pending decision. Never issue the action again from the journal.
 
-Source success freezes the demonstrated operation, revision, compatibility and evidence references in a content-addressed capsule. The target must use it, then a different source document must still work. Preview admission stores the target and retention receipts alongside the capsule. It grants no input authority. The installed skill list and the operator's Replay profile stay unchanged.
+Source success freezes the demonstrated operation, revision, compatibility and evidence references in a content-addressed capsule. The target must use it, then a different source document must still work. Replay checks both receipts before trying the capsule on a fresh target. After that result and a clean exit, one SQLite write links the session, capsule, target, retention and final effect. The preview registry shows this entry only if admission was requested. A stop before that write can leave verified examples and a retained source with an empty registry. The entry grants no input authority. The installed skill list and the operator's Replay profile stay unchanged.
 
 The private `study/experience.sqlite3` stores exercise policy, package identity, decisions, application counters, capsules and any preview entry. The generated windows also write their own counters in `study/apps`. Only opted-in source training and target adaptation include feature vectors and outcomes. The shared transfer contract validates those examples inside the settlement transaction. Demonstrations, controls, retention and final target checks never produce samples. Disabling collection still records verification facts. No weights change. Retain the evidence privately and discard the generated package after review.
 

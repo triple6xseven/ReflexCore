@@ -37,12 +37,17 @@ CREATE TRIGGER freeze_capsule BEFORE UPDATE ON capsules
 BEGIN SELECT RAISE(ABORT, 'frozen capsule'); END;
 CREATE TRIGGER keep_capsule BEFORE DELETE ON capsules
 BEGIN SELECT RAISE(ABORT, 'frozen capsule'); END;
-CREATE TABLE preview_registry(
+CREATE TABLE completion(
  slot INTEGER PRIMARY KEY CHECK(slot=1),
+ session TEXT NOT NULL REFERENCES run_policy(session),
+ final_effect TEXT NOT NULL REFERENCES decisions(effect),
  capsule TEXT NOT NULL REFERENCES capsules(digest),
  target TEXT NOT NULL REFERENCES decisions(effect),
  retention TEXT NOT NULL REFERENCES decisions(effect)
 );
+CREATE VIEW preview_registry AS
+ SELECT slot, capsule, target, retention
+ FROM completion JOIN run_policy USING(session) WHERE admit_preview=1;
 ";
 
 #[derive(Serialize)]
@@ -73,8 +78,8 @@ pub(super) struct Ledger {
     goal: u8,
     route: Vec<(App, Phase)>,
     next: usize,
+    aborted: bool,
     learn: bool,
-    admit: bool,
 }
 
 impl Ledger {
@@ -132,12 +137,15 @@ impl Ledger {
             goal,
             route,
             next: 0,
+            aborted: false,
             learn,
-            admit,
         })
     }
 
     pub fn next_scope(&self) -> Result<Option<Scope>> {
+        if self.aborted {
+            return Err("interrupted replay session".into());
+        }
         let Some(&(app, phase)) = self.route.get(self.next) else {
             return Ok(None);
         };
@@ -167,12 +175,15 @@ impl Ledger {
                 if content != serde_json::to_string(rule)? {
                     return Err("changed capsule".into());
                 }
-                if phase == Phase::TargetCheck && self.admit {
+                if phase == Phase::TargetCheck {
                     let found = self.db.query_row(
-                        "SELECT COUNT(*) FROM preview_registry WHERE slot=1 AND capsule=?1 AND target=?2 AND retention=?3",
-                        params![digest, self.adapted, self.retained], |r| r.get::<_, i64>(0))?;
-                    if found != 1 {
-                        return Err("unqualified replay preview".into());
+                        "SELECT COUNT(*) FROM decisions WHERE disposition='verified'
+                         AND effect IN (?1,?2)",
+                        params![self.adapted, self.retained],
+                        |r| r.get::<_, i64>(0),
+                    )?;
+                    if found != 2 {
+                        return Err("missing target or retention proof".into());
                     }
                 }
                 (rule.goal, rule.revision, Some(digest))
@@ -208,7 +219,8 @@ impl Ledger {
         Ok(())
     }
 
-    pub fn interrupt(&self) -> Result<usize> {
+    pub fn interrupt(&mut self) -> Result<usize> {
+        self.aborted = true;
         Ok(self.db.execute(
             "UPDATE decisions SET disposition='unknown' WHERE disposition='pending'",
             [],
@@ -267,13 +279,6 @@ impl Ledger {
                 )?;
                 capsule = Some(rule);
             }
-            Phase::Retain if self.admit => {
-                let target = self.adapted.as_ref().ok_or("missing target proof")?;
-                tx.execute(
-                    "INSERT INTO preview_registry VALUES(1,?1,?2,?3)",
-                    params![scope.capsule, target, effect],
-                )?;
-            }
             _ => {}
         }
         tx.commit()?;
@@ -291,11 +296,37 @@ impl Ledger {
         Ok(())
     }
 
+    // Called only after a clean actor exit. One durable row publishes both the
+    // completion and (when requested) its preview. A crash cannot split them.
+    pub fn seal(&self) -> Result<()> {
+        if self.aborted || self.next != self.route.len() {
+            return Err("incomplete replay session".into());
+        }
+        let capsule = self.frozen.as_ref().ok_or("missing capsule")?.id()?;
+        if self.db.execute(
+            "INSERT INTO completion
+             SELECT 1,?1,effect,?2,?3,?4 FROM decisions
+             WHERE generation=?5 AND disposition='verified'
+             AND NOT EXISTS (SELECT 1 FROM decisions WHERE disposition IN ('pending','unknown'))",
+            params![
+                self.session,
+                capsule,
+                self.adapted,
+                self.retained,
+                u8::try_from(self.next)?
+            ],
+        )? != 1
+        {
+            return Err("missing final replay proof".into());
+        }
+        Ok(())
+    }
+
     pub fn report(&self) -> Result<Value> {
         let count = |sql| self.db.query_row(sql, [], |r| r.get::<_, i64>(0));
         Ok(json!({
             "schema":"reflexcore.replay.qualification.v1",
-            "scope":"owned_windows", "complete":self.next==self.route.len(),
+            "scope":"owned_windows", "complete":count("SELECT COUNT(*) FROM completion")?==1,
             "run":self.run,"compatibility":self.compatibility,
             "gesture": if self.route[0].1 == Phase::Demonstrate { "replay_hook" } else { "supplied" },
             "goal":match self.goal {1=>"match_case", 2=>"whole_word",_=>"waiting_for_example"},

@@ -240,7 +240,11 @@ fn exercise(ledger: &mut Ledger, apps: &Directory, mut actor: Actor) -> Result<(
         ledger.finish(effect)?;
         eprintln!("{status}");
     }
-    actor.close()
+    actor.close()?;
+    if task_integrity::cancelled() || task_integrity::guard_cancelled() {
+        return Err("owned Replay cancelled before completion".into());
+    }
+    ledger.seal()
 }
 
 fn fresh(path: &Path) -> Result<Directory> {

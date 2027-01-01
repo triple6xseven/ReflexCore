@@ -191,9 +191,7 @@ fn transfer_freezes_before_target_and_retains_source_without_labeling_holdouts()
                 }
                 frozen = scope.capsule.clone();
             }
-            if scope.phase != Phase::TargetCheck {
-                assert_eq!(ledger.report().unwrap()["preview_admitted"], false);
-            }
+            assert_eq!(ledger.report().unwrap()["preview_admitted"], false);
             let train = matches!(scope.phase, Phase::Source | Phase::Adapt);
             let pending = choice(scope);
             assert_eq!(
@@ -216,7 +214,12 @@ fn transfer_freezes_before_target_and_retains_source_without_labeling_holdouts()
             assert!(result.sample(false).unwrap().is_none());
             ledger.finish(result).unwrap();
         }
+        assert_eq!(ledger.report().unwrap()["complete"], false);
+        assert_eq!(ledger.report().unwrap()["preview_admitted"], false);
+        ledger.seal().unwrap();
+        assert!(ledger.seal().is_err());
         let report = ledger.report().unwrap();
+        assert_eq!(report["complete"], true);
         assert_eq!(report["samples"], if learn { 2 } else { 0 });
         assert_eq!(report["verified"], 4);
         assert_eq!(report["negative_controls"], 6);
@@ -257,10 +260,35 @@ fn unknown_effect_cannot_be_upgraded_by_a_late_reply_or_reissued() {
     assert!(ledger
         .finish(pending.settle(reply, read, false).unwrap())
         .is_err());
-    assert!(ledger
-        .reserve(&choice(ledger.next_scope().unwrap().unwrap()))
-        .is_err());
+    assert!(ledger.next_scope().is_err());
     assert_eq!(ledger.report().unwrap()["samples"], 0);
+}
+
+#[test]
+fn loss_of_final_read_or_clean_exit_never_publishes_a_preview() {
+    for finish_last in [false, true] {
+        let mut ledger = exercise(true, true, 1);
+        while let Some(scope) = ledger.next_scope().unwrap() {
+            let last = scope.phase == Phase::TargetCheck;
+            let pending = choice(scope);
+            ledger.reserve(&pending).unwrap();
+            if last && !finish_last {
+                assert!(ledger.seal().is_err());
+                break;
+            }
+            let (reply, post) = state_after(&pending);
+            ledger
+                .finish(pending.settle(reply, post, false).unwrap())
+                .unwrap();
+        }
+        assert_eq!(ledger.interrupt().unwrap(), usize::from(!finish_last));
+        assert!(ledger.seal().is_err());
+        let report = ledger.report().unwrap();
+        assert_eq!(report["source_retained"], true);
+        assert_eq!(report["samples"], 2);
+        assert_eq!(report["complete"], false);
+        assert_eq!(report["preview_admitted"], false);
+    }
 }
 
 #[test]
