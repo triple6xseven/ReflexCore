@@ -77,6 +77,13 @@ public sealed partial class StudioWindow
             readonly WrapPanel suggestions = new();
             readonly TextBlock linkHint = Detail("");
             readonly DockPanel linkSources;
+            readonly CheckBox throughGuide = new()
+            {
+                Content = "Go straight to the guide",
+                ToolTip = "Choose the input, journal, history and guide. Preview just the explanation. Applies to lookups and calculations in this panel.",
+                Visibility = Visibility.Collapsed
+            };
+            ReplayMatchChoice lastGuide;
             readonly Button saveTask;
             readonly TextBlock status = Heading("What should I find?", 17), detail = Detail("");
             readonly ListBox results = new() { MaxHeight = 178, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
@@ -183,8 +190,11 @@ public sealed partial class StudioWindow
                 examples.Children.Add(again);
                 Space(inputs, examples, 8);
                 // Use the same requests as Overview without replacing a typed draft.
+                throughGuide.SetResourceReference(ForegroundProperty, "Text");
+                throughGuide.Click += (_, _) => lastGuide = throughGuide.IsChecked == true ? matchChoice : null;
+                Space(inputs, throughGuide, 8);
                 Button Link(string label, ReplayTextRequest.Input origin) => desk.Button(label, () =>
-                    OpenAppList(true, ReplayTextRequest.LiveLink(origin, matchChoice.Field == ReplayField.None)));
+                    OpenLookup(ReplayTextRequest.LiveLink(origin, matchChoice.Field == ReplayField.None)));
                 linkSources = Row(linkHint,
                     Link("File Explorer", ReplayTextRequest.Input.ExplorerNumber),
                     Link("Calculator", ReplayTextRequest.Input.Calculator),
@@ -312,6 +322,16 @@ public sealed partial class StudioWindow
                 }
             }
 
+            void OpenLookup(ReplayTextRequest request)
+            {
+                if (throughGuide.IsChecked == true)
+                {
+                    request = request.ToGuide(matchChoice);
+                    if (request == null) { desk.Say("Review the lookup and answer lessons first."); return; }
+                }
+                OpenAppList(true, request);
+            }
+
             internal void Switch(bool tasks)
             {
                 if (!desk.CanSwitch) return;
@@ -323,6 +343,8 @@ public sealed partial class StudioWindow
                     UpdateRule();
                     linkSources.Visibility = Visibility.Collapsed;
                     calculationSources.Visibility = Visibility.Collapsed;
+                    throughGuide.Visibility = Visibility.Collapsed;
+                    throughGuide.IsChecked = false;
                     if (!desk.blocked && desk.choiceFolder != null)
                     {
                         LoadMatch();
@@ -330,6 +352,11 @@ public sealed partial class StudioWindow
                         ShowCalculation();
                         if (matchChoice != null)
                         {
+                            if (matchChoice.CanGuide)
+                            {
+                                throughGuide.Visibility = Visibility.Visible;
+                                throughGuide.IsChecked = lastGuide?.Same(matchChoice) == true;
+                            }
                             linkHint.Text = matchChoice.Field == ReplayField.None ? "Teach a lookup from" :
                                 matchChoice.Answer == ReplayAnswer.None ? $"Look up {matchChoice.Field} from" :
                                 $"Find the {matchChoice.Field} answer from";

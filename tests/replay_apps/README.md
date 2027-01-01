@@ -45,6 +45,10 @@ Warehouse received | передан на склад
 4. Select **Payment 18 ref 36.txt** and click **Check again**. Expect no selection and no previous result action. Within the original minute, select **Payment 36.txt** and check again. Approve only the explanation. Expect **Warehouse received**.
 5. Try **Invoice 144.txt**. The journal has no 72. Check again with **Invoice 72.txt**, then switch to **Payment 36.txt** before approving. Expect a new preview and no selection sent.
 
+### Try the same lessons directly
+
+After step 2 above, enable **Go straight to the guide** in Tasks. Start with **File number** and **Payment 36.txt**. Choose the folder, journal, history and guide. Only **Show explanation** should require approval. Verify **Warehouse received**. Enter **36** in Calculator, return to Tasks and choose **Calculator**. Pick the same documents. Verify **Dispatched today**. Check both times that the original journal and history selections remain intact. Press Escape at the history picker on a third attempt. Expect no selection. Clear the option and confirm that **File number** stops at the journal again.
+
 ## Transfer a Calculator operation
 
 Run **-ManualWindows** with a fresh scratch directory. Open two different Notepad windows. Use one as input with separate lines for **18**, **19** and **36**. In the other put **144** and **72** on successive lines. Select one file named **Packs 18.txt** in File Explorer. The file contents do not matter.

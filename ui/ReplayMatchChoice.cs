@@ -16,6 +16,7 @@ internal sealed class ReplayMatchChoice
     public ReplayAnswer Answer { get; set; }
 
     internal int Format => Answer != ReplayAnswer.None ? 3 : Rules != ReplayLinkRule.None ? 2 : 1;
+    internal bool CanGuide => Field != ReplayField.None && Rules != ReplayLinkRule.None && Answer != ReplayAnswer.None;
 
     internal bool Same(ReplayMatchChoice other) => other != null && Revision == other.Revision &&
         Last == other.Last && Examples == other.Examples && Field == other.Field && FieldExamples == other.FieldExamples &&

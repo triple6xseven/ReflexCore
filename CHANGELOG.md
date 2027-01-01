@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Go straight to the guide](docs/REFLEXREPLAY.md#go-straight-to-the-guide)** in Replay Tasks combines an optional calculation, a learned lookup and a status with a single final preview. A whole numeric journal field now excludes decimal and code fragments.
+
 - **[Follow a calculated amount](docs/REFLEXREPLAY.md#follow-a-calculated-amount)** in the Replay draft. Use a demonstrated operation to find a reference, its status and an explanation across windows. If a repeat finds two numbers in a file name, correct the selection and use **Check again** while the original window choices are still available.
 
 - **[Reuse a calculation](docs/REFLEXREPLAY.md#reuse-a-calculation)** in the Replay draft. Show one finished operation in Windows Calculator. Find the result for a different number selected in an editor or in a File Explorer name. **New source…** keeps the chosen destination. Window position labels stay consistent when a picker hides windows already in use.

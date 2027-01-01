@@ -37,6 +37,12 @@ Suppose two items make a pack. A file name gives the item count, a journal lists
 
 If a repeat finds two numbers in a name or no matching journal record, change the input and click **Check again**. Replay keeps the original one-minute deadline. A changed tab requires a new window choice. Changing the value after preview requires a fresh review.
 
+### Go straight to the guide
+
+After you teach a journal lookup and an answer, **Tasks → Go straight to the guide** combines them. Pick **File Explorer**, **Calculator** or **Selected text** for a direct lookup. Use **File number** or **Selected number** to apply your saved calculation first. Follow the numbered prompts for the input, journal, history and guide. A single open Calculator can fill the input slot. Choose **Show explanation** to select the final answer.
+
+Replay keeps the option on in this panel after a verified guide selection. Clear it to inspect each step. Forgetting the answer or key removes the option. The preference creates no new saved lesson or list of windows. For a whole-number field in a journal, use a separate column. **144** cannot select the row for **144.5**, **144%** or **A-144** under a whole-word rule.
+
 ### Reuse a calculation
 
 For example, you know a pack contains four parts. You want to find the total in an open dispatch list when the number of packs changes.

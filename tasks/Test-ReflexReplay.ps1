@@ -599,6 +599,34 @@ try {
                 $key = Invoke-ReplayMember $trace LocateReference @($rows,$record.Item1)
                 $span = Invoke-ReplayMember $trace ResultRange @($rows,$record.Item1,$key.Item1,$key.Item2)
                 $four = Invoke-ReplayMember $trace UseAnswer @($history)
+                # Direct guide mode must lower to the same plan, including
+                # the arithmetic, order and control identities, without a
+                # selectable intermediate value or a second guide step.
+                foreach ($first in $ask,($parse.Invoke($null,@('Trace selection')))) {
+                    if (Invoke-ReplayMember $first ToGuide @($two)) { throw 'No answer lesson yet.' }
+                    $direct = Invoke-ReplayMember $first ToGuide @($picked)
+                    foreach ($window in $src,$index,$history) {
+                        if (!(Invoke-ReplayMember $direct get_NeedsWindow) -or (Compose-Search $direct)) {
+                            throw 'Incomplete guide pick accepted.'
+                        }
+                        $direct = Invoke-ReplayMember $direct Bind @($window)
+                    }
+                    $guided = Compose-Search $direct
+                    $request = $guided.GetType().GetField('Request',$flags).GetValue($guided)
+                    $directHit = Invoke-ReplayMember $guided LinkedRecord @($journal,$amount)
+                    if ($directHit.Item1 -cne 'TX-9') { throw "Guide matched the wrong amount on line $($directHit.Item2)." }
+                    foreach ($fragment in '144,5','144%','-144','144-k','A-144','1440') {
+                        Assert-LinkStopped $guided "Batch X-1 | amount $fragment" $amount
+                    }
+                    if ((Invoke-ReplayMember $direct get_NeedsWindow) -or
+                        $guided.GetType().GetField('History',$flags).GetValue($guided) -ne $history -or
+                        $request.GetType().GetField('Through',$flags).GetValue($request) -ne $index -or
+                        $request.GetType().GetField('Source',$flags).GetValue($request) -ne $src -or
+                        $request.GetType().GetField('Calculation',$flags).GetValue($request) -ne
+                            $first.GetType().GetField('Calculation',$flags).GetValue($first) -or
+                        !(Invoke-ReplayMember $guided get_DestinationLast) -or (Invoke-ReplayMember $guided get_CanUseAnswer) -or
+                        !(Invoke-ReplayMember $guided ReviewHistory)) { throw 'Direct guide composition changed a lesson.' }
+                }
                 $other = Invoke-ReplayMember $four ChangeInput @($explorer,$folder)
                 $switched = $other.GetType().GetField('Request',$flags).GetValue($other)
                 if ($record.Item1 -cne 'TX-9' -or $key.Item1 -ne 2 -or $key.Item3 -ne 3 -or

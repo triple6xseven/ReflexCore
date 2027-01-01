@@ -46,7 +46,7 @@ public sealed partial class StudioWindow
                 Button Use(string label, ReplayTextRequest.Input input) => desk.Button(label, () =>
                 {
                     if (calculation?.Saved == true && desk.CanSwitch)
-                        OpenAppList(true, ReplayTextRequest.Calculate(input, calculation));
+                        OpenLookup(ReplayTextRequest.Calculate(input, calculation));
                 });
                 var forget = desk.Button("Forget operation", () =>
                 {

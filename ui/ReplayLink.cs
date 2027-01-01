@@ -31,7 +31,7 @@ internal sealed partial class ReplayTextPlan
     // so forgetting a setting cannot turn it into a permanent link lesson.
     ReplayLinkRule AllowedRules => whole == true ? ReplayLinkRule.Whole :
         whole == false ? ReplayLinkRule.AnyText : ReplayLinkRule.All;
-    ReplayLinkRule EffectiveRules => Choice.Rules & AllowedRules;
+    internal ReplayLinkRule EffectiveRules => Choice.Rules & AllowedRules;
 
     static readonly ReplayLinkRule[] alternatives = { ReplayLinkRule.First, ReplayLinkRule.Last,
         ReplayLinkRule.FirstWhole, ReplayLinkRule.LastWhole };

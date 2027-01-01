@@ -118,6 +118,7 @@ public sealed partial class StudioWindow
                         return;
                     }
                     suggestOnPick = false;
+                    windowHint.Text = "Select an app window…";
                     var text = textOnPick;
                     textOnPick = null;
                     var link = linkOnPick;
@@ -126,8 +127,10 @@ public sealed partial class StudioWindow
                     if (appWindow.Items.Filter != null) appWindow.Items.Filter = null;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
                     if (picked == null) appStatus.Text = "No window chosen. Request cancelled.";
-                    else if (text != null && (text.NeedsSource || text.NeedsIndex))
+                    else if (text?.NeedsWindow == true)
                     {
+                        if (picked.SameWindow(text.Source) || picked.SameWindow(text.Through))
+                        { appStatus.Text = "Choose separate windows for the input, journal and history."; return; }
                         var bound = text.Bind(picked);
                         textOnPick = bound;
                         suggestOnPick = true;
@@ -324,6 +327,7 @@ public sealed partial class StudioWindow
             {
                 if (!suggestOnPick) return;
                 suggestOnPick = false;
+                windowHint.Text = "Select an app window…";
                 textOnPick = null;
                 linkOnPick = null;
                 appWindow.IsDropDownOpen = false;
@@ -511,6 +515,7 @@ public sealed partial class StudioWindow
                     if (!suggestOnPick || !ReferenceEquals(textOnPick, request)) return;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) { CancelAppRequest(); return; }
                     if (!HasDestination()) return;
+                    windowHint.Text = request?.WindowHint ?? "Select an app window…";
                     appStatus.Text = PickHint(request);
                     appWindow.Focus();
                     appWindow.IsDropDownOpen = true;
@@ -519,6 +524,7 @@ public sealed partial class StudioWindow
 
             void ExcludeSource(ReplayTextRequest text, VisionWindowSource history = null)
             {
+                history ??= text.GuideHistory;
                 appWindow.ItemsSource = appWindow.Items.Cast<VisionWindowSource>()
                     .Where(w => !w.SameWindow(text.Source) && !w.SameWindow(text.Through) && !w.SameWindow(history)).ToList();
                 appWindow.SelectedItem = null;
@@ -536,7 +542,9 @@ public sealed partial class StudioWindow
             string PickHint(ReplayTextRequest text)
             {
                 if (text == null) return "Choose one window for a suggestion. Nothing will run until you approve.";
-                if (text.Calculation != null && text.Trace)
+                if (text.GuideLesson != null && !text.NeedsSource)
+                    return text.WindowHint + ". Choose a different window. Only the final result will be offered for selection.";
+                if (text.Calculation != null && text.Trace && !text.NeedsSource)
                     return $"Choose a history to follow the {matchChoice.Field} key after applying {text.Calculation.Label}.";
                 if (text.Calculation != null && !text.NeedsSource)
                     return $"Choose a different editor to find the result of {text.Calculation.Label}. No input sent.";
@@ -590,6 +598,8 @@ public sealed partial class StudioWindow
                 catch (Exception) { appStatus.Text = "Could not load the app list or local lessons. Nothing changed."; }
                 finally { changingApp = false; RefreshMode(); }
                 if (!suggest || !appReady || appWindow.Items.Count == 0) return;
+                if (text?.GuideLesson != null && !text.GuideLesson.Same(matchChoice))
+                { appStatus.Text = "The lookup changed. Choose the task again."; return; }
                 if (text?.Trace == true && (matchChoice == null || matchChoice.Field == ReplayField.None))
                 {
                     appStatus.Text = "Show how to find the key first. Try Teach calculator link in Tasks or choose a window and use Teach key.";
@@ -639,6 +649,7 @@ public sealed partial class StudioWindow
                         w.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase);
                 }
                 if (text != null && (!text.NeedsSource || text.From == ReplayTextRequest.Input.Selection)) PreferEditors();
+                windowHint.Text = text?.WindowHint ?? "Select an app window…";
                 appStatus.Text = link?.Plan.History == null ? PickHint(text) :
                     "Choose a separate editor with a guide, such as a status and its explanation on each line.";
                 appWindow.Focus();
@@ -919,6 +930,8 @@ public sealed partial class StudioWindow
 
             internal string CompleteApp(ReplayAppRun run)
             {
+                if (run.Verified && run.DocumentPlan?.History != null && run.DocumentPlan.Choice?.CanGuide == true)
+                    lastGuide = run.DocumentPlan.Choice;
                 if (run.PlacingResult)
                 {
                     if (!run.Verified) return run.Status;

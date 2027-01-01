@@ -16,10 +16,18 @@ internal sealed class ReplayTextRequest
     internal readonly VisionWindowSource Source, Through;
     internal readonly string Term;
     internal readonly ReplayCalculation Calculation;
+    // Only the window picker needs these. A completed request uses the
+    // same text plan and history binding as following the steps by hand.
+    internal readonly ReplayMatchChoice GuideLesson;
+    internal readonly VisionWindowSource GuideHistory;
 
     ReplayTextRequest(Target destination, string term, Input from = Input.Literal, VisionWindowSource source = null,
-        VisionWindowSource through = null, ReplayCalculation calculation = null)
-    { Destination = destination; Term = term; From = from; Source = source; Through = through; Calculation = calculation; }
+        VisionWindowSource through = null, ReplayCalculation calculation = null,
+        ReplayMatchChoice guideLesson = null, VisionWindowSource guideHistory = null)
+    {
+        Destination = destination; Term = term; From = from; Source = source; Through = through;
+        Calculation = calculation; GuideLesson = guideLesson; GuideHistory = guideHistory;
+    }
 
     internal static ReplayTextRequest Calculate(Input from, ReplayCalculation rule) =>
         from is Input.Selection or Input.ExplorerNumber && rule?.Saved == true && rule.Valid ?
@@ -28,13 +36,27 @@ internal sealed class ReplayTextRequest
     internal bool TeachLink => Destination == Target.TeachLink;
     internal bool NeedsSource => From != Input.Literal && Source == null;
     internal bool NeedsIndex => Trace && Through == null;
+    internal bool NeedsWindow => NeedsSource || NeedsIndex || GuideLesson != null && GuideHistory == null;
+    internal string WindowHint => GuideLesson == null ? "Select an app window…" :
+        NeedsSource ? $"1/4 · {SourceName}" : NeedsIndex ? $"2/4 · Journal with {GuideLesson.Field} keys" :
+        GuideHistory == null ? "3/4 · History with answers" : "4/4 · Guide with explanations";
     internal string SourceName => From switch
     {
         Input.Calculator => "Calculator", Input.Selection => "Selection", Input.ExplorerNumber => "Explorer",
         _ => "Query"
     };
-    internal ReplayTextRequest Bind(VisionWindowSource picked) => NeedsSource ? new(Destination, Term, From, picked, calculation: Calculation) :
-        NeedsIndex ? new(Destination, Term, From, Source, picked) : throw new InvalidOperationException();
+    internal ReplayTextRequest ToGuide(ReplayMatchChoice lesson) =>
+        NeedsSource && (Trace || Calculation != null) && lesson?.CanGuide == true ?
+            new(Target.Trace, null, From, calculation: Calculation, guideLesson: lesson) : null;
+
+    internal ReplayTextRequest Bind(VisionWindowSource picked)
+    {
+        if (!NeedsWindow || picked == null || picked.SameWindow(Source) || picked.SameWindow(Through))
+            throw new InvalidOperationException("Choose a separate window for each step.");
+        if (NeedsSource) return new(Destination, Term, From, picked, calculation: Calculation, guideLesson: GuideLesson);
+        if (NeedsIndex) return new(Destination, Term, From, Source, picked, Calculation, GuideLesson);
+        return new(Destination, Term, From, Source, Through, Calculation, GuideLesson, picked);
+    }
     internal ReplayTextRequest TraceCalculation(VisionWindowSource journal) =>
         Calculation != null && !Trace && Source != null && journal != null && !Source.SameWindow(journal)
             ? new(Target.Trace, null, From, Source, journal, Calculation) : null;
@@ -134,7 +156,12 @@ internal sealed class ReplayTextRequest
             else foreach (var step in lesson.Steps)
                 if (!Accept(step.Action, step.State.Value)) return null;
         }
-        return new ReplayTextPlan(this, matchCase, whole, input.Select(e => e.Revision).OrderBy(n => n).ToArray());
+        var evidence = input.Select(e => e.Revision).OrderBy(n => n).ToArray();
+        if (GuideLesson == null) return new ReplayTextPlan(this, matchCase, whole, evidence);
+        if (NeedsWindow) return null;
+        var lookup = new ReplayTextRequest(Target.Trace, null, From, Source, Through, Calculation);
+        var plan = new ReplayTextPlan(lookup, matchCase, whole, evidence, GuideLesson);
+        return plan.EffectiveRules == ReplayLinkRule.None ? null : plan.UseAnswer(GuideHistory);
     }
 }
 
@@ -225,12 +252,16 @@ internal sealed partial class ReplayTextPlan
     {
         int count = 0, offset = -1;
         var comparison = reference || matchCase == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        // A whole numeric journal field uses column boundaries. A decimal
+        // point or hyphen ends a word but can continue an amount or a code.
+        bool numericField = Request.Calculation == null && (Request.Trace || Request.TeachLink) &&
+            (word ?? whole) == true && term.All(c => c is >= '0' and <= '9');
         for (int i = 0; i <= text.Length - term.Length;)
         {
             int at = text.IndexOf(term, i, comparison);
             if (at < 0) break;
             int end = at + term.Length;
-            if (reference ? !ReplayReference.Bounded(text, at, end) :
+            if (reference || numericField ? !ReplayReference.Bounded(text, at, end) :
                 Request.Calculation != null ? !ReplayCalculation.Standalone(text, at, end) :
                 (word ?? whole) == true && (at > 0 && Word(text[at - 1]) || end < text.Length && Word(text[end])))
             { i = at + 1; continue; }

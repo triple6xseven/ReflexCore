@@ -2,6 +2,8 @@
 
 ## Calculation to shipment status
 
+In a separate [direct guide](REFLEXREPLAY.md#go-straight-to-the-guide) run the same input **36** produced **Warehouse received** from an Explorer label with division by two and **Dispatched today** directly from Calculator. Independent inspection after each approval confirmed the final selection and both unchanged intermediate selections. Cancelling at the history picker left the guide selection alone. Clearing the option restored the single-step preview. A regression check first misread **144.5** as **144** when transferring from a plain selection. The whole-field rule now excludes that fragment. The check used text fixtures, not a third live input.
+
 In one [assisted Windows exercise](../tests/replay_apps/README.md#follow-a-pack-count), Calculator showed **12 ÷ 2 = 6**. The operator demonstrated a batch reference and a last-record status in separate Notepad windows. An Explorer selection then drove three documents. Independent inspection of the guide selection confirmed both results.
 
 | Input | Calculated | Journal / history / guide lines | Selected text |
