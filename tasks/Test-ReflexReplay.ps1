@@ -445,7 +445,49 @@ try {
         Assert-LinkStopped $fresh '144 | Batch A-1 | Batch A-2' '144'
         [void](Invoke-ReplayMember $lessons Teach @($word,$false,773))
         Assert-LinkStopped (New-LinkPlan 'Trace selection') $live '144'
-        $explicit = Invoke-ReplayMember $pref Change @($two,$true)
+        $shipment = "TX-9 | waiting`nTX-9-A | skip`nTX-9 | shipped"
+        if ((Invoke-ReplayMember $fresh OffersAnswer @('TX-9 | sent | held','TX-9',1,0)) -or
+            !(Invoke-ReplayMember $fresh OffersAnswer @("TX-9`nTX-9 | shipped",'TX-9',2,0))) {
+            throw 'Teach answer must be offered only when a first or last record has a usable answer.'
+        }
+        $lastRow = Invoke-ReplayMember $fresh AnswerOf @($shipment,'TX-9',$shipment.IndexOf('shipped'),7)
+        $only = Invoke-ReplayMember $fresh AnswerOf @('TX-9 | waiting','TX-9',7,7)
+        $firstRow = Invoke-ReplayMember $fresh AnswerOf @($shipment,'TX-9',7,7)
+        if ($lastRow.ToString() -cne 'Last' -or $firstRow.ToString() -cne 'First' -or $only.ToString() -cne 'Only') {
+            throw 'Unexpected record choice.'
+        }
+        foreach ($sample in @(@('TX-9 | ready',7,4),@('TX-9 | done | 5',7,4),@('TX-9 | TX-9',7,4),
+                              @('TX-9-A | late',9,4),@("TX-9 | one`nTX-9 | two`nTX-9 | end",18,3))) {
+            $badAnswer = Invoke-ReplayMember $fresh AnswerOf @($sample[0],'TX-9',$sample[1],$sample[2])
+            if ($badAnswer.ToString() -cne 'None') { throw 'Invalid result demonstration.' }
+        }
+        $picked = Invoke-ReplayMember $pref ChangeAnswer @($two,$lastRow)
+        $learnedAnswer = New-LinkPlan 'Trace selection'
+        if ($picked.Version -ne 3 -or $picked.Rules -ne $rule -or (Invoke-ReplayMember $fresh ChoiceCurrent @($dir)) -or
+            (Invoke-ReplayMember $learnedAnswer OffersAnswer @($shipment,'TX-9',2,0))) {
+            throw 'Answer failed to bind to the updated lookup.'
+        }
+        foreach ($record in 'RX-4 | picked up',"picked up`tRX-4",'picked up; RX-4') {
+            $swapped = "RX-4 | pending`r`n$record`nRX-4_B | wrong"
+            $last = Invoke-ReplayMember $learnedAnswer LocateReference @($swapped,'RX-4')
+            $selection = Invoke-ReplayMember $learnedAnswer ResultRange @($swapped,'RX-4',$last.Item1,$last.Item2)
+            if ($last.Item3 -ne 2 -or $swapped.Substring($selection.Item1,$selection.Item2) -cne 'picked up') {
+                throw 'Result failed to transfer to a different layout or length.'
+            }
+        }
+        Assert-Rejected { Invoke-ReplayMember $pref ChangeAnswer @($picked,$firstRow) }
+        $noAnswer = Invoke-ReplayMember $pref ChangeAnswer @($picked,$badAnswer)
+        $single = Invoke-ReplayMember $pref ChangeAnswer @($noAnswer,$only)
+        $singlePlan = New-LinkPlan 'Trace selection'
+        foreach ($sample in @(@($shipment,2),@('TX-9 | ready | later',1),@('TX-9 |',1))) {
+            try { [void](Invoke-ReplayMember $singlePlan ResultRange @($sample[0],'TX-9',$sample[1],0)) }
+            catch {
+                if ($_.Exception.GetBaseException().GetType().FullName -ceq 'ReflexCore.Studio.ReplayAppSurface+Document+Problem') { continue }
+                throw
+            }
+            throw 'Unexpected or ambiguous record produced an answer.'
+        }
+        $explicit = Invoke-ReplayMember $pref Change @($single,$true)
         if ($explicit.Rules -ne $rule -or $explicit.FieldExamples -ne 2) { throw 'Direction reset the lookup rule.' }
         $reset = Invoke-ReplayMember $pref ChangeField @($explicit,$none)
         if (!$reset.Last -or $reset.Rules.ToString() -cne 'None' -or $reset.Version -ne 1) { throw 'Forgot the wrong skill.' }

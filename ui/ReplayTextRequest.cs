@@ -160,7 +160,7 @@ internal sealed partial class ReplayTextPlan
     }
 
     internal (int Count, int Offset, int Line) LocateReference(string text, string key) =>
-        Search(text, key, Last, true);
+        Search(text, key, DestinationLast, true);
 
     (int Count, int Offset, int Line) Search(string text, string term, bool last, bool reference = false, bool? word = null)
     {
@@ -191,8 +191,13 @@ internal sealed partial class ReplayTextPlan
             string source = evidence.Length == 0 ? "Literal search" : "From your lessons";
             string direction = Request.Destination != ReplayTextRequest.Target.Preferred && !Request.Trace ? "" :
                 Choice?.Last == null ? " · First by default" : Last ? " · Learned last" : " · Learned first";
-            if (Request.Trace && LearnedLink)
-                return $"Lookup · {ReplayLink.Describe(EffectiveRules)} · Case {flag(matchCase)}   →   Exact key{direction}";
+            if (Request.Trace)
+            {
+                string rule = LearnedLink ? ReplayLink.Describe(EffectiveRules) :
+                    $"{(Last ? "Last" : "First")} · Whole word {flag(whole)}";
+                string record = Answer == ReplayAnswer.None ? direction : $" · {Answer} record → answer";
+                return $"Lookup · {rule} · Case {flag(matchCase)}   →   Exact key{record}";
+            }
             return $"{source} · Match case {flag(matchCase)} · Whole word {flag(whole)}{direction}";
         }
     }

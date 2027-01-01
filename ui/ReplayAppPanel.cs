@@ -63,6 +63,7 @@ public sealed partial class StudioWindow
             readonly TextBlock windowHint = Detail("Select an app window…", 13);
             Button teachApp, teachPair, teachTabEdge, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
             Button extendApp, cancelDocument, repeatSearch, teachMatch, forgetMatch, teachField, forgetField;
+            Button teachAnswer, forgetAnswer;
             DockPanel matchRow;
             readonly TextBlock matchDetail = Detail("", 12);
             ReplayMatchChoice matchChoice;
@@ -162,7 +163,8 @@ public sealed partial class StudioWindow
                 Space(appPane, Row(Detail("Teach"), teachMatch, teachField, teachTabEdge, rememberPosition), 8);
                 forgetMatch = desk.Button("Forget match", () => ForgetMatch(false));
                 forgetField = desk.Button("Forget key", () => ForgetMatch(true));
-                Space(appPane, matchRow = Row(matchDetail, forgetMatch, forgetField), 4);
+                forgetAnswer = desk.Button("Forget answer", () => ForgetMatch(false, true));
+                Space(appPane, matchRow = Row(matchDetail, forgetMatch, forgetField, forgetAnswer), 4);
 
                 var card = new StackPanel { Margin = new Thickness(14) };
                 card.Children.Add(cardTitle);
@@ -189,7 +191,9 @@ public sealed partial class StudioWindow
                 }, true);
                 repeatSearch.ToolTip = "Read the current value and preview a fresh result. Available for one minute.";
                 cancelDocument = desk.Button("Cancel", () => { ClearAppPreview(); RefreshApps(); });
-                Space(card, Row(actionHint, suggestApp, previewApp, repeatSearch, cancelDocument, applyApp), 10);
+                teachAnswer = desk.Button("Teach answer", () => RunApp(ReplayAppMode.TeachAnswer));
+                teachAnswer.ToolTip = "After Ready, select the value beside the key in a two-column row. Only the choice of record is saved.";
+                Space(card, Row(actionHint, suggestApp, previewApp, teachAnswer, repeatSearch, cancelDocument, applyApp), 10);
                 Space(appPane, desk.studio.LivingCard(card), 14);
                 AutomationProperties.SetLiveSetting(appStatus, AutomationLiveSetting.Polite);
                 appStatus.MinHeight = 38;
@@ -275,16 +279,19 @@ public sealed partial class StudioWindow
                 catch (Exception) { matchChoice = null; }
             }
 
-            void ForgetMatch(bool field)
+            void ForgetMatch(bool field, bool answer = false)
             {
                 if (!desk.CanSwitch || !appReady || matchChoice == null ||
-                    (field ? matchChoice.Field == ReplayField.None : matchChoice.Last == null)) return;
+                    (answer ? matchChoice.Answer == ReplayAnswer.None :
+                     field ? matchChoice.Field == ReplayField.None : matchChoice.Last == null)) return;
                 ClearAppPreview();
                 try
                 {
-                    matchChoice = field ? matchStore.ChangeField(matchChoice, ReplayField.None) : matchStore.Change(matchChoice, null);
-                    appStatus.Text = field ? "Forgot the reference field. Other lessons are unchanged." :
-                        "Forgot the match preference. Search options are unchanged.";
+                    matchChoice = answer ? matchStore.ChangeAnswer(matchChoice, ReplayAnswer.None) :
+                        field ? matchStore.ChangeField(matchChoice, ReplayField.None) : matchStore.Change(matchChoice, null);
+                    appStatus.Text = answer ? "Forgot the answer. The lookup is unchanged." :
+                        field ? "Forgot the key and its answer. Other search lessons are unchanged." :
+                            "Forgot the match preference. Search options are unchanged.";
                 }
                 catch (Exception) { LoadMatch(); appStatus.Text = "Preference changed or unavailable. Refresh and try again."; }
                 RefreshApps();
@@ -450,6 +457,9 @@ public sealed partial class StudioWindow
                 teachApp.IsEnabled = teachPair.IsEnabled = teachTabEdge.IsEnabled = rememberPosition.IsEnabled = selected;
                 teachMatch.IsEnabled = teachField.IsEnabled = selected && matchChoice != null;
                 bool hasMatch = matchChoice?.Last != null, hasField = matchChoice != null && matchChoice.Field != ReplayField.None;
+                bool hasAnswer = hasField && matchChoice.Answer != ReplayAnswer.None;
+                forgetAnswer.IsEnabled = idle && appReady && hasAnswer;
+                forgetAnswer.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
                 forgetMatch.IsEnabled = idle && appReady && hasMatch;
                 forgetField.IsEnabled = idle && appReady && hasField;
                 forgetMatch.Visibility = hasMatch ? Visibility.Visible : Visibility.Collapsed;
@@ -457,7 +467,8 @@ public sealed partial class StudioWindow
                 matchRow.Visibility = hasMatch || hasField ? Visibility.Visible : Visibility.Collapsed;
                 matchDetail.Text = (hasMatch ? matchChoice.Description : "") +
                     (hasField ? (hasMatch ? "  ·  " : "") + $"Key · {matchChoice.Field}" : "") +
-                    (hasField && matchChoice.Rules != ReplayLinkRule.None ? $" · {ReplayLink.Describe(matchChoice.Rules)}" : "");
+                    (hasField && matchChoice.Rules != ReplayLinkRule.None ? $" · {ReplayLink.Describe(matchChoice.Rules)}" : "") +
+                    (hasAnswer ? $" · {matchChoice.Answer} record → answer" : "");
                 stopApp.IsEnabled = desk.UsingApp;
                 var skill = SelectedSkill;
                 appSkills.IsEnabled = forgetApp.IsEnabled = idle && appReady && skill != null;
@@ -467,7 +478,8 @@ public sealed partial class StudioWindow
                     "If a search option is hidden, Replay can use a separate Open Settings lesson. Review both steps here." :
                     "Read the original search settings without sending input or counting a verified change.";
                 suggestApp.IsEnabled = selected && CanSuggest;
-                applyApp.IsEnabled = selected && appPreview?.Fits(skill, SelectedApp) == true;
+                bool canReview = selected && appPreview?.Fits(skill, SelectedApp) == true;
+                applyApp.IsEnabled = canReview && appPreview.Document?.CanShow != false;
                 extendApp.IsEnabled = selected && appStart?.Fits(skill, SelectedApp) == true;
                 extendApp.Visibility = extendApp.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
                 extendApp.SetResourceReference(StyleProperty, extendApp.IsEnabled ? "LivingPrimary" : "LivingButton");
@@ -475,6 +487,9 @@ public sealed partial class StudioWindow
                     "LivingPrimary" : "LivingButton");
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
                 var document = appPreview?.Document;
+                bool canTeach = document?.CanTeachAnswer == true;
+                teachAnswer.IsEnabled = canReview && canTeach;
+                teachAnswer.Visibility = canTeach ? Visibility.Visible : Visibility.Collapsed;
                 bool searching = document != null || recentLookup != null;
                 lessonPicker.Visibility = searching ? Visibility.Hidden : Visibility.Visible;
                 routeDetail.Visibility = cancelDocument.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
@@ -487,10 +502,11 @@ public sealed partial class StudioWindow
                 repeatSearch.IsEnabled = selected && recentLookup?.Fits(SelectedApp) == true;
                 applyApp.Visibility = recentLookup == null ? Visibility.Visible : Visibility.Collapsed;
                 cardTitle.Text = document?.Summary ?? recentLookup?.Summary ?? "Learned actions";
-                actionHint.Text = following ? "Pick a different editor within 1 min." :
+                actionHint.Text = canTeach ? "Show a value beside the key." :
+                    following ? "Pick a different editor within 1 min." :
                     recentLookup != null ? "New value? Check the same windows for 1 min." :
                     document != null ? "Select and reveal. No edits." : "Review before applying.";
-                applyApp.Content = document != null ? "Show match" :
+                applyApp.Content = document != null ? document.RevealLabel :
                     appPreview?.Plan?.FollowUp != null ? "Apply both" :
                     appPreview?.Restore == null ? "Apply once" : "Undo move";
                 appCounts.Text = searching ? (document?.Plan ?? recentLookup.Plan).Description :
@@ -541,7 +557,7 @@ public sealed partial class StudioWindow
                     appWindow.SelectedItem = current;
                 }
                 finally { changingApp = false; }
-                if (mode is not (ReplayAppMode.Apply or ReplayAppMode.Extend)) return true;
+                if (mode is not (ReplayAppMode.Apply or ReplayAppMode.Extend or ReplayAppMode.TeachAnswer)) return true;
                 appStatus.Text = "The window changed. Preview it again.";
                 return false;
             }
@@ -558,7 +574,9 @@ public sealed partial class StudioWindow
                 ReplayAppLesson[] examples = null;
                 ReplayAppMemory memory = null;
                 ReplayTextPlan textPlan = null;
-                if (text != null || mode == ReplayAppMode.Apply && preview?.Document != null)
+                if (mode == ReplayAppMode.TeachAnswer && preview?.Document?.CanTeachAnswer != true)
+                { appStatus.Text = "Preview a linked record first."; RefreshApps(); return; }
+                if (text != null || (mode is ReplayAppMode.Apply or ReplayAppMode.TeachAnswer) && preview?.Document != null)
                 {
                     try
                     {
@@ -620,6 +638,19 @@ public sealed partial class StudioWindow
             {
                 if (run.ReadingDocument)
                 {
+                    if (run.Learned && run.Mode == ReplayAppMode.TeachAnswer)
+                    {
+                        try
+                        {
+                            if (!run.DocumentPlan.Current(appStore.Load())) return "Search options changed. No answer saved.";
+                            matchChoice = matchStore.ChangeAnswer(run.DocumentPlan.Choice, run.TaughtAnswer);
+                        }
+                        catch (Exception) { LoadMatch(); return "The lesson changed or could not be saved. Preview again."; }
+                        recentLookup = run.RecheckAnswer(matchChoice);
+                        if (recentLookup != null) appExpiry.Start();
+                        return $"Learned · {matchChoice.Answer} record → other cell. No answer text saved. " +
+                            (recentLookup == null ? "Try a new Trace request." : "Change the source and use Check again.");
+                    }
                     if (run.Learned && run.DocumentPlan.Teaching)
                     {
                         try

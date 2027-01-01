@@ -63,7 +63,7 @@ internal sealed class ReplayAppPreview
         Plan.FollowUp != null && step == Plan.Second ? Plan.IntermediateProfile : Profile;
 }
 
-internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend }
+internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend, TeachAnswer }
 
 // Only a single demonstrated or verified first action can start a pair.
 // The second gesture needs a new opt-in. The first is never dispatched again.
@@ -95,7 +95,8 @@ internal sealed class ReplayAppRun : IDisposable
     internal ReplayAppPreview Preview { get; private set; }
     internal ReplayAppStart UnchangedStart { get; private set; }
     internal bool Passive => Mode is ReplayAppMode.Preview or ReplayAppMode.Position or ReplayAppMode.Suggest;
-    internal bool Teaching => Mode is ReplayAppMode.Teach or ReplayAppMode.TeachPair or ReplayAppMode.TeachTabEdge or ReplayAppMode.Extend;
+    internal bool Teaching => Mode is ReplayAppMode.Teach or ReplayAppMode.TeachPair or ReplayAppMode.TeachTabEdge
+        or ReplayAppMode.Extend or ReplayAppMode.TeachAnswer;
     readonly ReplayAppStart prior;
     ReplayAppSurface[] after;
     bool ByTabPosition => Mode == ReplayAppMode.TeachTabEdge ||
@@ -146,6 +147,10 @@ internal sealed class ReplayAppRun : IDisposable
     internal ReplayTextPlan DocumentPlan => textPlan;
     internal ReplayField TaughtField { get; private set; }
     internal ReplayLinkRule TaughtRules { get; private set; }
+    readonly ReplayAppPreview answerExample;
+    internal ReplayAnswer TaughtAnswer { get; private set; }
+    internal ReplayAppSurface.RepeatSearch RecheckAnswer(ReplayMatchChoice saved) =>
+        Learned && answerExample != null ? firstDocument.RecheckAnswer(saved) : null;
     internal ReplayAppSurface.RepeatSearch FollowLink(ReplayMatchChoice saved) =>
         Learned && textPlan.Request.TeachLink ? firstDocument.Follow(Source, saved) : null;
 
@@ -188,7 +193,12 @@ internal sealed class ReplayAppRun : IDisposable
         this.recheck = mode == ReplayAppMode.Preview ? recheck : null;
         prior = mode is ReplayAppMode.Extend or ReplayAppMode.Preview ? start : null;
         permission = mode == ReplayAppMode.Apply ? preview : null;
-        textPlan = permission?.Document?.Plan ?? text;
+        if (mode == ReplayAppMode.TeachAnswer)
+        {
+            if (preview?.Document?.CanTeachAnswer != true) throw new ArgumentException("Expected a result preview.");
+            answerExample = preview;
+        }
+        textPlan = (permission ?? answerExample)?.Document?.Plan ?? text;
         this.repeat = mode == ReplayAppMode.Preview ? repeat : null;
         this.folder = folder;
         Status = ReadingDocument ? textPlan.Request.Source == null ? "Checking the text in the selected editor…" :
@@ -402,7 +412,8 @@ internal sealed class ReplayAppRun : IDisposable
                     return ok ? new Reading() : null;
                 }
                 if (ReadingDocument)
-                    return new Reading { Document = ReplayAppSurface.Document.Read(Source, textPlan, token, repeat: repeat) };
+                    return new Reading { Document = ReplayAppSurface.Document.Read(Source, textPlan, token, repeat: repeat,
+                        answerExample: answerExample?.Document) };
                 if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source) };
                 var controls = ByTabPosition ? ReplayAppSurface.ReadTabEdges(Source, token) :
                     ReplayAppSurface.Read(Source, token);
@@ -516,14 +527,17 @@ internal sealed class ReplayAppRun : IDisposable
             nextRead = now + (sent ? 450 : 180);
             return false;
         }
-        if (textPlan.Teaching)
+        if (Teaching)
         {
             if (beforeSelection == null)
             {
+                if (answerExample != null && !answerExample.Document.SameSelection(document))
+                    return End("The selection changed before teaching. Preview again.");
                 beforeSelection = document;
                 firstDocument = null;
                 progressAt = now;
-                Status = textPlan.Request.TeachLink ? "Ready · Drag over the reference code on the matching line." :
+                Status = answerExample != null ? "Ready · Drag over the answer beside the first or last copy of the key." :
+                    textPlan.Request.TeachLink ? "Ready · Drag over the reference code on the matching line." :
                     textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
                     "Ready · Drag over the first or last occurrence of a repeated word.";
                 return false;
@@ -532,10 +546,12 @@ internal sealed class ReplayAppRun : IDisposable
             if (beforeSelection.SameSelection(document)) return End("Show a different selection. No preference saved.");
             if (textPlan.TeachingField && (document.Field == ReplayField.None || document.Field != firstDocument.Field))
                 return End("Select one complete labelled reference, like the digits in Batch 123. No field saved.");
-            if (!textPlan.TeachingField && (document.Direction == null || firstDocument.Direction != document.Direction))
+            if (answerExample != null && (document.Answer == ReplayAnswer.None || document.Answer != firstDocument.Answer))
+                return End("Select the entire value next to the key. Use two cells separated by |, a tab or a semicolon.");
+            if (!textPlan.TeachingField && answerExample == null && (document.Direction == null || firstDocument.Direction != document.Direction))
                 return End("Choose the first or last match of a repeated word. Single or middle matches teach nothing.");
             if (!firstDocument.Demonstrated(down, selectionEnd) || !document.Demonstrated(down, selectionEnd))
-                return End("The drag did not line up with one highlighted word. Try a slower drag on a single line.");
+                return End("The drag did not line up with the selection. Try a slower drag on a single line.");
             if (textPlan.Request.TeachLink)
             {
                 if (firstDocument.Rules != document.Rules) return End("The possible matches changed. Try again.");
@@ -543,6 +559,7 @@ internal sealed class ReplayAppRun : IDisposable
                 TaughtRules = document.Rules;
             }
             TaughtField = document.Field;
+            TaughtAnswer = document.Answer;
             Desired = document.Direction == true;
             Learned = true;
             return true;
@@ -555,7 +572,7 @@ internal sealed class ReplayAppRun : IDisposable
                 $"{document.Summary}. Selection visible. Text unchanged." +
                 (textPlan.Request.Source == null ? "" : " Source rechecked."));
         }
-        if (document.CanShow) Preview = new ReplayAppPreview(Source, document);
+        if (document.CanShow || document.CanTeachAnswer) Preview = new ReplayAppPreview(Source, document);
         return End((Mode == ReplayAppMode.Apply ? "Value changed. No selection sent. " : "") + document.PreviewText);
     }
 
@@ -563,6 +580,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool Step(int now)
     {
         bool teaching = Teaching;
+        if (answerExample != null && !answerExample.Fits(null, Source)) return End("Result preview expired. Nothing saved.");
         if (teaching && TeachingExpired(now, progressAt)) return End("Lesson timed out. Nothing saved.");
         if (!teaching && now > 30000) return End("Window check timed out. No retry.");
         if (started && mark != ControlWindow.InputMark())

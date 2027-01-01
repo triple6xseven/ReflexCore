@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Teach the answer](docs/REFLEXREPLAY.md#show-the-answer-beside-a-key)** in the Replay draft. Show the status beside a reference once. Replay can find that status for a new input even if the columns swap sides. You review the line before it highlights anything.
+
 - **[Teach a record link](docs/REFLEXREPLAY.md#teach-a-link-by-showing-one-record)** with a selection in a journal. Follow it into another editor and try a fresh input. Replay retains compatible lookup rules separately from the destination preference.
 
 - **[Check again](docs/REFLEXREPLAY.md#find-a-value-from-another-app)** reads new values in the same windows for up to a minute after a live search. A fresh preview lets you confirm the new match. The window picker shows relative positions when two windows share a process and have distinct centres.

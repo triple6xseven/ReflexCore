@@ -2,6 +2,12 @@
 
 ## Calculator and two Windows Notepad windows
 
+**Two demonstrated selections.** With a fresh store, a desktop agent demonstrated a batch code on payment line 4 for 144 and a seven-character status beside its last exact occurrence on shipment line 5. After the preview expired, a fresh request with 72 highlighted the nine-character status on line 8. The payment selection remained unchanged.
+
+The same lessons then ran on a second pair of generated documents. The lookup label changed from Russian to English and the status moved to the left of the code. For 36, Replay used journal line 3 and selected 18 characters on shipment line 4. For 18, **Check again** used journal line 5 and selected 16 characters on shipment line 6. Windows exposed the expected phrases. Switching the destination tab cancelled the shortcut. Choosing that new tab explicitly found a three-column row and produced no selection. All five sample files retained their hashes.
+
+These are supervised Windows observations on constructed data. The operator selected windows and approved each highlight. No application was trained to understand arbitrary tables or to infer the meaning of the status.
+
 **Single selection trial.** In a fresh session a desktop agent selected a six-character batch code on line 4 of a generated payment journal while Calculator displayed 144. The first prototype retained the lesson but mistook the hosted Calculator for its frame during handoff. After binding both, Replay derived the last whole amount and selected the first exact code on shipment line 1 after approval. Changing the display to 72 and checking again selected a different code on line 3 from journal line 5. The first selection stayed in the journal. Both files retained their hashes. No other search options were demonstrated. These two observations used a deliberately distinguishing example and a known label vocabulary. They measure neither generalization across users nor a success rate.
 
 ### Separate lessons before adding example-based links

@@ -32,7 +32,7 @@ internal static class ReplayReference
         (start == 0 || Delimiter(text[start - 1]) || text[start - 1] is ':' or '=' or '#' or '№') &&
         (end == text.Length || Delimiter(text[end]));
 
-    static (string Line, int Start) Row(string text, int at)
+    internal static (string Line, int Start) Row(string text, int at)
     {
         if (at < 0 || at >= text.Length || text[at] is '\r' or '\n') return default;
         int left = at, right = at;

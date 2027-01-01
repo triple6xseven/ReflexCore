@@ -53,6 +53,10 @@ Start a fresh `-ManualWindows` exercise. Use the two Notepad windows in the exam
 
 Choose **Follow link** and the shipment window. Confirm the preview. Expect the first line, since you have given no preference for the destination. Divide by two and use **Check again**. After confirmation expect the fifth line. Check that the input selection in the journal and both files remain unchanged.
 
+### Learn which answer to reveal
+
+For the shipment sample below, use semicolons as shown. After **Follow link**, choose **Teach answer** instead of **Show match**. When Replay is ready, drag across `shipped` on line 2. Change 144 to 72 and use **Check again**. Approve with **Show answer**. Expect only `picked up` on line 5 to be selected. To try the reverse column order, use a fresh destination containing `ready for pickup ; RX-44` and start **Trace calculator result**. Expect only `ready for pickup`. With `ready ; RX-44 ; held`, expect no new selection. Choose **Forget answer** to return to finding codes.
+
 ### Trace a reference
 
 1. Keep last match and whole word. In a separate example line `Batch 5217`, show **Teach key** by dragging over the four digits. Check that the summary says **Batch**.
@@ -60,11 +64,11 @@ Choose **Follow link** and the shipment window. Confirm the preview. Expect the 
 
    | Journal | Shipments |
    | --- | --- |
-   | Партия K-100 сумма 144 | RX-913 waiting |
-   | сумма 144 Партия № RX-913 | RX-913 shipped |
-   | Партия J-8 сумма 1440 | RX-913-A ignore |
-   | Сумма 38 Партия 414 Партия 704 | rx-913 ignore |
-   | Сумма 72 Партия RX-44 | RX-44 picked up |
+   | Партия K-100 сумма 144 | RX-913 ; waiting |
+   | сумма 144 Партия № RX-913 | RX-913 ; shipped |
+   | Партия J-8 сумма 1440 | RX-913-A ; ignore |
+   | Сумма 38 Партия 414 Партия 704 | rx-913 ; ignore |
+   | Сумма 72 Партия RX-44 | RX-44 ; picked up |
 
 3. Compute 12 squared in Calculator. Ask **Trace calculator result** and choose the journal followed by the shipment log. Expect line 2 in both documents. Approve once. Check the selection in the shipment log and the unchanged caret in the journal.
 4. Within a minute divide by two in Calculator. Click **Check again**. Expect a new preview for line 5 in both documents. Only after approval should the shipment selection change to RX-44.

@@ -13,17 +13,20 @@ internal sealed class ReplayMatchChoice
     public ReplayField Field { get; set; }
     public int FieldExamples { get; set; }
     public ReplayLinkRule Rules { get; set; }
+    public ReplayAnswer Answer { get; set; }
+
+    internal int Format => Answer != ReplayAnswer.None ? 3 : Rules != ReplayLinkRule.None ? 2 : 1;
 
     internal bool Same(ReplayMatchChoice other) => other != null && Revision == other.Revision &&
         Last == other.Last && Examples == other.Examples && Field == other.Field && FieldExamples == other.FieldExamples &&
-        Rules == other.Rules;
+        Rules == other.Rules && Answer == other.Answer;
 
     internal ReplayMatchChoice Update(bool? last)
     {
         if (Revision == long.MaxValue) throw new InvalidDataException();
         return new ReplayMatchChoice
         {
-            Version = Version == 0 ? 1 : Version, Revision = Revision + 1, Last = last, Field = Field,
+            Version = Format, Revision = Revision + 1, Last = last, Field = Field, Answer = Answer,
             FieldExamples = FieldExamples, Rules = Rules,
             Examples = last == null ? 0 : last == Last ? System.Math.Min(1000000, Examples + 1) : 1
         };
@@ -34,10 +37,22 @@ internal sealed class ReplayMatchChoice
         if (Revision == long.MaxValue) throw new InvalidDataException();
         return new ReplayMatchChoice
         {
-            Version = field == Field && Version == 2 ? 2 : 1, Revision = Revision + 1,
+            Version = field == Field ? Format : 1, Revision = Revision + 1,
+            Answer = field == Field ? Answer : ReplayAnswer.None,
             Last = Last, Examples = Examples, Field = field, Rules = field == Field ? Rules : ReplayLinkRule.None,
             FieldExamples = field == ReplayField.None ? 0 : field == Field ? System.Math.Min(1000000, FieldExamples + 1) : 1
         };
+    }
+
+    internal ReplayMatchChoice WithAnswer(ReplayAnswer answer)
+    {
+        if (Revision == long.MaxValue || Field == ReplayField.None || answer == Answer ||
+            Answer != ReplayAnswer.None && answer != ReplayAnswer.None) throw new InvalidDataException();
+        var next = (ReplayMatchChoice)MemberwiseClone();
+        next.Revision++;
+        next.Answer = answer;
+        next.Version = next.Format;
+        return next;
     }
 
     internal string Description => Last == null ? "No match preference" : (Last.Value ? "Last" : "First") +
@@ -50,12 +65,14 @@ internal sealed class ReplayMatchStore : ReplayLocalFile<ReplayMatchChoice>
 
     protected override void Validate(ReplayMatchChoice value)
     {
-        if (value.Version != (value.Rules == ReplayLinkRule.None ? 1 : 2) ||
+        if (value.Version != value.Format || !System.Enum.IsDefined(typeof(ReplayAnswer), value.Answer) ||
+            value.Answer != ReplayAnswer.None && (value.Field == ReplayField.None || value.Revision < 2) ||
             (value.Rules & ~ReplayLinkRule.All) != 0 || value.Rules != ReplayLinkRule.None && value.Field == ReplayField.None ||
             value.Revision < 1 || value.Examples < 0 || value.Examples > 1000000 ||
             !System.Enum.IsDefined(typeof(ReplayField), value.Field) || value.FieldExamples is < 0 or > 1000000 ||
             (value.Field != ReplayField.None) != (value.FieldExamples > 0) ||
-            value.Examples + value.FieldExamples > value.Revision || value.Last.HasValue != (value.Examples > 0))
+            value.Examples + value.FieldExamples + (value.Answer == ReplayAnswer.None ? 0 : 1) > value.Revision ||
+            value.Last.HasValue != (value.Examples > 0))
             throw new InvalidDataException();
     }
 
@@ -70,10 +87,13 @@ internal sealed class ReplayMatchStore : ReplayLocalFile<ReplayMatchChoice>
             field == ReplayField.None || (rules & ~ReplayLinkRule.All) != 0) throw new InvalidDataException();
         var previous = plan.Choice;
         var next = previous.WithField(field);
-        next.Version = 2;
         next.Rules = plan.LearnedLink ? previous.Rules & rules : rules;
+        next.Version = next.Format;
         return Commit(previous, next);
     }
+
+    internal ReplayMatchChoice ChangeAnswer(ReplayMatchChoice previous, ReplayAnswer answer) =>
+        Commit(previous, previous.WithAnswer(answer));
 
     ReplayMatchChoice Commit(ReplayMatchChoice previous, ReplayMatchChoice next)
     {

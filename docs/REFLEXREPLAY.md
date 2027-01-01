@@ -32,6 +32,14 @@ Replay compares the first and last text matches and the first and last whole wor
 
 You can also teach from a selection in another editor with **Teach selection link** or **Покажу связь с выделенным**. For a one-off value use **Teach link “144”** or **Покажу связь «144»**. Only live sources offer **Follow link**. For a new task after teaching, use **Trace calculator result**, **Trace selection** or **Trace “72”**. [Try the example](../tests/replay_apps/README.md#learn-the-lookup-rule).
 
+### Show the answer beside a key
+
+When a linked search previews a shipment code, choose **Teach answer** before revealing it. After **Ready**, drag over the full status in a row such as `RX-913 | shipped`. If there are multiple records for that code, use the first or the last. A single record teaches Replay to expect a unique result. It will ask you to teach again if a later code has multiple records.
+
+Change the live source and click **Check again**, or start a new **Trace** request. Review the proposed line and choose **Show answer**. Replay selects just the other cell, even if the next document puts the status first. Both cells must be on one line, separated by a single pipe, tab or semicolon. The key must fill one cell and the answer must be a plain phrase of up to 96 characters. Replay ignores partial selections and cannot choose between two answer columns.
+
+**Forget answer** preserves the link and search settings. **Forget key** clears the link and its answer together. The encrypted lesson records the choice of first, last or only record. It contains no example text.
+
 ### Follow a reference across documents
 
 Suppose one journal lists payments with batch numbers and another lists shipments by batch. In **Apps**, choose a journal and click **Teach key**. After **Ready**, drag across just the number in a line such as **Batch 5217**. Replay remembers the Batch field. You can show a different field later or click **Forget key**. This leaves your first or last match preference intact.

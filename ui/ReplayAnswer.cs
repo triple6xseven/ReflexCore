@@ -1,0 +1,62 @@
+using System;
+
+namespace ReflexCore.Studio;
+
+// An answer is the other cell in a two-cell record. The key can move from
+// left to right. Neither the old row number nor the answer is a lesson.
+internal enum ReplayAnswer { None, Only, First, Last }
+
+internal sealed partial class ReplayTextPlan
+{
+    static readonly char[] separators = { '|', '\t', ';' };
+    internal ReplayAnswer Answer => Request.Trace ? Choice?.Answer ?? ReplayAnswer.None : ReplayAnswer.None;
+    internal bool DestinationLast => Answer == ReplayAnswer.None ? Last : Answer == ReplayAnswer.Last;
+
+    static (int Start, int Length) OtherCell(string text, int at, string key)
+    {
+        var (row, left) = ReplayReference.Row(text, at);
+        if (row == null) return default;
+        int split = row.IndexOfAny(separators);
+        if (split < 1 || row.IndexOfAny(separators, split + 1) >= 0) return default;
+        var a = row.Substring(0, split).Trim(' ');
+        var b = row.Substring(split + 1).Trim(' ');
+        if ((a == key) == (b == key)) return default;
+        int keyAt = row.IndexOf(key, a == key ? 0 : split + 1, StringComparison.Ordinal);
+        if (at != left + keyAt) return default;
+        string value = a == key ? b : a;
+        if (!ReplayTextRequest.Literal(value) || string.Equals(value, key, StringComparison.OrdinalIgnoreCase)) return default;
+        int start = row.IndexOf(value, a == key ? split + 1 : 0, StringComparison.Ordinal);
+        return (left + start, value.Length);
+    }
+
+    internal bool OffersAnswer(string text, string key, int count, int offset)
+    {
+        if (!Request.Trace || Answer != ReplayAnswer.None || count == 0) return false;
+        if (OtherCell(text, offset, key).Length != 0) return true;
+        // The user can teach either end, even if the preferred hit is just a code.
+        return count > 1 && OtherCell(text, Search(text, key, !DestinationLast, true).Offset, key).Length != 0;
+    }
+
+    internal ReplayAnswer AnswerOf(string text, string key, int start, int length)
+    {
+        if (!Request.Trace || Answer != ReplayAnswer.None || length is < 1 or > 96) return ReplayAnswer.None;
+        var first = Search(text, key, false, true);
+        if (first.Count == 0) return ReplayAnswer.None;
+        if (OtherCell(text, first.Offset, key) == (start, length))
+            return first.Count == 1 ? ReplayAnswer.Only : ReplayAnswer.First;
+        if (first.Count > 1 && OtherCell(text, Search(text, key, true, true).Offset, key) == (start, length))
+            return ReplayAnswer.Last;
+        return ReplayAnswer.None;
+    }
+
+    internal (int Start, int Length) ResultRange(string text, string key, int count, int offset)
+    {
+        if (Answer == ReplayAnswer.None) return (offset, key.Length);
+        if (Answer == ReplayAnswer.Only && count != 1)
+            throw new ReplayAppSurface.Document.Problem("More than one record. Forget answer and show which one to use.");
+        var answer = OtherCell(text, offset, key);
+        if (answer.Length == 0)
+            throw new ReplayAppSurface.Document.Problem("Expected a key and one answer on the same line. Nothing selected.");
+        return answer;
+    }
+}
