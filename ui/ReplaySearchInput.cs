@@ -49,7 +49,7 @@ internal sealed partial class ReplayAppSurface
         internal readonly string Summary, Route;
         internal bool PickingDestination => Destination == null;
         internal bool CanChangeInput => Source != null && Destination != null &&
-            (Plan.Request.Calculation != null || Index != null && Plan.Request.Trace);
+            (Plan.Request.Status || Plan.Request.Calculation != null || Index != null && Plan.Request.Trace);
         internal readonly bool CanUseAnswer, OrderPending, CanCompare, FromExamples;
         internal readonly Document.Match Correctable;
         internal readonly string SearchDescription;
@@ -105,10 +105,10 @@ internal sealed partial class ReplayAppSurface
             Route = plan.Request.SourceName + " → journal → choose a destination";
         }
 
-        internal bool Fits(VisionWindowSource target) => age.ElapsedMilliseconds < 60000 && (Destination ?? Index).In(target);
+        internal bool Fits(VisionWindowSource target) => age.ElapsedMilliseconds < 60000 && (Destination ?? Index ?? History)?.In(target) == true;
 
         internal bool CanRead(VisionWindowSource target) => !PickingDestination ? Fits(target) :
-            age.ElapsedMilliseconds < 60000 && target != null && !Source.In(target) && !Index.In(target) &&
+            age.ElapsedMilliseconds < 60000 && target != null && !Source.In(target) && Index?.In(target) != true &&
             History?.In(target) != true;
 
         // Keep the original deadline. Only the newly chosen window lacks a
@@ -127,18 +127,20 @@ internal sealed partial class ReplayAppSurface
 
         // Keep only the already bound sites. Never carry the previous line,
         // placement or follow-up actions through an invalid input.
-        RepeatSearch(ReplayTextPlan plan, SearchSite input, SearchSite target, RepeatSearch previous)
-            : this(previous, plan, input, previous?.History, target, previous?.SavedGuide)
+        RepeatSearch(ReplayTextPlan plan, SearchSite input, SearchSite target, RepeatSearch previous, SearchSite log = null)
+            : this(previous, plan, input, previous?.History ?? log, target, previous?.SavedGuide)
         {
             Summary = "Check the input";
-            if (plan.Request.FileCode) SearchDescription = plan.DescribeValue(null);
+            if (plan.Request.FileCode || plan.Request.Status) SearchDescription = plan.DescribeValue(null);
             Route = Plan.Request.SourceName + (Plan.Request.Calculation is ReplayCalculation op ? " → " + op.Label : "") +
-                (History != null ? " → journal → history → guide" : Index != null ? " → journal → editor" : " → editor");
+                (Plan.Request.Status ? History == null ? " → status" : " → status → guide" :
+                    History != null ? " → journal → history → guide" : Index != null ? " → journal → editor" : " → editor");
         }
 
-        internal static RepeatSearch RetryInput(ReplayTextPlan plan, SearchSite input, SearchSite target) =>
-            !plan.Teaching && !plan.Request.Trace && plan.History == null && input.In(plan.Request.Source) &&
-            !input.In(target.Window) ? new RepeatSearch(plan, input, target, previous: null) : null;
+        internal static RepeatSearch RetryInput(ReplayTextPlan plan, SearchSite input, SearchSite target, SearchSite log) =>
+            !plan.Teaching && !plan.Request.Trace && input.In(plan.Request.Source) && !input.In(target.Window) &&
+            (log == null ? plan.History == null : plan.Request.Status && log.In(plan.History) &&
+                !log.In(input.Window) && !log.In(target.Window)) ? new RepeatSearch(plan, input, target, null, log) : null;
 
         internal RepeatSearch CorrectInput(VisionWindowSource target, SearchSite checkedInput)
         {
@@ -203,7 +205,7 @@ internal sealed partial class ReplayAppSurface
         }
 
         SearchInput(SearchInput record, SearchSite history, string text, string answer, int atLine)
-            : this(answer, record.Index, record.fingerprint, record.origin, record.matches, record.line)
+            : this(answer, record.Index, record.fingerprint, record.origin ?? record, record.matches, record.line)
         {
             History = history;
             historyFingerprint = Document.Fingerprint(text);
@@ -226,6 +228,8 @@ internal sealed partial class ReplayAppSurface
                 start += " → " + plan.Request.Calculation.Label;
                 if (!plan.Request.Trace) return $"{start} → {ReplayTake.Count(Value.Length, "digit")} → Editor";
             }
+            if (plan.Request.Status) return OrderPending ? start + " → choose status" :
+                History == null ? start + " → status" : $"{start} → status · line {historyLine} → guide";
             if (origin == null) return Source == null ? start : start + " → Editor";
             if (OrderPending) return $"{start} → {plan.Choice.Field} · line {line} → choose a history record";
             if (History != null)
@@ -254,23 +258,29 @@ internal sealed partial class ReplayAppSurface
                 var origin = ReadSource(request, destination, sourceSite);
                 return request.Calculation == null ? origin : new SearchInput(request.Calculation, origin);
             }
-            if (!request.Trace) return ReadOrigin();
-            var index = request.Through;
-            var field = plan.Choice?.Field ?? ReplayField.None;
-            if (field == ReplayField.None) throw new Document.Problem("Use Teach key to show a reference number first.");
-            if (index == null || index.SameWindow(destination) || index.SameWindow(request.Source))
-                throw new Document.Problem("Choose a separate lookup document and destination.");
-            var record = ReadRecord(plan, ReadOrigin(), index, field, indexSite, stop);
+            SearchInput record;
+            if (request.Trace)
+            {
+                var index = request.Through;
+                var field = plan.Choice?.Field ?? ReplayField.None;
+                if (field == ReplayField.None) throw new Document.Problem("Use Teach key to show a reference number first.");
+                if (index == null || index.SameWindow(destination) || index.SameWindow(request.Source))
+                    throw new Document.Problem("Choose a separate lookup document and destination.");
+                record = ReadRecord(plan, ReadOrigin(), index, field, indexSite, stop);
+            }
+            else record = ReadOrigin();
             var history = plan.History;
             if (history == null) return record;
-            if (history.SameWindow(destination))
+            if (history.SameWindow(destination) || history.SameWindow(request.Source) || history.SameWindow(request.Through))
                 throw new Document.Problem("Choose a separate editor for the guide.");
             stop.ThrowIfCancellationRequested();
             var (root, edit, provider) = Document.Editor(history, Geometry(history, out _));
             var site = new SearchSite(history, edit, root, historySite);
             var text = Document.ReadText(provider.DocumentRange);
             var (count, at, line) = plan.LocateReference(text, record.Value);
-            if (count == 0) throw new Document.Problem("No matching record in the history. Nothing selected.", canCorrectInput: true);
+            if (count == 0) throw new Document.Problem(plan.Request.Status ?
+                "No matching code in the status log. Nothing selected." : "No matching record in the history. Nothing selected.",
+                record.Source, site);
             // No value may reach the guide until the user teaches an order.
             if (plan.NeedsOrder(count)) return new SearchInput(record, site, text, null, 0);
             var answer = plan.ResultRange(text, record.Value, count, at);
@@ -319,7 +329,9 @@ internal sealed partial class ReplayAppSurface
                 string term = selection[0].GetText(97);
                 if (!ReplayTextRequest.Literal(term))
                     throw new Document.Problem("Select a single phrase of 1–96 characters, without quotes or outer spaces.", site);
-                if ((wholeNumber || request.Calculation != null) && !CompleteNumber(selection[0], term))
+                if (request.Status && !CompleteSelection(selection[0], term, code: true))
+                    throw new Document.Problem("Select one complete code with letters and digits, such as B-43.", site);
+                if ((wholeNumber || request.Calculation != null) && !CompleteSelection(selection[0], term, code: false))
                     throw new Document.Problem("Select the entire number without a sign, decimals or units.", site);
                 return new SearchInput(term, site);
             }

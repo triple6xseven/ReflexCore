@@ -172,7 +172,9 @@ public sealed partial class StudioWindow
                 Suggest("Copy reports", "Copy .csv from Downloads to Desktop");
                 Suggest("Cat photos", "Find photos of cats");
                 Suggest("Temp size", "Measure Temp");
-                Suggest("File status", "Find file status");
+                var fileStatus = desk.Button("File status", () => { ask.Text = "Find file status"; Preview(); });
+                fileStatus.ToolTip = "Use one selected Explorer name. To consult a guide, try Explain file status or Объясни выделенный код in Tasks.";
+                suggestions.Children.Add(fileStatus);
                 var openTask = desk.Button("Open task…", () => OpenTaskFile(null));
                 openTask.ToolTip = "Review a task saved as a .txt file. You can also drop the file on the task box.";
                 examples.Children.Add(openTask);

@@ -86,6 +86,9 @@ internal sealed class ReplayAppPreview
 
     internal ReplayAppSurface.RepeatSearch Correction() => Document?.Correctable != null ? Document.Repeat(age) : null;
 
+    internal ReplayAppSurface.RepeatSearch RetryInput(ReplayAppSurface.SearchSite input) =>
+        Document?.Repeat(age)?.CorrectInput(Source, input);
+
     internal bool Current(ReplayAppMemory memory)
     {
         if (Example != null || Calculation != null || Paint != null) return false; // Not an app action.
@@ -703,7 +706,7 @@ internal sealed class ReplayAppRun : IDisposable
                 return Start(now, true);
             }
             Verified = true;
-            return End("Verified · " + (textPlan.Request.Trace ? document.Route + " → " : "") +
+            return End("Verified · " + (textPlan.Request.Trace || textPlan.History != null ? document.Route + " → " : "") +
                 $"{document.Summary}. Selection visible. Text unchanged." +
                 (textPlan.Request.Source == null ? "" : " Source rechecked."));
         }
@@ -773,9 +776,13 @@ internal sealed class ReplayAppRun : IDisposable
             if ((ReadingDocument || Mode is ReplayAppMode.ReadCalculation or ReplayAppMode.ReadNumbers || Resizing) &&
                 failure is ReplayAppSurface.Document.Problem problem)
             {
-                if (problem.CanCorrectInput && (Mode == ReplayAppMode.Preview || CorrectingMatch) &&
-                    !Attempted && now - began <= 3500)
-                    NextSearch = repeat == null ? problem.Retry : repeat.CorrectInput(Source, problem.InputSite);
+                if (problem.CanCorrectInput && !Attempted && now - began <= 3500)
+                {
+                    if (Mode == ReplayAppMode.Preview || CorrectingMatch)
+                        NextSearch = repeat == null ? problem.Retry : repeat.CorrectInput(Source, problem.InputSite);
+                    else if (Mode == ReplayAppMode.Apply && ReadingDocument && !PlacingResult)
+                        NextSearch = permission.RetryInput(problem.InputSite);
+                }
                 return End(problem.Message + (NextSearch == null ? "" : " Then use Check again."));
             }
             if (Placement && !Attempted && failure is ReplayAppPosition.Problem issue) return End(issue.Message);

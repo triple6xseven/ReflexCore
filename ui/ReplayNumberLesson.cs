@@ -30,9 +30,9 @@ internal sealed partial class ReplayAppSurface
     {
         // Check the adjacent characters, including the digit beyond a decimal
         // point or grouping space. Never read the rest of the source document.
-        static bool CompleteNumber(TextPatternRange range, string value)
+        static bool CompleteSelection(TextPatternRange range, string value, bool code)
         {
-            if (value.Length > 9) return false;
+            if (code ? !ReplayReference.MixedCode(value) : value.Length > 9) return false;
             var left = range.Clone();
             left.MoveEndpointByRange(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.Start);
             left.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -2);
@@ -41,8 +41,11 @@ internal sealed partial class ReplayAppSurface
             right.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, 2);
             var prefix = left.GetText(9);
             var suffix = right.GetText(9);
-            return prefix.Length <= 8 && suffix.Length <= 8 && range.GetText(10) == value &&
-                ReplayCalculation.Standalone(prefix + value + suffix, prefix.Length, prefix.Length + value.Length);
+            if (prefix.Length > 8 || suffix.Length > 8 || range.GetText(value.Length + 1) != value) return false;
+            string context = prefix + value + suffix;
+            int end = prefix.Length + value.Length;
+            return code ? ReplayReference.Bounded(context, prefix.Length, end) :
+                ReplayCalculation.Standalone(context, prefix.Length, end);
         }
 
         internal sealed class NumberPair

@@ -426,8 +426,9 @@ public sealed partial class StudioWindow
                 var previous = recentLookup;
                 if (!desk.CanSwitch || !InApps || previous?.CanChangeInput != true || !previous.Fits(SelectedApp)) return;
                 bool computing = previous.Plan.Request.Calculation != null;
+                bool status = previous.Plan.Request.Status;
                 var choices = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).ToArray();
-                WindowMenu(changeInput, choices, computing ? "Open another File Explorer or Notepad window, then choose New source." :
+                WindowMenu(changeInput, choices, computing || status ? "Open another File Explorer or Notepad window, then choose New source." :
                     "Open another Calculator, File Explorer or Notepad window, then choose New source.",
                     (window, name) =>
                 {
@@ -437,8 +438,9 @@ public sealed partial class StudioWindow
                         previous.Destination.In(window) || previous.History?.In(window) == true ||
                         previous.SavedGuide?.In(window) == true) return null;
                     ReplayTextRequest.Input kind;
-                    if (ReplayTarget.ExplorerCandidate(window)) kind = ReplayTextRequest.Input.ExplorerNumber;
-                    else if (!computing && window.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase))
+                    if (ReplayTarget.ExplorerCandidate(window))
+                        kind = status ? ReplayTextRequest.Input.ExplorerCode : ReplayTextRequest.Input.ExplorerNumber;
+                    else if (!computing && !status && window.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase))
                         kind = ReplayTextRequest.Input.Calculator;
                     else if (window.Label.StartsWith("Notepad ", StringComparison.OrdinalIgnoreCase))
                         kind = ReplayTextRequest.Input.Selection;
@@ -649,6 +651,10 @@ public sealed partial class StudioWindow
             string PickHint(ReplayTextRequest text)
             {
                 if (text == null) return "Choose one window for a suggestion. Nothing will run until you approve.";
+                if (text.Status && text.NeedsSource && !text.FileCode)
+                    return "Choose the editor with one complete code selected, such as B-43.";
+                if (text.Explain && text.GuideHistory != null)
+                    return "Choose a separate editor with one explanation for each status. Only the explanation will be offered.";
                 if (text.GuideLesson != null && !text.NeedsSource)
                     return text.WindowHint + ". Choose a different window. Only the final result will be offered for selection.";
                 if (text.Calculation != null && text.Trace && !text.NeedsSource)
@@ -667,8 +673,8 @@ public sealed partial class StudioWindow
                 if (text.TeachLink) return "Choose the journal to teach. After Ready, drag over a code on the matching line.";
                 if (text.NeedsIndex) return $"Choose the lookup document with a {matchChoice.Field} number on the matching line.";
                 if (text.Trace) return $"Choose another editor to find that {matchChoice.Field} number. Nothing has been read yet.";
+                if (text.Status) return "Choose a status log with two columns, such as B-43 | shipped. Exact code only.";
                 if (text.From == ReplayTextRequest.Input.Selection) return "Now choose a different editor to search. Nothing has been read yet.";
-                if (text.FileStatus) return "Choose an editor with two columns, such as B-43 | shipped. Exact code only. No file will open.";
                 if (text.FileCode) return "Choose an editor to find the complete code from the selected name. No file will open.";
                 if (text.From == ReplayTextRequest.Input.ExplorerNumber)
                     return "Choose an editor to search for the number in the selected name. No file will open.";
@@ -838,7 +844,7 @@ public sealed partial class StudioWindow
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
                 var document = appPreview?.Document;
                 bool correct = document?.Correctable != null || recentLookup?.Correctable != null;
-                bool orderCode = document?.NeedsOrder == true && document.Plan.Request.FileStatus;
+                bool orderCode = document?.NeedsOrder == true && document.Plan.Request.Status;
                 teachMatch.Content = orderCode ? "Teach code order" : correct ? "Correct match" : "Teach match";
                 teachMatch.ToolTip = orderCode ? "After Ready, drag over the full status beside the first or last exact code." : correct ?
                     "After Ready, drag over the other end of this search. For a selected code, you can show the first or last complete, case-sensitive copy." :
@@ -868,9 +874,9 @@ public sealed partial class StudioWindow
                 cancelDocument.Content = recentLookup == null ? "Cancel" : "Done";
                 bool following = recentLookup?.PickingDestination == true;
                 bool pending = recentLookup?.OrderPending == true;
-                repeatSearch.Content = pending ? "Review history" : following ? "Follow link" :
+                repeatSearch.Content = pending ? recentLookup.Plan.Request.Status ? "Review status" : "Review history" : following ? "Follow link" :
                     recentLookup?.FromExamples == true ? "Check next" : "Check again";
-                repeatSearch.ToolTip = pending ? "Check the history again. Teach which record to use without choosing the windows again." :
+                repeatSearch.ToolTip = pending ? "Teach which record to use without choosing the windows again." :
                     "Read the current value and preview a fresh result. Available for one minute.";
                 repeatSearch.Visibility = recentLookup != null ? Visibility.Visible : Visibility.Collapsed;
                 repeatSearch.IsEnabled = selected && recentLookup?.Fits(SelectedApp) == true;
@@ -881,7 +887,8 @@ public sealed partial class StudioWindow
                     recentLookup?.CanUseAnswer == true;
                 bool returning = recentLookup?.SavedGuide != null;
                 lookUpAnswer.Content = linkLine > 0 ? $"Follow {(document?.Plan ?? recentLookup.Plan).Choice.Field} · line {linkLine}…" :
-                    returning ? "Continue to guide" : "Look up answer…";
+                    returning ? "Continue to guide" : (document?.Plan ?? recentLookup?.Plan)?.Request.Status == true ?
+                        "Explain status…" : "Look up answer…";
                 lookUpAnswer.ToolTip = linkLine > 0 ? "Your link lesson found a reference beside this amount. Choose a history to follow it without selecting the amount." :
                     returning ? "Check the same guide with the new rule. Review the result before selecting it." :
                     "Pick a guide with one explanation next to each answer. Only the final result will be offered for selection.";
@@ -1053,7 +1060,7 @@ public sealed partial class StudioWindow
                             if (text.UsesChoice)
                             {
                                 var choice = matchStore.Load();
-                                if ((text.Trace || text.TeachLink || text.FileCode) && !choice.Same(matchChoice))
+                                if ((text.Trace || text.TeachLink || text.FileCode || text.Status) && !choice.Same(matchChoice))
                                 { appStatus.Text = "The key or match choice changed. Preview the task again."; RefreshApps(); return; }
                                 textPlan = textPlan.WithChoice(choice);
                             }
@@ -1109,7 +1116,8 @@ public sealed partial class StudioWindow
                     OfferAppPreview(run.Preview);
                     return run.Status;
                 }
-                if (run.Verified && run.DocumentPlan?.History != null && run.DocumentPlan.Choice?.CanGuide == true)
+                if (run.Verified && run.DocumentPlan?.History != null && run.DocumentPlan.Request.Trace &&
+                    run.DocumentPlan.Choice?.CanGuide == true)
                 {
                     lastGuide = run.DocumentPlan.Choice;
                     layoutLesson = lastGuide;

@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Code to explanation
+
+In the [three-window exercise](../tests/replay_apps/README.md#explain-a-code) the operator chose the windows and approved the final selection. The first Windows build verified four selections across Explorer and Notepad, including switching the input both ways. Changing a code to one with conflicting explanations before approval prevented selection but lost the retry controls.
+
+The revised build preserved the route after an initial partial selection, an absent code, a conflicting explanation and a partial selection at approval. A drag over the last B-43 status taught the order. The three valid selections matched in Notepad, first from selected text and then from two Explorer items using another guide. A separate read confirmed the expected text and the unchanged log selection. One rapid guide pick cancelled before preview and required reopening the task. These are supervised checks on synthetic examples. Rejections and already-selected results are excluded from the selection counts.
+
 ## Explorer code to status
 
 Two supervised Windows runs used [generated items and an open Notepad log](../tests/replay_apps/README.md#transfer-a-code-to-explorer). In the first build a correction to the last complete RX-913 in Notepad transferred to B-43 and Q-75 in Explorer. The resulting status selections were on lines 4 and 6. After forgetting the order, a demonstration on the first B-43 status changed Q-75 to line 2. All three selections matched the expected text. One rapid second-window pick cancelled the request before a read. Selecting the windows again worked.

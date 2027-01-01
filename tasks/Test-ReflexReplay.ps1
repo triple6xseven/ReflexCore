@@ -733,6 +733,35 @@ try {
             $plan = Invoke-ReplayMember (Compose-Search $bound) WithChoice @($picked)
             $kind = $studio.GetType('ReflexCore.Studio.ReplayTextRequest+Input',$true)
             $explorer = [Enum]::Parse($kind,'ExplorerNumber')
+            # A status guide skips the numeric journal entirely. Keep the
+            # chosen log and order when changing the kind of input.
+            $fromLabel = [Enum]::Parse($kind,'ExplorerCode')
+            $fromText = [Enum]::Parse($kind,'Selection')
+            foreach ($task in 'Explain file status','Explain selected code',
+                    ([regex]::Unescape('\u041e\u0431\u044a\u044f\u0441\u043d\u0438 \u0441\u0442\u0430\u0442\u0443\u0441 \u0444\u0430\u0439\u043b\u0430'))) {
+                $firstWindow = Invoke-ReplayMember ($parse.Invoke($null,@($task))) Bind @($src)
+                if (!(Invoke-ReplayMember $firstWindow get_NeedsWindow) -or (Compose-Search $firstWindow)) {
+                    throw 'A guide request proceeded before binding a status log.'
+                }
+                $secondWindow = Invoke-ReplayMember $firstWindow Bind @($index)
+                $directStatus = Invoke-ReplayMember (Compose-Search $secondWindow) WithChoice @($savedCode)
+                $replaceBy = if ($task -ceq 'Explain selected code') { $fromLabel } else { $fromText }
+                $changedStatus = Invoke-ReplayMember $directStatus ChangeInput @($replaceBy,$folder)
+                $events = "queued | Q-75`nQ-750 | sent`nreceived | Q-75"
+                $found = Invoke-ReplayMember $changedStatus LocateReference @($events,'Q-75')
+                $range = Invoke-ReplayMember $changedStatus ResultRange @($events,'Q-75',$found.Item1,$found.Item2)
+                $value = $events.Substring($range.Item1,$range.Item2)
+                $meaning = Invoke-ReplayMember $changedStatus Definition @("queued | wait`ncomplete | received",$value)
+                $back = Invoke-ReplayMember $changedStatus ReviewHistory
+                if ($found.Item1 -ne 2 -or $value -cne 'received' -or $meaning.Item2 -ne 8 -or $meaning.Item3 -ne 2 -or
+                    (Invoke-ReplayMember $changedStatus ChangeInput @($fromLabel,$index)) -or
+                    (Invoke-ReplayMember $changedStatus ChangeInput @($explorer,$src)) -or
+                    (Invoke-ReplayMember $changedStatus get_CanUseAnswer) -or
+                    !(Invoke-ReplayMember $back UseAnswer @($index)) -or (Invoke-ReplayMember $back UseAnswer @($folder)) -or
+                    (Invoke-ReplayMember $back ChangeInput @([Enum]::Parse($kind,'Calculator'),$src))) {
+                    throw 'Status guide lost the log, the code lesson, or the boundary between source types.'
+                }
+            }
             $next = Invoke-ReplayMember $plan ChangeInput @($explorer,$folder)
             $switched = $next.GetType().GetField('Request',$flags).GetValue($next)
             $hit = Invoke-ReplayMember $next LinkedRecord @($otherText,'036')
@@ -833,16 +862,15 @@ try {
             foreach ($pair in 'picked up | Collected'," Collected`tpicked up ",'Collected; picked up') {
                 $text = "not picked up | ignored`r`nPicked up | other`n$pair`rpicked up today | not exact"
                 $def = Invoke-ReplayMember $guide Definition @($text,'picked up')
-                if ($def.Item3 -ne 3 -or $text.Substring($def.Item1,$def.Item2) -cne 'Collected' -or
-                    (Invoke-ReplayMember $guide Definition @($text,'missing')).Item2 -ne 0) { throw 'Wrong guide entry.' }
+                $absent = Invoke-ReplayMember $guide Definition @($text,'missing')
+                if ($def.Item3 -ne 3 -or $def.Item4 -or $text.Substring($def.Item1,$def.Item2) -cne 'Collected' -or
+                    $absent.Item2 -ne 0 -or $absent.Item4) { throw 'Wrong guide entry.' }
             }
             foreach ($bad in "A|x`nB|x",'x|x','x | ','x|y|z',('x|' + ('a' * 97))) {
-                try { [void](Invoke-ReplayMember $guide Definition @($bad,'x')) }
-                catch {
-                    if ($_.Exception.GetBaseException().GetType().FullName -ceq 'ReflexCore.Studio.ReplayAppSurface+Document+Problem') { continue }
-                    throw
+                $blocked = Invoke-ReplayMember $guide Definition @($bad,'x')
+                if ($blocked.Item1 -ne 0 -or $blocked.Item2 -ne 0 -or $blocked.Item3 -ne 0 -or !$blocked.Item4) {
+                    throw 'Ambiguous or malformed guide produced a selection or lost its explanation.'
                 }
-                throw 'Ambiguous or malformed guide produced a selection.'
             }
         }
         if ($picked.Version -ne 3 -or $picked.Rules -ne $rule -or (Invoke-ReplayMember $fresh ChoiceCurrent @($dir)) -or

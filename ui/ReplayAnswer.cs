@@ -9,7 +9,7 @@ internal enum ReplayAnswer { None, Only, First, Last }
 internal sealed partial class ReplayTextPlan
 {
     static readonly char[] separators = { '|', '\t', ';' };
-    internal ReplayAnswer Answer => Request.FileStatus ?
+    internal ReplayAnswer Answer => Request.Status ?
         Choice?.CodeLast switch { true => ReplayAnswer.Last, false => ReplayAnswer.First, null => ReplayAnswer.Only } :
         Request.Trace ? Choice?.Answer ?? ReplayAnswer.None : ReplayAnswer.None;
     internal bool DestinationLast => Answer == ReplayAnswer.None ? Last : Answer == ReplayAnswer.Last;
@@ -81,10 +81,12 @@ internal sealed partial class ReplayTextPlan
 
     // The ordering lesson belongs to the history. Applying it again to a
     // dictionary could silently choose between two conflicting definitions.
-    internal (int Start, int Length, int Line) Definition(string text, string answer)
+    // A bad row is a stable, non-selectable lookup result. Keep the route
+    // available for another input without manufacturing a fallback range.
+    internal (int Start, int Length, int Line, string Issue) Definition(string text, string answer)
     {
         if (History == null || !ReplayTextRequest.Literal(answer)) throw new InvalidOperationException();
-        (int Start, int Length, int Line) result = default;
+        (int Start, int Length, int Line, string Issue) result = default;
         bool Edge(char c) => c is '\r' or '\n' || Array.IndexOf(separators, c) >= 0;
         for (int i = 0; i <= text.Length - answer.Length;)
         {
@@ -96,11 +98,9 @@ internal sealed partial class ReplayTextPlan
             while (right < text.Length && text[right] == ' ') right++;
             if (left > 0 && !Edge(text[left - 1]) || right < text.Length && !Edge(text[right])) continue;
             var other = OtherCell(text, at, answer);
-            if (other.Length == 0) throw new ReplayAppSurface.Document.Problem(
-                "The guide needs one answer and one explanation per row. Nothing selected.");
-            if (result.Length != 0) throw new ReplayAppSurface.Document.Problem(
-                "This answer has multiple guide entries. Nothing selected.");
-            result = (other.Start, other.Length, LineAt(text, at));
+            if (other.Length == 0) return (0, 0, 0, "The guide needs one answer and one explanation per row.");
+            if (result.Length != 0) return (0, 0, 0, "This answer has multiple guide entries.");
+            result = (other.Start, other.Length, LineAt(text, at), null);
         }
         return result;
     }

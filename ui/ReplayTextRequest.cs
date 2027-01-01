@@ -9,7 +9,7 @@ namespace ReflexCore.Studio;
 // belongs in the lesson store. Only filters and match direction transfer.
 internal sealed class ReplayTextRequest
 {
-    internal enum Target { Count, First, Last, Preferred, Teach, TeachField, Trace, TeachLink, FileStatus }
+    internal enum Target { Count, First, Last, Preferred, Teach, TeachField, Trace, TeachLink, Status, ExplainStatus }
     internal enum Input { Literal, Calculator, Selection, ExplorerNumber, ExplorerCode }
     internal readonly Target Destination;
     internal readonly Input From;
@@ -33,14 +33,17 @@ internal sealed class ReplayTextRequest
         from is Input.Selection or Input.ExplorerNumber or Input.Calculator && rule?.Saved == true && rule.Valid ?
             new(Target.Preferred, null, from, calculation: rule) : throw new ArgumentException("Expected a learned operation.");
     internal bool Trace => Destination == Target.Trace;
-    internal bool FileStatus => Destination == Target.FileStatus;
+    internal bool Status => Destination is Target.Status or Target.ExplainStatus;
+    internal bool Explain => Destination == Target.ExplainStatus;
     internal bool FileCode => From == Input.ExplorerCode;
     internal bool ExplorerItem => From == Input.ExplorerNumber || FileCode;
     internal bool TeachLink => Destination == Target.TeachLink;
     internal bool NeedsSource => From != Input.Literal && Source == null;
     internal bool NeedsIndex => Trace && Through == null;
-    internal bool NeedsWindow => NeedsSource || NeedsIndex || GuideLesson != null && GuideHistory == null;
-    internal string WindowHint => GuideLesson == null ? "Select an app window…" :
+    internal bool NeedsWindow => NeedsSource || NeedsIndex || (GuideLesson != null || Explain) && GuideHistory == null;
+    internal string WindowHint => Explain ?
+        NeedsSource ? $"1/3 · {SourceName}" : GuideHistory == null ? "2/3 · Status log" : "3/3 · Guide" :
+        GuideLesson == null ? "Select an app window…" :
         NeedsSource ? $"1/4 · {SourceName}" : NeedsIndex ? $"2/4 · Journal with {GuideLesson.Field} keys" :
         GuideHistory == null ? "3/4 · History with answers" : "4/4 · Guide with explanations";
     internal string SourceName => From switch
@@ -66,6 +69,8 @@ internal sealed class ReplayTextRequest
     internal ReplayTextRequest ReplaceSource(Input kind, VisionWindowSource picked)
     {
         if (Source == null || picked == null || Source.SameWindow(picked) || picked.SameWindow(Through)) return null;
+        if (Destination == Target.Status && kind is Input.Selection or Input.ExplorerCode)
+            return new(Target.Status, null, kind, picked);
         if (Trace ? Through == null : Calculation == null) return null;
         if (kind is not (Input.Selection or Input.ExplorerNumber) &&
             (kind != Input.Calculator || Calculation != null)) return null;
@@ -80,7 +85,7 @@ internal sealed class ReplayTextRequest
         from is Input.ExplorerNumber or Input.Calculator or Input.Selection
             ? new(teach ? Target.TeachLink : Target.Trace, null, from)
             : throw new ArgumentOutOfRangeException(nameof(from));
-    internal bool UsesChoice => FileCode || TeachLink || Destination is Target.Teach or Target.Preferred or Target.TeachField or Target.Trace ||
+    internal bool UsesChoice => Status || FileCode || TeachLink || Destination is Target.Teach or Target.Preferred or Target.TeachField or Target.Trace ||
         Destination == Target.Count && From == Input.Selection;
 
     internal static bool Literal(string term) => term?.Length is >= 1 and <= 96 && term.Trim() == term &&
@@ -110,7 +115,13 @@ internal sealed class ReplayTextRequest
             "count file code" or "посчитай совпадения кода из проводника" =>
                 new ReplayTextRequest(Target.Count, null, Input.ExplorerCode),
             "find file status" or "статус файла" or "найди статус файла" =>
-                new ReplayTextRequest(Target.FileStatus, null, Input.ExplorerCode),
+                new ReplayTextRequest(Target.Status, null, Input.ExplorerCode),
+            "find status for selection" or "найди статус по выделенному коду" =>
+                new ReplayTextRequest(Target.Status, null, Input.Selection),
+            "explain file status" or "объясни статус файла" =>
+                new ReplayTextRequest(Target.ExplainStatus, null, Input.ExplorerCode),
+            "explain selected code" or "объясни выделенный код" =>
+                new ReplayTextRequest(Target.ExplainStatus, null, Input.Selection),
             "trace calculator result" or "проследи результат калькулятора" or "свяжи результат калькулятора" =>
                 LiveLink(Input.Calculator, false),
             "trace selection" or "проследи выделенное" or "свяжи выделенное" =>
@@ -148,7 +159,12 @@ internal sealed class ReplayTextRequest
     {
         // An explicit code lookup has fixed boundaries and case. A general
         // editor preference cannot relax it or veto it.
-        if (FileCode) return new ReplayTextPlan(this, true, true, Array.Empty<long>());
+        if (Explain && NeedsWindow) return null;
+        if (FileCode || Status)
+        {
+            var status = Explain ? new ReplayTextRequest(Target.Status, null, From, Source) : this;
+            return new ReplayTextPlan(status, true, true, Array.Empty<long>(), history: GuideHistory);
+        }
         bool Relevant(ReplayAppAction action) => action is ReplayAppAction.MatchCase or ReplayAppAction.WholeWord;
         var input = memory.Entries.Where(e => Relevant(e.Action) ||
             e.Action == ReplayAppAction.Pair && e.Steps.All(s => Relevant(s.Action))).ToArray();
@@ -187,7 +203,7 @@ internal sealed partial class ReplayTextPlan
     // This window belongs to the current request, never to the saved lesson.
     internal readonly VisionWindowSource History;
     internal bool CanUseAnswer => Answer != ReplayAnswer.None && History == null &&
-        Request.Source != null && Request.Through != null;
+        Request.Source != null && (Request.Through != null || Request.Status);
     internal bool TeachingField => Request.TeachLink || Request.Destination == ReplayTextRequest.Target.TeachField;
     internal bool Teaching => TeachingField || Request.Destination == ReplayTextRequest.Target.Teach;
     internal bool CountOnly => Request.Destination == ReplayTextRequest.Target.Count;
@@ -249,18 +265,18 @@ internal sealed partial class ReplayTextPlan
     // query, a calculation, a trace or an explicit option to ignore case.
     internal bool CanCorrectCode(string term) => (Request.FileCode || Request.From == ReplayTextRequest.Input.Selection) &&
         Request.Source != null && Request.Calculation == null && matchCase != false && whole != false &&
-        Request.Destination is ReplayTextRequest.Target.Preferred or ReplayTextRequest.Target.Count or ReplayTextRequest.Target.FileStatus &&
+        Request.Destination is ReplayTextRequest.Target.Preferred or ReplayTextRequest.Target.Count or ReplayTextRequest.Target.Status &&
         ReplayReference.MixedCode(term);
 
-    internal bool? ExactOrder(string term) => Request.FileCode ? Choice?.CodeLast ?? false :
+    internal bool? ExactOrder(string term) => Request.FileCode || Request.Status ? Choice?.CodeLast ?? false :
         Choice?.CodeLast != null && CanCorrectCode(term) ? Choice.CodeLast : null;
 
     internal string DescribeValue(string term)
     {
         if (ExactOrder(term) is not bool last) return Description;
         string order = Choice?.CodeLast != null ? last ? "Learned last" : "Learned first" :
-            Request.FileStatus ? "Unique record required" : "First by default";
-        return "Exact code · Match case on · Complete field · " + order;
+            Request.Status ? "Unique record required" : "First by default";
+        return "Exact code · Match case on · Complete field · " + order + (History == null ? "" : " → unique explanation");
     }
 
     // Infer only an unambiguous edge. The demonstrated word never becomes
@@ -292,7 +308,7 @@ internal sealed partial class ReplayTextPlan
     internal bool? CodeCorrection(string text, string term, int start, int length)
     {
         if (!CanCorrectCode(term) || length < 1 || start < 0 || start > text.Length - length) return null;
-        if (Request.FileStatus) return StatusCorrection(text, term, start, length);
+        if (Request.Status) return StatusCorrection(text, term, start, length);
         if (Request.Destination != ReplayTextRequest.Target.Preferred || length != term.Length ||
             !ReplayReference.Bounded(text, start, start + length) ||
             string.CompareOrdinal(text, start, term, 0, length) != 0) return null;

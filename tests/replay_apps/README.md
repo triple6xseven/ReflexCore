@@ -11,6 +11,19 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Explain a code
+
+Use the [files and log below](#transfer-a-code-to-explorer). Open a separate Notepad window for this guide.
+
+```text
+отправлено сегодня | Dispatched today
+Warehouse received | передан на склад
+```
+
+In another window select the complete code `B-43`. Ask **Explain selected code**. Choose the code window, log and guide. For duplicate records use **Review status → Teach code order**. After **Ready**, drag across **отправлено сегодня** on line 4 of the log. Wait for **Learned** and choose **Continue to guide**. Review and choose **Show explanation** for **Dispatched today**.
+
+Select `Q-75.txt` in Explorer. Use **New source…** to switch to Explorer. Expect log line 6 and **Warehouse received**. Verify that only the guide selection changes. Try a partial `Q-75` inside `Q-750` as the first selection in a new request. Expect **Check again** with no selection sent. To test a conflict, add `передан на склад | Call warehouse` to the sample guide and try the full Q-75 again. Neither explanation should be selected. Switch to B-43 and recheck in place.
+
 ## Transfer a code to Explorer
 
 Use the [exact correction](#correct-an-identifier) below to teach last. Create empty files named `Batch B-43.txt`, `Q-75.txt`, `B-43 Q-75.txt` and `Duplicate B-43.txt` in a separate folder. Open this new log in Notepad.

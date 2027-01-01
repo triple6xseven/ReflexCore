@@ -38,6 +38,14 @@ The picker can distinguish several windows of one process by position. For three
 
 If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
 
+### Explain a status
+
+Select a file in Explorer or a complete code such as `B-43` in a visible editor. In Replay → **Tasks**, enter **Explain file status** or **Explain selected code**. The Russian requests are **Объясни статус файла** and **Объясни выделенный код**. Choose the source, a two-column status log and a separate guide. A log entry of `shipped | B-43` and a guide entry of `shipped | Dispatched today` lead to **Dispatched today**. Replay reads the words from the guide. It does not generate a translation.
+
+If several records match, choose **Review status → Teach code order**. After **Ready**, select the first or last status you want Replay to use. Wait for **Learned** and choose **Continue to guide**. Only **Show explanation** selects the proposed text. The log stays as you left it.
+
+Use **Check again** for another code or **New source…** to switch between Explorer and selected text within a minute. A partial code or conflicting guide entries offer a new check without acting on the old preview. For just the status, use **Find status for selection** or **Найди статус по выделенному коду**. **Explain status…** can then add a guide. [Try the three-window exercise](../tests/replay_apps/README.md#explain-a-code).
+
 ### Find a status by file code
 
 In the branch preview, select a single item such as `Batch B-43.txt` in Explorer. Open a two-column status log in a separate text editor. In **Tasks**, choose **File status** or enter **Статус файла**. Pick Explorer, then the log. Replay uses the displayed name only. The status comes from your log.
