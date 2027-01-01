@@ -96,6 +96,12 @@ With the same isolated panel, follow [Reuse a scale in Paint](../../docs/REFLEXR
 
 Teach 50% from the Paint dialog. With a single **Payment 36.txt** selected in Explorer, check an editor containing **amount 180** and **amount 18** on separate lines. The highlight must cover only the second number. Cancel a 200% demonstration and verify that the previous division is still offered. Check a selected region and an inexact reduction separately. Neither may offer **Resize once**. Close the disposable canvas without saving.
 
+## Transfer a percentage
+
+Use separate Notepad windows. Put **12**, **24**, **36**, **35** on separate lines in the first. Put **9**, **18**, **270**, **27**, **540**, **54** on separate lines in the second. Start from the second window in **Apps → Teach from pairs…**. Select **12 → 9**, then **24 → 18**. Check that the first example allows two choices and the second leaves **75%**. Save it. Select **36** and choose **Check next → Show match**. Read back the selection on line 4.
+
+Open a blank **160 × 80** canvas and choose **Tasks → Paint… → Resize once**. Check **120 × 60** in Paint. Now demonstrate **150%** with **Read scale**. After **Ready**, click **OK** in Paint, check **180 × 90** and save the proposed rule. Use **Selected number** with **36** to verify the two-digit match on line 6. Select **35** and choose **Check again**. Confirm that there is no new approval and the old selection stays put. Undo the canvas changes.
+
 ## Follow a pack count
 
 Use three separate Notepad windows. Put the following lines in the journal, history and guide respectively. Use plain text. Prepare four empty files in a folder with the names below.

@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**[Percentage transfer](REFLEXREPLAY.md#reuse-a-scale-in-paint)** shares an exact ratio between a lesson from two examples and an observed resize. Whole multipliers and divisors retain their original format. Other supported percentages use a version 2 operation in the existing encrypted file. The proposed result must divide exactly on each axis or lookup. Saving a scale replaces the previous operation. An older reader cannot use a version 2 lesson.
+
 **[Reusing two editors](REFLEXREPLAY.md#reuse-two-editors)** takes the last two roles from a verified guide selection. The panel retains two UI Automation sites in memory. A new task binds its own input, optional journal and current lessons. Choosing the pair runs the usual preview and checks both active tabs. No example value, old plan or selection permission transfers.
 
 **[Explain a status](REFLEXREPLAY.md#explain-a-status)** composes code extraction, a learned record order and a unique two-cell guide lookup. It can start at the code, skipping the earlier numeric journal. Only the log uses the first/last lesson. Two guide matches return a visible conflict with no selectable range. Changing the source retains the log and guide control identities for a fresh read. Rechecking an invalid initial selection also binds the destination tabs without reading their text.

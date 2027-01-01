@@ -111,11 +111,13 @@ You can show Replay the results you want without typing a formula.
 
 Use **Check again** for another input or **New source…** to keep the answer document and change the input window. To change the destination, use **Tasks → File number** or **Selected number**. **Paint…** offers a separate resize preview. When Calculator supplied the answers, saving opens Tasks immediately.
 
-Inputs can also come from a Notepad selection or Calculator display. Answers come from one of those two apps. Both examples need positive whole numbers of at most nine digits, a different input each time and a change in value. Replay checks each pair twice. It considers a fixed addition, subtraction, multiplication or exact division by 1–999. Only the operation and its version information are saved after approval. **Cancel** clears the preview.
+Inputs can also come from a Notepad selection or Calculator display. Answers come from one of those two apps. Both examples need positive whole numbers of at most nine digits, a different input each time and a change in value. Replay checks each pair twice. It considers addition, subtraction, multiplication or exact division by 1–999 and whole percentages from 10% to 800%. Only the operation and its version information are saved after approval. **Cancel** clears the preview.
 
 If **New source…** sees part of a number, a missing selection or a file name with two numbers, correct the choice in that same window and use **Check again**. This keeps the original deadline and destination. A fresh preview still precedes every selection.
 
 ### Reuse a scale in Paint
+
+Show **12 → 9** and **24 → 18** in two editors using **Teach from pairs…**. The first pair could mean subtract three. The second leaves only **75%**. Choose **Save 75%**. With **36** selected, **Check next** now finds **27**. To use the same lesson on an image, open **Tasks → Paint…**. A **160 × 80** canvas previews **120 × 60**. **Resize once** applies the change to the open image.
 
 Suppose your design needs a double-size version. In Windows Calculator finish **3 × 2 =** and use **Apps → CalculatorApp → Read calculation → Save × 2**. In **Tasks**, choose **Paint…** and select the open canvas. Check both pixel dimensions before choosing **Resize once**. Replay opens **Resize and skew**, changes one percentage, checks that Paint linked both axes, then checks the canvas dimensions twice after the dialog closes. Use **Undo** in Paint to revert. Replay sends no Save command.
 
@@ -125,7 +127,7 @@ You can teach the operation in the other direction.
 2. With the dialog still open, choose **Read scale** in Replay. Wait for **Ready**, then press **OK** in Paint within 30 seconds. Replay watches the dimensions. Cancelling leaves the previous lesson intact.
 3. Check the result and choose **Save ÷ 2** to replace the saved operation. Now **Tasks → File number** can use a selection called **Payment 36.txt** in Explorer to find a standalone **18** in a separate editor. **Check again** reads a fresh value from the same source.
 
-Use the packaged Windows Paint with an expanded ribbon, visible pixel dimensions and no selected region. Supported factors are ×2 through ×8 and ÷2, ÷4, ÷5 or ÷10. Each side must be a whole number from 1 to 8,192 pixels. Neither image can exceed 16 million pixels. Leave the selected canvas unchanged between preview and approval. The check concerns dimensions only. If interrupted, inspect Paint for a pending dialog or an unsaved change before trying again.
+Use the packaged Windows Paint with an expanded ribbon, visible pixel dimensions and no selected region. Use a whole percentage from 10% through 800%, excluding 100%. Each side must be a whole number from 1 to 8,192 pixels. Neither image can exceed 16 million pixels. Leave the selected canvas unchanged between preview and approval. The check concerns dimensions only. If interrupted, inspect Paint for a pending dialog or an unsaved change before trying again.
 
 ### Use a number from File Explorer
 

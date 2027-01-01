@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## Transferring a percentage
+
+In [one supervised Windows exercise](../tests/replay_apps/README.md#transfer-a-percentage), Replay learned **75%** from two Notepad pairs, selected **27** for a new **36** and resized a blank Paint canvas from **160 × 80** to **120 × 60**. In the reverse direction, one observation expired while the dialog stayed open. The previous operation survived. On a fresh observation, pressing **OK** changed the canvas to **180 × 90**. Replay offered **150%** and then selected **54** for **36**. A fractional result left the selection alone. A separate UI Automation read checked the two ranges and pixel sizes. No file was saved. This checks exact calculations and dimensions only.
+
 ## Reusing a log and guide
 
 One [supervised Windows exercise](../tests/replay_apps/README.md#reuse-a-verified-pair) verified three selections. A Notepad selection established the pair, a new Explorer request reused it, and a new Notepad request used it again. The operator chose both editors together in the last two requests. The intermediate log selection stayed unchanged. Activating a blank guide tab blocked the preview and using the log as input hid the shortcut. Reuse after a calculated journal lookup has plan tests only.

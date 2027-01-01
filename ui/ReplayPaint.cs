@@ -276,7 +276,7 @@ internal sealed partial class ReplayAppSurface
                     {
                         var fields = new Fields(view);
                         var rule = ReplayCalculation.FromPercent(fields.Percent) ??
-                            throw new Problem("Use an integer scale such as 200% or 50%. Leave the Paint dialog open and try again.");
+                            throw new Problem("Use a whole percentage from 10% to 800% other than 100%. Leave the Paint dialog open.");
                         plan = new PaintScale(view, rule);
                         dialog = fields.Id;
                         modal = fields.Handle;

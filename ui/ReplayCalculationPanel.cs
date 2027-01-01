@@ -23,7 +23,7 @@ public sealed partial class StudioWindow
             void ShowScales(bool selected)
             {
                 teachHint.Text = PaintSelected ?
-                    "To teach a scale, enter 200% or 50% in Paint’s Resize and skew. Leave it open, select Read scale, wait for Ready, then press OK in Paint." :
+                    "In Paint’s Resize and skew, enter a percentage such as 75% that gives whole pixels. Select Read scale, wait for Ready, then press OK in Paint." :
                     GeneralTeaching;
                 readScale.Visibility = PaintSelected ? Visibility.Visible : Visibility.Collapsed;
                 readScale.IsEnabled = selected && calculation != null;

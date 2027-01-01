@@ -723,7 +723,7 @@ internal sealed class ReplayAppRun : IDisposable
         if (!firstNumbers.Same(pair)) return End("The input or answer changed. Read the pair again.");
         if (previousExample == null)
         {
-            if (pair.Options == 0) return End("Show different positive integers, related by +, −, × or ÷ with a number up to 999.");
+            if (pair.Options == 0) return End("Show different positive integers. Use +, −, × or ÷ by 1–999, or a whole percentage from 10% to 800%.");
             Preview = new ReplayAppPreview(Source, pair);
             return End("First pair checked. Change both numbers in the same windows, then choose Read next pair.");
         }

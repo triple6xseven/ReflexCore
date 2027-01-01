@@ -16,10 +16,11 @@ internal sealed class ReplayCalculation
     public int Operand { get; set; }
 
     internal bool Saved => Operator != null;
-    internal string Label => Operator + " " + Operand.ToString(CultureInfo.InvariantCulture);
-    internal bool Valid => Version == 1 && Revision >= 0 && (Saved ?
-        Revision > 0 && Operator is "+" or "−" or "×" or "÷" && Operand is >= 1 and <= 999 :
-        Operand == 0);
+    internal string Label => Operator == "%" ? Operand.ToString(CultureInfo.InvariantCulture) + "%" :
+        Operator + " " + Operand.ToString(CultureInfo.InvariantCulture);
+    internal bool Valid => !Saved ? Version == 1 && Revision >= 0 && Operand == 0 :
+        Revision > 0 && (Version == 1 && Operator is "+" or "−" or "×" or "÷" && Operand is >= 1 and <= 999 ||
+            Version == 2 && Operator == "%" && FractionalScale(Operand));
     internal bool Same(ReplayCalculation other) => other != null && Revision == other.Revision &&
         Version == other.Version && Operator == other.Operator && Operand == other.Operand;
 
@@ -29,15 +30,22 @@ internal sealed class ReplayCalculation
     {
         "×" when Operand is >= 2 and <= 8 => 100 * Operand,
         "÷" when Operand is 2 or 4 or 5 or 10 => 100 / Operand,
+        "%" => Operand,
         _ => 0
     };
 
+    // Keep a single representation across Calculator, examples and Paint.
+    // In particular, 50% is still the existing division lesson (÷ 2).
+    static bool FractionalScale(int percent) =>
+        percent is >= 10 and <= 800 && percent % 100 != 0 && 100 % percent != 0;
+
     internal static ReplayCalculation FromPercent(int percent)
     {
-        if (percent is < 10 or > 800) return null;
-        var rule = new ReplayCalculation { Revision = 1, Operator = percent < 100 ? "÷" : "×",
+        if (percent is < 10 or 100 or > 800) return null;
+        if (FractionalScale(percent))
+            return new ReplayCalculation { Version = 2, Revision = 1, Operator = "%", Operand = percent };
+        return new ReplayCalculation { Revision = 1, Operator = percent < 100 ? "÷" : "×",
             Operand = percent < 100 ? 100 / percent : percent / 100 };
-        return rule.ScalePercent == percent ? rule : null;
     }
 
     static bool Whole(string input, out int value)
@@ -56,7 +64,9 @@ internal sealed class ReplayCalculation
         long result = Operator switch
         {
             "+" => value + Operand, "−" => value - Operand, "×" => value * Operand,
-            "÷" when value % Operand == 0 => value / Operand, _ => -1
+            "÷" when value % Operand == 0 => value / Operand,
+            "%" when value * Operand % 100 == 0 => value * Operand / 100,
+            _ => -1
         };
         return result is >= 0 and <= 999999999 ? result.ToString(CultureInfo.InvariantCulture) : null;
     }
@@ -67,11 +77,17 @@ internal sealed class ReplayCalculation
     {
         if (!Whole(input, out int x) || !Whole(output, out int y) || x == 0 || y == 0 || x == y)
             return Array.Empty<ReplayCalculation>();
+        var larger = Math.Max(x, y);
+        var smaller = Math.Min(x, y);
+        long percent = 100L * y;
+        var ratio = larger % smaller == 0 ?
+            new ReplayCalculation { Revision = 1, Operator = y > x ? "×" : "÷", Operand = larger / smaller } :
+            percent % x == 0 && percent / x <= 800 ? FromPercent((int)(percent / x)) : null;
         return new[]
         {
-            new ReplayCalculation { Revision = 1, Operator = y > x ? "+" : "−", Operand = Math.Abs(y - x) },
-            new ReplayCalculation { Revision = 1, Operator = y > x ? "×" : "÷", Operand = Math.Max(x, y) / Math.Min(x, y) }
-        }.Where(rule => rule.Apply(input) == output).ToArray();
+            new ReplayCalculation { Revision = 1, Operator = y > x ? "+" : "−", Operand = larger - smaller },
+            ratio
+        }.Where(rule => rule?.Apply(input) == output).ToArray();
     }
 
     internal static ReplayCalculation Infer(string input, string output, string next, string answer)
@@ -139,7 +155,7 @@ internal sealed class ReplayCalculationStore : ReplayLocalFile<ReplayCalculation
     {
         if (previous == null || !previous.Same(Load()) || previous.Revision == long.MaxValue ||
             next != null && (!next.Valid || !next.Saved)) throw new InvalidDataException();
-        var updated = new ReplayCalculation { Revision = previous.Revision + 1,
+        var updated = new ReplayCalculation { Version = next?.Version ?? 1, Revision = previous.Revision + 1,
             Operator = next?.Operator, Operand = next?.Operand ?? 0 };
         Save(updated);
         return updated;

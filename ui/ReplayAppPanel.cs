@@ -165,7 +165,7 @@ public sealed partial class StudioWindow
                 teachPair.ToolTip = "Open Settings and show a search option, or start with a visible search option. Wait for step 2.";
                 stopApp = desk.Button("Stop", desk.Stop);
                 teachNumbers = desk.Button("Teach from pairs…", PickNumberInput);
-                teachNumbers.ToolTip = "Show the answer here. Pick a separate input window and show two examples, such as 36 → 18 and 72 → 36.";
+                teachNumbers.ToolTip = "Show the answer here. Pick a separate input window. Two examples such as 12 → 9 and 24 → 18 teach 75%.";
                 Space(appPane, Row(Heading("Show Replay", 15), teachApp, teachPair, teachNumbers, stopApp), 14);
                 Space(appPane, teachHint, 6);
                 rememberPosition = desk.Button("Remember position", () => RunApp(ReplayAppMode.Position));
@@ -953,7 +953,9 @@ public sealed partial class StudioWindow
                 {
                     cardTitle.Text = (appPreview.NumberWindows != null ? "Two examples · " :
                         PaintSelected ? "Paint · " : "Calculator · ") + example.Label;
-                    appCounts.Text = "Reuse the operation with a selected number or a number in a file name.";
+                    appCounts.Text = example.ScalePercent > 0 ?
+                        $"Use with a selection, a file number or a Paint canvas at {example.ScalePercent}%." :
+                        "Reuse the operation with a selected number or a number in a file name.";
                     actionHint.Text = calculation?.Saved == true ? "Replace " + calculation.Label + " with this operation?" : "Save the operation only.";
                     routeDetail.Text = "New number → " + example.Label + " → find the result in another editor";
                     routeDetail.Visibility = cancelDocument.Visibility = Visibility.Visible;

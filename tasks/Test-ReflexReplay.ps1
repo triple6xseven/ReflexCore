@@ -308,7 +308,10 @@ try {
         $infer = $read.DeclaringType.GetMethod('Infer',$flags)
         if ($options.Invoke($null,@('36','18')).Length -ne 2) { throw 'Ambiguous example lost an alternative.' }
         foreach ($sample in @(@('36','18','72','36','144','72'), @('36','18','72','54','144','126'),
-                              @('20','40','4','24','11','31'), @('20','40','4','8','11','22'))) {
+                              @('20','40','4','24','11','31'), @('20','40','4','8','11','22'),
+                              @('12','9','24','18','36','27'), @('12','9','24','21','36','33'),
+                              @('12','15','24','30','36','45'), @('12','4','24','8','36','12'),
+                              @('800000000','600000000','24','18','400000000','300000000'))) {
             $op = $infer.Invoke($null,$sample[0..3])
             $reverse = $infer.Invoke($null,($sample[2,3,0,1]))
             if (!$op -or !(Invoke-ReplayMember $op Same @($reverse)) -or
@@ -317,7 +320,8 @@ try {
         foreach ($bad in @(@('36','18','36','18'), @('36','18','36','24'), @('36','18','72','37'),
                            @('036','18','72','36'), @('36','18','72','036'), @('36','18','0','0'),
                            @('4','4','8','8'), @('4','-2','9','3'), @('1','1000','2','2000'),
-                           @('1000000000','500000000','36','18'))) {
+                           @('1000000000','500000000','36','18'), @('12','9','24','19'),
+                           @('3','2','6','4'), @('100','9','200','18'), @('100','801','200','1602'))) {
             if ($infer.Invoke($null,$bad)) { throw 'Unsupported or conflicting number pairs were accepted.' }
         }
         $minus = $read.Invoke($null,@('7 - 4 =','3'))
@@ -332,9 +336,22 @@ try {
         foreach ($size in '12x34','0x20','100%','2, 4px',"12 $([char]0xd7) 13","0 $([char]0xd7) 7px") {
             if (!$canvas.Invoke($null,@($size)).IsEmpty) { throw 'Mistook a coordinate or zoom for the canvas.' }
         }
-        foreach ($value in -1,0,9,24,49,99,100,101,150,801,900) {
+        foreach ($value in -1,0,9,100,801,900) {
             if ($null -ne $ratio.Invoke($null,@($value))) { throw 'Ambiguous or unsupported ratio.' }
         }
+        foreach ($value in 10,20,24,25,49,50,75,99,101,125,150,200,799,800) {
+            $rule = $ratio.Invoke($null,@($value))
+            $learned = $infer.Invoke($null,@('100',[string]$value,'200',[string](2*$value)))
+            if (!$rule -or (Invoke-ReplayMember $rule get_ScalePercent) -ne $value -or
+                !(Invoke-ReplayMember $rule Same @($learned))) { throw "Different scale for $value%." }
+        }
+        $threeQuarters = $ratio.Invoke($null,@(75))
+        if ($options.Invoke($null,@('12','9')).Length -ne 2 -or
+            (Invoke-ReplayMember $threeQuarters get_Label) -cne '75%' -or
+            !$scale.Invoke($null,@($first,$threeQuarters)).Equals([Drawing.Size]::new(240,135)) -or
+            !$scale.Invoke($null,@([Drawing.Size]::new(320,181),$threeQuarters)).IsEmpty -or
+            $null -ne (Invoke-ReplayMember $threeQuarters Apply @('35')) -or
+            $null -ne (Invoke-ReplayMember ($ratio.Invoke($null,@(150))) Apply @('800000000'))) { throw 'Inexact or overflowing percent.' }
         $half = $ratio.Invoke($null,@(50))
         if (!(Invoke-ReplayMember $half Same @($divide)) -or
             (Invoke-ReplayMember $half Apply @('72')) -cne '36' -or
@@ -349,7 +366,18 @@ try {
         }
         $operations = New-ReplayObject ReplayCalculationStore @($dir)
         $empty = Invoke-ReplayMember $operations Load
-        $stored = Invoke-ReplayMember $operations Replace @($empty,$example)
+        $fraction = Invoke-ReplayMember $operations Replace @($empty,$threeQuarters)
+        $loaded = Invoke-ReplayMember $operations Load
+        if (!(Invoke-ReplayMember $fraction Same @($loaded)) -or $loaded.Version -ne 2 -or
+            (Invoke-ReplayMember $loaded Apply @('36')) -cne '27') { throw 'Percentage was lost on reload.' }
+        foreach ($alias in 9,10,25,50,100,200,801) {
+            $loaded.Operand = $alias
+            Assert-Rejected { Invoke-ReplayMember $operations Replace @($fraction,$loaded) }
+        }
+        $loaded.Operand = 75
+        $loaded.Version = 1
+        Assert-Rejected { Invoke-ReplayMember $operations Replace @($fraction,$loaded) }
+        $stored = Invoke-ReplayMember $operations Replace @($fraction,$example)
         $another = New-ReplayObject ReplayCalculationStore @($dir)
         $current = Invoke-ReplayMember $another Load
         if (!(Invoke-ReplayMember $stored Same @($current)) -or (Invoke-ReplayMember $current Apply @('36')) -cne '144' -or
