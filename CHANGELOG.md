@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Preview next file** and **Preview next size** open a new Paint preview from the result. A corrected selection can reuse the same windows. A changed editor tab requires a new choice.
+
 - Replay now waits briefly when Windows still reports the old selection after a drag or the old canvas size after a Paint resize. It reads the result again without repeating the action.
 
 - In **Replay → Tasks**, choose **[Size by file](docs/REFLEXREPLAY.md#resize-by-file-code)** to look up dimensions from a selected Explorer name and preview a resize in Paint. When a code repeats, show the first or last size directly in the list. **Correct code order** lets you change that choice, even if the previous row had the wrong aspect ratio. This order also works in **File status**.

@@ -167,6 +167,7 @@ internal sealed class ReplayAppRun : IDisposable
     readonly ReplayAppSurface.PaintScale.Session paint;
     internal bool Resizing => paint != null;
     internal ReplayAppSurface.SizeSource VerifiedSizeSource => paint?.VerifiedSource;
+    internal ReplayAppSurface.SizeSource RetrySize { get; private set; }
     internal bool PaintDialog(IntPtr front) => paint?.Applying == true && Attempted && !sent &&
         ReplayAppSurface.PaintScale.Owned(Source, front);
     internal bool Teaching => Mode is ReplayAppMode.Teach or ReplayAppMode.TeachPair or ReplayAppMode.TeachTabEdge
@@ -832,7 +833,9 @@ internal sealed class ReplayAppRun : IDisposable
             {
                 if (problem.CanCorrectInput && !Attempted && now - began <= 3500)
                 {
-                    if (Mode == ReplayAppMode.Preview || CorrectingMatch)
+                    if (Mode == ReplayAppMode.PreviewScale)
+                        RetrySize = paint.Request;
+                    else if (Mode == ReplayAppMode.Preview || CorrectingMatch)
                         NextSearch = repeat == null ? problem.Retry : repeat.CorrectInput(Source, problem.InputSite);
                     else if (Mode == ReplayAppMode.Apply && ReadingDocument && !PlacingResult)
                         NextSearch = permission.RetryInput(problem.InputSite);

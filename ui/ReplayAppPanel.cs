@@ -255,7 +255,13 @@ public sealed partial class StudioWindow
                 Space(appPane, desk.studio.LivingCard(card), 14);
                 AutomationProperties.SetLiveSetting(appStatus, AutomationLiveSetting.Polite);
                 appStatus.MinHeight = 38;
-                Space(appPane, appStatus, 12);
+                continueSize = desk.Button("Preview next size", () =>
+                {
+                    if (InApps && continueSize.IsVisible && sizePaint?.SameWindow(SelectedApp) == true)
+                        OpenSizeRequest(true);
+                });
+                continueSize.Visibility = Visibility.Collapsed;
+                Space(appPane, Row(appStatus, continueSize), 12);
                 Space(appPane, Detail("Esc stops the run. Moving the mouse stops Apply. Supported English and Russian controls include Preview, Settings, History, Match case, Whole word, Wrap search and Regex.", 12), 6);
                 Space(appPane, Detail("Show the same setting again to correct it. Replay encrypts lessons and recent choices for this Windows user. It saves no search terms or window names. Forget action clears its history.", 12), 6);
                 return appPane;
@@ -270,6 +276,7 @@ public sealed partial class StudioWindow
             }
             void ClearAppPreview()
             {
+                continueSize.Visibility = Visibility.Collapsed;
                 if (inputMenu != null) inputMenu.IsOpen = false;
                 resultCheck = null;
                 appExpiry.Stop();
@@ -1193,6 +1200,15 @@ public sealed partial class StudioWindow
                     {
                         SelectBoundWindow(run.NextSearch.Destination.Window);
                         ResumeLookup(run.NextSearch);
+                    }
+                    else if (run.VerifiedSizeSource != null || lastSize != null && run.RetrySize == lastSize)
+                    {
+                        // Keep the last verified binding handy after an
+                        // invalid next selection. A new task cannot set it.
+                        continueSize.Content = lastSize.ByFile ? "Preview next file" : "Preview next size";
+                        continueSize.ToolTip = SizeHint + (run.Preview?.Calculation != null ?
+                            " This skips saving the current scale." : "");
+                        continueSize.Visibility = Visibility.Visible;
                     }
                     return run.Status;
                 }

@@ -307,6 +307,7 @@ internal sealed partial class ReplayAppSurface
             internal bool Verified { get; private set; }
 
             internal SizeSource VerifiedSource => Verified ? plan.request?.Route : null;
+            internal SizeSource Request => request;
             internal RepeatSearch PendingOrder { get; private set; }
 
             internal Session(ReplayCalculation saved, PaintScale approved, SizeSource request, string folder)
@@ -353,7 +354,7 @@ internal sealed partial class ReplayAppSurface
                         ReplayCalculation fitted = null;
                         if (selected?.CheckSize(view.Size, out fitted) is string issue)
                         {
-                            PendingOrder = selected.Order ?? throw new Problem(issue);
+                            PendingOrder = selected.Order ?? throw new Problem(issue, canCorrectInput: true);
                             Status = PendingOrder.Plan.Choice?.CodeLast != null ?
                                 $"{selected.Description}. {issue} Use Correct code order to show the other row." : issue;
                             return true;

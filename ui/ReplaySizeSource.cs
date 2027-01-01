@@ -32,7 +32,7 @@ internal sealed partial class ReplayAppSurface
             var size = PaintScale.Requested(text);
             if (size.IsEmpty || !SearchInput.CompleteSelection(range, text, ReplayCalculation.SelectedLine(text),
                 PaintScale.WholeSize, PaintScale.SizeContext))
-                throw new Problem("Select one complete size such as 320 × 180 px in the editor. Each side must fit 8,192 px and the image must fit 16 MP.");
+                throw new Problem("Select one complete size such as 320 × 180 px in the editor. Each side must fit 8,192 px and the image must fit 16 MP.", site);
             return size;
         }
 

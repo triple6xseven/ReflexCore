@@ -16,11 +16,14 @@ public sealed partial class StudioWindow
             ReplayCalculationStore calculationStore;
             readonly TextBlock calculationHint = Detail("");
             readonly DockPanel calculationSources;
-            Button readCalculation, readScale, previewScale, sizeFromText, paintTask, teachNumbers, nextSize;
+            Button readCalculation, readScale, previewScale, sizeFromText, paintTask, teachNumbers, nextSize, continueSize;
             // These live only in this panel. No dimensions, labels from the
             // document, formula or approval are carried to the next request.
             VisionWindowSource sizePaint;
             ReplayAppSurface.SizeSource lastSize;
+            string SizeHint => lastSize?.ByFile == true ?
+                "Select another file in the same folder view. Look up its size in the same list and preview it in Paint." :
+                "Read a new size from the last verified editor tab and preview it in the same Paint window.";
             readonly TextBlock teachHint = Detail("");
             const string GeneralTeaching = "Wait for Ready. Click a search option, switch tabs or scroll to an edge. For two steps, start with a search option or open Settings.";
             bool PaintSelected => SelectedApp?.Label.StartsWith("mspaint ", StringComparison.OrdinalIgnoreCase) == true;
@@ -236,9 +239,7 @@ public sealed partial class StudioWindow
             void ShowCalculation()
             {
                 nextSize.Visibility = lastSize != null ? Visibility.Visible : Visibility.Collapsed;
-                nextSize.ToolTip = lastSize?.ByFile == true ?
-                    "Select another file in the same folder view. Look up its size in the same list and preview it in Paint." :
-                    "Read a new size from the last verified editor tab and preview it in the same Paint window.";
+                nextSize.ToolTip = SizeHint;
                 bool active = calculation?.Saved == true;
                 calculationHint.Text = active ? $"Apply {calculation.Label} to" : "";
                 paintTask.Visibility = calculation?.ScalePercent > 0 ? Visibility.Visible : Visibility.Collapsed;

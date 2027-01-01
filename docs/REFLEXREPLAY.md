@@ -133,6 +133,8 @@ The order and the percentage are separate lessons. For example, after a verified
 
 ### Resize from selected text
 
+After a verified change, use **Preview next size** beside the result or **Preview next file** for a list. This skips saving the optional scale and starts a fresh preview. If the selection is incomplete, fix it in the source window and try the same button again. If the tab changed, choose the source again. **Tasks → Next size** remains available after the offer to save a scale expires.
+
 1. Select **324 × 162 px** in Notepad. In **Tasks**, enter **Size from text** or **Размер из текста**. Choose the Paint window if several are open, then pick the editor. You can also use **Apps → mspaint → Size from text…**. Start with a blank **270 × 135** canvas and no selected region in Windows Paint.
 2. Check the preview of **120%**. **Resize once** changes the whole open image. Replay checks that the same editor tab still supplies the requested size before operating Paint. It reads the new canvas size twice and never saves the image.
 3. Optionally choose **Save 120%**. This replaces the previous calculation. Select **35** in another editor and use **Tasks → Selected number** to find **42** among **420**, **42.5** and **42**. Use **Undo** in Paint to revert the canvas.
