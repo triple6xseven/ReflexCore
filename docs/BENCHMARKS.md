@@ -1,5 +1,18 @@
 # Windows acceptance measurements
 
+## Correct a size in place
+
+Two [supervised Windows runs](../tests/replay_apps/README.md#correct-a-size-in-place) used separate lesson profiles, Explorer, Notepad and a blank Paint canvas. All four approved changes reached the requested dimensions, independently checked in Paint. The two runs used successive builds on one PC.
+
+| Run | What changed | Independent observation |
+|---|---|---|
+| 1 | The first row gave **81 × 40** for a **162 × 81** canvas. Showing the last row changed the plan. | No resize on the incompatible row. After approval, **324 × 162**. |
+| 1 | A new code offered **150%**. Showing the same row kept the order. The opposite row led to **200%**. | The old preview disappeared. After a new approval, **648 × 324**. |
+| 2 | With last selected, a unique code still reported **unique row** and offered **25%**. | No correction button. After approval, **162 × 81**. |
+| 2 | Swapping files with the same code blocked correction. A fresh request for a different code went from **300%** to **400%** after a new gesture. | The stale attempt left **162 × 81** intact. The approved change reached **648 × 324**. |
+
+In the first run the same selected text, `324x162 px`, was refused inside a three-axis measurement on either side. Selecting it after the word `Box` offered **200%**. That preview was cancelled. No image was saved. These observations test a predefined workflow and an editable order preference.
+
 ## From file status to an image size
 
 A second [Windows exercise](../tests/replay_apps/README.md#resize-by-file-code) began in **Tasks → Size by file** with a clean lesson profile. Changing the selected file before teaching stopped the lesson. A drag over part of the size also saved nothing. Showing the full last size on line 6 for **B-43** taught **Last exact code**. With **Q-75** selected before **Preview size**, Replay offered line 5, **25%**, without asking for the windows again. One approval changed the Paint canvas from **648 × 324** to **162 × 81**. Saving **÷ 4** and supplying **36** in a different Notepad window selected **9** in a third document. Independent reads confirmed the canvas size and the selected character.

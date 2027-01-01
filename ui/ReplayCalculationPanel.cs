@@ -75,6 +75,15 @@ public sealed partial class StudioWindow
                     }) : null);
             }
 
+            void ShowSizeOrder(ReplayAppSurface.RepeatSearch lesson)
+            {
+                bool changing = lesson.Plan.Choice?.CodeLast != null;
+                repeatSearch.Content = changing ? "Correct code order" : "Teach code order";
+                repeatSearch.ToolTip = changing ?
+                    "After Ready, show the other size for this code. This replaces any resize preview and updates File status too." :
+                    "Wait for Ready, then drag over the full first or last size in this list.";
+            }
+
             void PreviewTaughtSize(ReplayAppSurface.RepeatSearch lesson)
             {
                 if (lesson.SizeCanvas == null || !lesson.Fits(SelectedApp)) return;

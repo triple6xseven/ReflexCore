@@ -42,18 +42,18 @@ internal sealed partial class ReplayAppSurface
         {
             internal readonly SizeSource Route;
             internal readonly RepeatSearch Order;
-            internal readonly Size Value;
+            readonly Size value;
             readonly ReplayTextPlan lookup;
             readonly SearchInput item;
             internal string Description => item == null ? "Editor selection" :
-                $"Explorer code → {lookup.Answer switch { ReplayAnswer.First => "first", ReplayAnswer.Last => "last", _ => "unique" }} row · line {item.AnswerLine}";
+                $"Explorer code → {(Order == null ? "unique" : lookup.Answer == ReplayAnswer.Last ? "last" : "first")} row · line {item.AnswerLine}";
 
             internal Reading(SizeSource from, VisionWindowSource paint, string folder, CancellationToken stop)
             {
                 stop.ThrowIfCancellationRequested();
                 if (!from.ByFile)
                 {
-                    Value = ReadSelection(from.editor, from.editorSite, out var site);
+                    value = ReadSelection(from.editor, from.editorSite, out var site);
                     Route = new SizeSource(site, null);
                     return;
                 }
@@ -62,11 +62,24 @@ internal sealed partial class ReplayAppSurface
                 if (lookup == null) throw new Problem("Choose separate windows for the file and size list.");
                 item = SearchInput.Read(lookup, paint, stop, from.fileSite, null, from.editorSite);
                 Order = item.SizeOrder(lookup, paint);
-                if (Order != null) return;
-                Value = PaintScale.Requested(item.Value);
-                if (Value.IsEmpty)
-                    throw new Problem($"Expected a pixel size beside the file code on line {item.AnswerLine}, such as 320 × 180 px.");
+                if (item.OrderPending) return;
+                value = PaintScale.Requested(item.Value);
                 Route = new SizeSource(item.History, item.Source);
+            }
+
+            // A learned first/last order can be wrong for this list. Keep
+            // the exact witnesses for a correction, never try the other row.
+            internal string CheckSize(Size canvas, out ReplayCalculation scale)
+            {
+                scale = null;
+                if (item?.OrderPending == true)
+                    return "Several sizes for this code. Choose Teach code order and show the first or last size in the list.";
+                if (value.IsEmpty)
+                    return $"Expected a pixel size beside the file code on line {item.AnswerLine}, such as 320 × 180 px.";
+                if (value == canvas) return "Paint already matches the selected size. No resize needed.";
+                scale = PaintScale.Fit(canvas, value);
+                return scale == null ?
+                    "Both sides must use the same whole percentage from 10% to 800%. Check the aspect ratio and pixel sizes." : null;
             }
 
             internal void Check(VisionWindowSource paint, string folder, CancellationToken stop)
@@ -74,7 +87,7 @@ internal sealed partial class ReplayAppSurface
                 stop.ThrowIfCancellationRequested();
                 if (lookup == null)
                 {
-                    if (ReadSelection(Route.editor, Route.editorSite, out _) != Value)
+                    if (ReadSelection(Route.editor, Route.editorSite, out _) != value)
                         throw new Problem("The selected size changed. Preview the new size first.");
                     return;
                 }

@@ -127,6 +127,8 @@ In the Windows draft, select one file such as `Q-75.txt` in Explorer. Open a siz
 4. Choose **Preview size** after teaching. You can select a different file first. Check the new line, original dimensions and proposed percentage. **Resize once** uses the [same limits as a selected size](#resize-from-selected-text). Check the result in Paint. Use Undo there to revert it. Replay never saves the image.
 5. Select another file in the same folder view. **Tasks → Next size** checks the same editor tab, reads the current canvas and proposes a new percentage. Choosing another item after preview requires a fresh preview, even if its code matches.
 
+**Wrong row?** If the code repeats, use **Correct code order** before resizing. You can also correct an order that led to incompatible dimensions. This cancels the previous preview. After **Ready**, drag across the complete size at the other end of the matching rows. Showing the same row keeps the existing order. Choose **Preview size** and check the new dimensions before approving. The correction also applies to **File status**.
+
 The order and the percentage are separate lessons. For example, after a verified **25%** resize, choose **Save ÷ 4**. With **36** selected in a different document, **Tasks → Selected number** can now find **9** in another editor.
 
 ### Resize from selected text

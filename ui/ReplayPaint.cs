@@ -91,6 +91,7 @@ internal sealed partial class ReplayAppSurface
 
         internal readonly ReplayCalculation Rule, Basis;
         readonly SizeSource.Reading request;
+        internal RepeatSearch Correction => request?.Order;
         internal bool FromSelection => request != null;
         internal string Steps => request == null ? "Resize and skew → linked percentages → check canvas size" :
             request.Description + " → resize → check canvas size";
@@ -103,19 +104,12 @@ internal sealed partial class ReplayAppSurface
         internal string Goal => $"{result.Width} × {result.Height} px";
         internal string Summary => $"{original.Width} × {original.Height} → {Goal}  ·  {Rule.ScalePercent}%";
 
-        PaintScale(View view, ReplayCalculation rule, SizeSource.Reading requested = null)
+        PaintScale(View view, ReplayCalculation basis, SizeSource.Reading requested = null, ReplayCalculation fitted = null)
         {
-            Basis = rule;
+            Basis = basis;
             original = view.Size;
             request = requested;
-            if (request != null)
-            {
-                var size = request.Value;
-                if (size == original) throw new Problem("Paint already matches the selected size. No resize needed.");
-                rule = Fit(original, size) ??
-                    throw new Problem("Both sides must use the same whole percentage from 10% to 800%. Check the aspect ratio and pixel sizes.");
-            }
-            Rule = rule;
+            Rule = request == null ? basis : fitted;
             result = Scale(original, Rule);
             if (result.IsEmpty) throw new Problem("Use an exact scale with whole pixels. Each side must fit 8,192 px and both images must fit 16 MP.");
             root = Identity(view.Root);
@@ -352,13 +346,15 @@ internal sealed partial class ReplayAppSurface
                     {
                         if (view.Dialog != null) throw new Problem("Close the Paint dialog first, then preview the whole canvas.");
                         var selected = request == null ? null : new SizeSource.Reading(request, source, folder, stop);
-                        if (selected?.Order != null)
+                        ReplayCalculation fitted = null;
+                        if (selected?.CheckSize(view.Size, out fitted) is string issue)
                         {
-                            PendingOrder = selected.Order;
-                            Status = "Several sizes for this code. Choose Teach code order and show the first or last size in the list.";
+                            PendingOrder = selected.Order ?? throw new Problem(issue);
+                            Status = PendingOrder.Plan.Choice?.CodeLast != null ?
+                                $"{selected.Description}. {issue} Use Correct code order to show the other row." : issue;
                             return true;
                         }
-                        plan = new PaintScale(view, saved, selected);
+                        plan = new PaintScale(view, saved, selected, fitted);
                         Status = "Checking the canvas dimensions again…";
                     }
                     return false;

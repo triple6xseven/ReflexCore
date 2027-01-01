@@ -225,6 +225,16 @@ public sealed partial class StudioWindow
                 repeatSearch = desk.Button("Check again", () =>
                 {
                     var recent = recentLookup;
+                    if (appPreview?.Paint?.Correction is { } correction)
+                    {
+                        if (!desk.CanSwitch || !InApps || !appReady || !appPreview.Fits(null, SelectedApp) ||
+                            !correction.Fits(correction.Destination.Window)) return;
+                        // Teaching is a new task. Drop the pending resize
+                        // before binding the editor, even if teaching fails.
+                        ClearAppPreview();
+                        SelectBoundWindow(correction.Destination.Window);
+                        recent = correction;
+                    }
                     if (recent == null || !recent.Fits(SelectedApp)) return;
                     if (recent.SizeCanvas != null)
                     {
@@ -956,11 +966,14 @@ public sealed partial class StudioWindow
                 {
                     bool choose = recentLookup.Correctable != null;
                     teachMatch.Visibility = Visibility.Collapsed;
-                    repeatSearch.Content = choose ? "Teach code order" : "Preview size";
-                    repeatSearch.ToolTip = choose ? "Wait for Ready, then drag over the full first or last size in this list." :
-                        "Read the current file, list and Paint canvas again. No resize until you approve.";
+                    if (choose) ShowSizeOrder(recentLookup);
+                    else
+                    {
+                        repeatSearch.Content = "Preview size";
+                        repeatSearch.ToolTip = "Read the current file, list and Paint canvas again. No resize until you approve.";
+                    }
                     routeDetail.Text = "Explorer code → size list → Paint";
-                    actionHint.Text = choose ? "Show a size in the list." : "Check the new size first.";
+                    actionHint.Text = choose ? "Order also applies to File status." : "Check the new size first.";
                 }
                 else if (appPreview?.Example is { } pair)
                 {
@@ -994,6 +1007,13 @@ public sealed partial class StudioWindow
                     routeDetail.Visibility = cancelDocument.Visibility = Visibility.Visible;
                     lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility = keepClear.Visibility = Visibility.Collapsed;
                     applyApp.Content = "Resize once";
+                    if (scale.Correction is { } order)
+                    {
+                        ShowSizeOrder(order);
+                        repeatSearch.IsEnabled = canReview && order.Fits(order.Destination.Window);
+                        repeatSearch.Visibility = Visibility.Visible;
+                        actionHint.Text = "Changing the order also updates File status.";
+                    }
                 }
                 else if (PaintSelected && skill == null && !searching && calculation?.ScalePercent > 0)
                 {

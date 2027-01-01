@@ -117,6 +117,26 @@ RX-913 | ???
 
 **Teach directly in the list.** Use a fresh profile and a **648 × 324** canvas. Choose **Size by file** with **Q-75** selected. Change to **Batch B-43** before clicking **Teach code order**. Expect the changed input to stop the lesson. Request the same task again with **Batch B-43**. Show only **81 × 40** on line 3 without the unit. No order should be saved. Retry with **324 × 162 px** on line 6. Check **Last exact code**. Select **Q-75** before **Preview size**. Expect line 5 and **25%**, without picking windows again. Approve once. Read **162 × 81** independently and choose **Save ÷ 4**. Use **Tasks → Selected number** on **36** in another window to find **9** in a third document. Check the selected range and undo the resize.
 
+### Correct a size in place
+
+Start **ManualWindows** with an empty lesson profile, a blank **162 × 81** Paint canvas and the Explorer names above. Use this Notepad document.
+
+```text
+10 x 324x162 px
+Box 324x162 px
+324x162 px × 10
+Q-75 | 648 × 324 px
+B-43 | 81 × 40 px
+486 × 243 px | Q-75
+B-43 | 324 × 162 px
+RX-913 | 162 × 81 px
+```
+
+1. Select just `324x162 px` on each of the first three lines for **Size from text**. Only line 2 should offer a preview. Cancel it.
+2. Use **Size by file** with **Q-75** and teach the size on line 4. Select **Batch B-43** and choose **Preview size**. Line 5 has the wrong aspect ratio. Choose **Correct code order**, wait for **Ready**, then drag over the whole size on line 7. Check **Last exact code** and the unchanged canvas. Preview again and approve once. Expect **324 × 162**. Decline to save the scale.
+3. Use **Next size** on **Q-75**. Expect line 6 and **150%**. Choose **Correct code order**. After **Ready** show the same row. The order should stay unchanged and the old approval should be unavailable. Retry with line 4. Check **First exact code** and preview again. Approve **200%** once. Check **648 × 324** independently.
+4. With **RX-913** check line 8, **25%** and no correction button. Cancel and undo both changes in Paint.
+
 ## Resize from selected text
 
 Use **ManualWindows**, a blank **270 × 135** Paint canvas and two Notepad windows. In the first put **35**. In the other put **324 × 162 px**, **324x161**, **540x270**, **162x81**, **420**, **42.5** and **42** on separate lines.

@@ -613,6 +613,16 @@ try {
         if ($hit.Item1 -ne 2 -or $hit.Item3 -ne 4 -or !$targetSize.Equals([Drawing.Size]::new(162,81))) {
             throw 'Lost the demonstrated code order or misread the Paint size.'
         }
+        # A resize correction changes the shared code order only when the
+        # opposite complete value is demonstrated. A duplicate on its own
+        # cannot reverse the stored choice.
+        $changeSize = Invoke-ReplayMember $sizeList ReviewHistory
+        if ($false -ne (Invoke-ReplayMember $changeSize SizeCorrection @($sizes,'Q-75',$sizes.IndexOf('648x324'),7)) -or
+            $null -ne (Invoke-ReplayMember $changeSize SizeCorrection @($sizes,'Q-75',$sizes.IndexOf('162x81 px'),9)) -or
+            $null -ne (Invoke-ReplayMember $changeSize SizeCorrection @($sizes,'Q-75',$sizes.LastIndexOf('648x324'),7)) -or
+            $null -ne (Invoke-ReplayMember $changeSize SizeCorrection @('Q-75 | 648x324','Q-75',7,7))) {
+            throw 'Accepted an unchanged, wrong-case or unique size as a correction, or missed the opposite row.'
+        }
         $sizeOrder = From-FileCode 'Find file status' $lastChoice
         $sizeKeys = "20x10 | 600x300 px`n20x10 | 404x202`n300x150 | 20x10"
         if ($false -ne (Invoke-ReplayMember $sizeOrder SizeCorrection @($sizeKeys,'20x10',8,10)) -or
@@ -642,6 +652,12 @@ try {
             (Invoke-ReplayMember $initial ChoiceCurrent @($dir))) { throw 'A code correction leaked, went stale or matched a decoy.' }
         $firstCode = Invoke-ReplayMember $pref ChangeCode @($savedCode,$false)
         $strict = Invoke-ReplayMember $lookup WithChoice @($firstCode)
+        $revisedSize = Invoke-ReplayMember $sizeList WithChoice @($firstCode)
+        if ((Invoke-ReplayMember $sizeList ChoiceCurrent @($dir)) -or
+            (Invoke-ReplayMember $revisedSize LocateReference @($sizes,'Q-75')).Item3 -ne 2 -or
+            (Invoke-ReplayMember $revisedSize LocateReference @($rows,'B-43')).Item3 -ne 1) {
+            throw 'A corrected order did not replace the old choice for new size and status requests.'
+        }
         if ((Invoke-ReplayMember $strict LocateValue @($codes,'RX-913')).Item3 -ne 1 -or !$firstCode.Last) {
             throw 'Reversing code order changed the general direction.'
         }

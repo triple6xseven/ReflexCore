@@ -666,7 +666,9 @@ internal sealed class ReplayAppRun : IDisposable
                 firstDocument = null;
                 progressAt = now;
                 Status = answerExample != null ? "Ready · Drag over the answer beside the first or last copy of the key." :
-                    repeat?.SizeCanvas != null ? "Ready · Drag over the full size next to the first or last exact code." :
+                    repeat?.SizeCanvas != null ? (textPlan.Choice?.CodeLast is bool last ?
+                        $"Ready · Drag over the full size beside the {(last ? "first" : "last")} exact code to change the order." :
+                        "Ready · Drag over the full size next to the first or last exact code.") :
                     CorrectingMatch ? document.CorrectionHint :
                     textPlan.Request.TeachLink ? "Ready · Drag over the reference code on the matching line." :
                     textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
@@ -684,7 +686,9 @@ internal sealed class ReplayAppRun : IDisposable
             {
                 if (CorrectingMatch) NextSearch = repeat;
                 if (repeat?.SizeCanvas != null)
-                    return End("Select a complete pixel size beside the first or last exact code. No preference saved.");
+                    return End(textPlan.Choice?.CodeLast != null ?
+                        "Select the full size on the other matching row. Order unchanged." :
+                        "Select a complete pixel size beside the first or last exact code. No preference saved.");
                 return End(CorrectingMatch ? "Choose a different first or last match. Exact codes need two complete copies. Nothing learned." :
                     "Choose the first or last copy of a repeated word or standalone number.");
             }

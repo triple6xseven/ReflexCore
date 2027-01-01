@@ -211,12 +211,12 @@ internal sealed partial class ReplayAppSurface
         internal readonly SearchSite Source, Index, History;
         readonly SearchInput origin;
         readonly byte[] fingerprint, historyFingerprint;
-        readonly int matches, line, historyLine;
+        readonly int matches, line, historyLine, historyCount;
         internal int AnswerLine => historyLine;
         internal bool OrderPending => History != null && Value == null;
 
         internal RepeatSearch SizeOrder(ReplayTextPlan plan, VisionWindowSource canvas) =>
-            OrderPending && plan.Request.Status && plan.Request.From == ReplayTextRequest.Input.ExplorerCode ?
+            historyCount > 1 && plan.Request.Status && plan.Request.From == ReplayTextRequest.Input.ExplorerCode ?
                 new RepeatSearch(plan.ReviewHistory(), origin, History, "Which size?", false,
                     correctable: new Document.Match(historyFingerprint, origin), sizeCanvas: canvas) : null;
 
@@ -238,12 +238,13 @@ internal sealed partial class ReplayAppSurface
             this.line = line;
         }
 
-        SearchInput(SearchInput record, SearchSite history, string text, string answer, int atLine)
+        SearchInput(SearchInput record, SearchSite history, string text, string answer, int atLine, int count)
             : this(answer, record.Index, record.fingerprint, record.origin ?? record, record.matches, record.line)
         {
             History = history;
             historyFingerprint = Document.Fingerprint(text);
             historyLine = atLine;
+            historyCount = count;
         }
 
         internal string Route(ReplayTextPlan plan)
@@ -316,9 +317,9 @@ internal sealed partial class ReplayAppSurface
                 "No matching code in the chosen list. Nothing selected." : "No matching record in the history. Nothing selected.",
                 record.Source, site);
             // No value may reach the guide until the user teaches an order.
-            if (plan.NeedsOrder(count)) return new SearchInput(record, site, text, null, 0);
+            if (plan.NeedsOrder(count)) return new SearchInput(record, site, text, null, 0, count);
             var answer = plan.ResultRange(text, record.Value, count, at);
-            return new SearchInput(record, site, text, text.Substring(answer.Start, answer.Length), line);
+            return new SearchInput(record, site, text, text.Substring(answer.Start, answer.Length), line, count);
         }
 
         static SearchInput ReadRecord(ReplayTextPlan plan, SearchInput origin, VisionWindowSource index,
