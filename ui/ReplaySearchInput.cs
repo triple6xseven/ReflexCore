@@ -12,30 +12,66 @@ namespace ReflexCore.Studio;
 
 internal sealed partial class ReplayAppSurface
 {
+    // A repeat keeps just the three UI identities and the learned plan.
+    // No original term, document, range or approval can flow into a repeat.
+    internal sealed class SearchSite
+    {
+        readonly VisionWindowSource window;
+        readonly int[] control, tab;
+
+        internal SearchSite(VisionWindowSource window, AutomationElement edit, AutomationElement root, SearchSite expected)
+        {
+            this.window = window;
+            control = Identity(edit);
+            tab = root == null ? Array.Empty<int>() : Document.ActiveTab(root);
+            if (expected != null && !Same(expected))
+                throw new Document.Problem("A window, tab or control changed. Choose the windows again.");
+        }
+
+        internal bool In(VisionWindowSource target) => window.SameWindow(target);
+        internal bool Same(SearchSite other) => other != null && In(other.window) &&
+            control.SequenceEqual(other.control) && tab.SequenceEqual(other.tab);
+        internal bool OnTab(AutomationElement root) => tab.SequenceEqual(Document.ActiveTab(root));
+    }
+
+    internal sealed class RepeatSearch
+    {
+        readonly Stopwatch age = Stopwatch.StartNew();
+        internal readonly ReplayTextPlan Plan;
+        internal readonly SearchSite Source, Index, Destination;
+        internal readonly string Summary, Route;
+
+        internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary)
+        {
+            if (plan.Request.Term != null || plan.Request.Source == null || plan.Teaching)
+                throw new ArgumentException("Only a live source can be checked again.");
+            Plan = plan;
+            Source = input.Source;
+            Index = input.Index;
+            Destination = destination;
+            Summary = summary;
+            Route = input.Route(plan);
+        }
+
+        internal bool Fits(VisionWindowSource target) => age.ElapsedMilliseconds < 60000 && Destination.In(target);
+    }
+
     // One transient, typed input for a document search. The source is read
     // without activating it. Neither its value nor its identity is a lesson.
     internal sealed class SearchInput
     {
         internal readonly string Value;
-        readonly VisionWindowSource owner, content;
-        readonly int[] control, tab;
+        internal readonly SearchSite Source, Index;
         readonly SearchInput origin;
         readonly byte[] fingerprint;
         readonly int matches, line;
 
-        SearchInput(string value, VisionWindowSource owner = null, VisionWindowSource content = null,
-            int[] control = null, int[] tab = null)
-        {
-            Value = value;
-            this.owner = owner;
-            this.content = content;
-            this.control = control;
-            this.tab = tab;
-        }
+        SearchInput(string value, SearchSite source = null) { Value = value; Source = source; }
 
-        SearchInput(string key, VisionWindowSource through, int[] control, int[] tab, byte[] digest,
-            SearchInput origin, int matches, int line) : this(key, through, through, control, tab)
+        SearchInput(string key, SearchSite index, byte[] digest,
+            SearchInput origin, int matches, int line) : this(key, origin.Source)
         {
+            Index = index;
             this.origin = origin;
             fingerprint = digest;
             this.matches = matches;
@@ -51,42 +87,41 @@ internal sealed partial class ReplayAppSurface
                 ReplayTextRequest.Input.Selection => $"Selection · {ReplayTake.Count(n, "character")}",
                 _ => origin == null ? "Document" : "Query"
             };
-            if (origin == null) return owner == null ? start : start + " → Editor";
+            if (origin == null) return Source == null ? start : start + " → Editor";
             return $"{start} → {(plan.Last ? "last" : "first")} of {matches} · line {line} → exact {plan.Choice.Field} key";
         }
 
         internal bool Same(SearchInput other) => SameOrigin(other) && Value == other.Value &&
             (origin == null || origin.Value == other.origin.Value);
         internal bool SameOrigin(SearchInput other) => other != null &&
-            (origin == null ? other.origin == null :
-                origin.SameOrigin(other.origin) && fingerprint.SequenceEqual(other.fingerprint)) &&
-            (owner == null ? other.owner == null : owner.SameWindow(other.owner) && content.SameWindow(other.content) &&
-                control.SequenceEqual(other.control) && tab.SequenceEqual(other.tab));
+            (Source == null ? other.Source == null : Source.Same(other.Source)) &&
+            (Index == null ? other.Index == null : Index.Same(other.Index) && fingerprint.SequenceEqual(other.fingerprint));
 
-        internal static SearchInput Read(ReplayTextPlan plan, VisionWindowSource destination, CancellationToken stop)
+        internal static SearchInput Read(ReplayTextPlan plan, VisionWindowSource destination, CancellationToken stop,
+            SearchSite sourceSite, SearchSite indexSite)
         {
             var request = plan.Request;
-            if (!request.Trace) return ReadSource(request, destination);
+            if (!request.Trace) return ReadSource(request, destination, sourceSite);
             var index = request.Through;
             var field = plan.Choice?.Field ?? ReplayField.None;
             if (field == ReplayField.None) throw new Document.Problem("Use Teach key to show a reference number first.");
             if (index == null || index.SameWindow(destination) || index.SameWindow(request.Source))
                 throw new Document.Problem("Choose a separate lookup document and destination.");
-            var origin = ReadSource(request, destination);
+            var origin = ReadSource(request, destination, sourceSite);
             stop.ThrowIfCancellationRequested();
             var client = Geometry(index, out _);
             var (root, edit, provider) = Document.Editor(index, client);
+            var site = new SearchSite(index, edit, root, indexSite);
             var text = Document.ReadText(provider.DocumentRange);
             var (count, at, line) = plan.LocateValue(text, origin.Value);
             if (count == 0) throw new Document.Problem("No matches in the lookup document. Nothing selected.");
             string key = ReplayReference.Resolve(text, at, origin.Value.Length, field);
             if (key == null)
                 throw new Document.Problem($"No single usable {field} reference on line {line}. Nothing selected.");
-            return new SearchInput(key, index, Identity(edit), Document.ActiveTab(root),
-                Document.Fingerprint(text), origin, count, line);
+            return new SearchInput(key, site, Document.Fingerprint(text), origin, count, line);
         }
 
-        static SearchInput ReadSource(ReplayTextRequest request, VisionWindowSource destination)
+        static SearchInput ReadSource(ReplayTextRequest request, VisionWindowSource destination, SearchSite expected)
         {
             if (request.From == ReplayTextRequest.Input.Literal) return new SearchInput(request.Term);
             var source = request.Source;
@@ -96,6 +131,7 @@ internal sealed partial class ReplayAppSurface
             if (request.From == ReplayTextRequest.Input.Selection)
             {
                 var (root, edit, provider) = Document.Editor(source, client);
+                var site = new SearchSite(source, edit, root, expected);
                 var selection = provider.GetSelection();
                 if (selection.Length != 1 || !selection[0].GetBoundingRectangles().Any(r =>
                     !r.IsEmpty && r.Width > 0 && r.Height > 0 && edit.Current.BoundingRectangle.IntersectsWith(r)))
@@ -103,7 +139,7 @@ internal sealed partial class ReplayAppSurface
                 string term = selection[0].GetText(97);
                 if (!ReplayTextRequest.Literal(term))
                     throw new Document.Problem("Select a single phrase of 1–96 characters, without quotes or outer spaces.");
-                return new SearchInput(term, source, source, Identity(edit), Document.ActiveTab(root));
+                return new SearchInput(term, site);
             }
 
             var app = ReplayTarget.FrameContent(source) ?? source;
@@ -120,10 +156,11 @@ internal sealed partial class ReplayAppSurface
                 bounds.Width <= 0 || bounds.Height <= 0 ||
                 !new Rect(client.X, client.Y, client.Width, client.Height).IntersectsWith(bounds))
                 throw new Document.Problem("The Calculator display is not visible.");
+            var screen = new SearchSite(app, result, null, expected);
             string number = DisplayNumber(info.Name);
             if (number == null)
                 throw new Document.Problem("Use a nonnegative integer on the English or Russian Calculator display. No separators.");
-            return new SearchInput(number, source, app, Identity(result), Array.Empty<int>());
+            return new SearchInput(number, screen);
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]

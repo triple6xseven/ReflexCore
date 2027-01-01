@@ -58,9 +58,11 @@ Keep the last-match and whole-word lessons. In one Notepad window put each of `7
    | сумма 144 Партия № RX-913 | RX-913 shipped |
    | Партия J-8 сумма 1440 | RX-913-A ignore |
    | Сумма 38 Партия 414 Партия 704 | rx-913 ignore |
+   | Сумма 72 Партия RX-44 | RX-44 picked up |
 
 3. Compute 12 squared in Calculator. Ask **Trace calculator result** and choose the journal followed by the shipment log. Expect line 2 in both documents. Approve once. Check the selection in the shipment log and the unchanged caret in the journal.
-4. Ask **Trace “38”**. Expect an ambiguous reference on line 4. The shipment selection should stay unchanged.
+4. Within a minute divide by two in Calculator. Click **Check again**. Expect a new preview for line 5 in both documents. Only after approval should the shipment selection change to RX-44.
+5. Switch the journal tab. Click **Check again**. Expect Replay to ask for fresh window choices. Return to the journal and ask **Trace “38”**. Expect an ambiguous reference on line 4. In both cases the shipment selection should stay unchanged.
 
 ## Ask for a suggestion
 

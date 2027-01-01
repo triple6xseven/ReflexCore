@@ -431,7 +431,7 @@ public sealed partial class StudioWindow
             {
                 CancelAppRequest();
                 if (InPicker) pickerCancelled = true;
-                if (appPreview != null || appStart != null)
+                if (appPreview != null || appStart != null || recentLookup != null)
                 {
                     bool extending = appStart != null;
                     ClearAppPreview();

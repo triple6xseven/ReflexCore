@@ -65,4 +65,16 @@ internal sealed partial class ReplayTarget
         var current = VisionFrameSession.Bind(source.Pid, source.Window, label);
         return source.SameWindow(current) ? AppChoice(current) : null;
     }
+
+    // For two windows of the same editor, give the operator a visual cue
+    // without inspecting either title. Only the original window ID binds.
+    internal static string RelativePosition(VisionWindowSource item, VisionWindowSource other)
+    {
+        if (item.Pid != other.Pid || item.SameWindow(other) ||
+            !GetWindowRect(item.Window, out var a) || !GetWindowRect(other.Window, out var b)) return "";
+        long dx = (long)a.Left + a.Right - b.Left - b.Right;
+        long dy = (long)a.Top + a.Bottom - b.Top - b.Bottom;
+        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) < 32) return "";
+        return Math.Abs(dx) >= Math.Abs(dy) ? (dx < 0 ? "Left" : "Right") : (dy < 0 ? "Upper" : "Lower");
+    }
 }

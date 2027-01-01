@@ -18,7 +18,8 @@ internal sealed partial class ReplayAppSurface
     internal sealed class Document
     {
         const int Limit = 128 * 1024;
-        readonly int[] root, editor, tab;
+        readonly int[] root;
+        readonly SearchSite destination;
         readonly uint dpi;
         readonly Rectangle client;
         readonly Rect bounds;
@@ -34,6 +35,7 @@ internal sealed partial class ReplayAppSurface
         internal string Summary => count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
             $"{(Plan.Last ? "Last" : "First")} of {count} · line {line}";
         internal string Route => input.Route(Plan);
+        internal RepeatSearch Repeat() => Plan.Request.Source == null ? null : new RepeatSearch(Plan, input, destination, Summary);
         internal string PreviewText => (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {Plan.Description}. " +
             (CanShow ? "Show match selects text without editing." : !Plan.CountOnly && count != 0 ? "Already selected." : "Read only.");
 
@@ -99,14 +101,13 @@ internal sealed partial class ReplayAppSurface
             throw new Problem("Windows could not locate the exact text range. No selection sent.");
         }
 
-        Document(ReplayTextPlan plan, SearchInput input, int[] rootId, int[] editorId, int[] selectedTab, Rectangle client, uint dpi, Rect bounds,
+        Document(ReplayTextPlan plan, SearchInput input, int[] rootId, SearchSite site, Rectangle client, uint dpi, Rect bounds,
                  string value, TextPattern provider, TextPatternRange full)
         {
             Plan = plan;
             this.input = input;
             root = rootId;
-            editor = editorId;
-            tab = selectedTab;
+            destination = site;
             this.client = client;
             this.dpi = dpi;
             this.bounds = bounds;
@@ -148,7 +149,7 @@ internal sealed partial class ReplayAppSurface
         internal bool Same(Document other) => SameTarget(other) && input.Same(other.input);
         bool SameTarget(Document other) => other != null && Plan == other.Plan && dpi == other.dpi &&
             client == other.client && bounds == other.bounds && root.SequenceEqual(other.root) &&
-            editor.SequenceEqual(other.editor) && tab.SequenceEqual(other.tab) && digest.SequenceEqual(other.digest);
+            destination.Same(other.destination) && digest.SequenceEqual(other.digest);
 
         internal bool SameSelection(Document other) => other != null && selectionStart == other.selectionStart &&
             selectionLength == other.selectionLength;
@@ -197,20 +198,24 @@ internal sealed partial class ReplayAppSurface
         }
 
         internal static Document Read(VisionWindowSource source, ReplayTextPlan plan, CancellationToken stop,
-                                      Document approved = null, uint mark = 0, Action dispatching = null)
+                                      Document approved = null, uint mark = 0, Action dispatching = null, RepeatSearch repeat = null)
         {
             using var pixels = new ReplayTarget.Physical();
-            var input = SearchInput.Read(plan, source, stop);
+            if (repeat != null && (!repeat.Fits(source) || repeat.Plan != plan || approved != null))
+                throw new Problem("The previous search expired. Choose the windows again.");
+            var input = SearchInput.Read(plan, source, stop, repeat?.Source ?? approved?.input.Source,
+                repeat?.Index ?? approved?.input.Index);
             if (approved != null && !approved.input.SameOrigin(input))
                 throw new Problem("The source window, control or tab changed. Choose it again.");
             stop.ThrowIfCancellationRequested();
             var client = Geometry(source, out uint dpi);
             var (root, edit, provider) = Editor(source, client);
+            var site = new SearchSite(source, edit, root, repeat?.Destination ?? approved?.destination);
             var bounds = edit.Current.BoundingRectangle;
             stop.ThrowIfCancellationRequested();
             var full = provider.DocumentRange;
             var value = ReadText(full);
-            var current = new Document(plan, input, Identity(root), Identity(edit), ActiveTab(root), client, dpi, bounds, value, provider, full);
+            var current = new Document(plan, input, Identity(root), site, client, dpi, bounds, value, provider, full);
             if (approved == null) return current;
             if (dispatching == null || !approved.CanShow || !approved.SameTarget(current)) return null;
             // A new value in the same source can only become a new preview.
@@ -223,10 +228,10 @@ internal sealed partial class ReplayAppSurface
                 ControlWindow.InputMark() == mark && ReplayTarget.AppFocus(source, ReplayTarget.Front) &&
                 ReplayTarget.SurfaceAt(source.Window, source.Pid, point) != 0;
             if (!Ready() || edit.Current.IsPassword || edit.Current.IsOffscreen || edit.Current.BoundingRectangle != bounds ||
-                Geometry(source, out uint now) != client || dpi != now || !current.tab.SequenceEqual(ActiveTab(root)) ||
+                Geometry(source, out uint now) != client || dpi != now || !site.OnTab(root) ||
                 ReadText(provider.DocumentRange) != value ||
                 !IsMatch(provider.DocumentRange, range, value, current.offset, input.Value.Length) ||
-                !input.Same(SearchInput.Read(plan, source, stop)) || !Ready()) return null;
+                !input.Same(SearchInput.Read(plan, source, stop, input.Source, input.Index)) || !Ready()) return null;
 
             // Both calls affect selection or view only. Never type, replace,
             // copy or paste. A changed input mark cancels the optional reveal.

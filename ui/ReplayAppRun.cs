@@ -138,6 +138,8 @@ internal sealed class ReplayAppRun : IDisposable
         ReplayAppPlan.ResultCheck.For(permission?.Plan) : null;
     readonly ReplayAppPlan.ResultCheck recheck;
     readonly ReplayTextPlan textPlan;
+    readonly ReplayAppSurface.RepeatSearch repeat;
+    internal ReplayAppSurface.RepeatSearch NextSearch { get; private set; }
     ReplayAppSurface.Document firstDocument, beforeSelection;
     ReplayStep selectionEnd;
     internal bool ReadingDocument => textPlan != null;
@@ -171,7 +173,8 @@ internal sealed class ReplayAppRun : IDisposable
     internal ReplayAppRun(ReplayAppMode mode, VisionWindowSource source,
                           ReplayAppLesson lesson, ReplayAppPreview preview, string folder,
                           ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start,
-                          ReplayAppPlan.ResultCheck recheck = null, ReplayTextPlan text = null)
+                          ReplayAppPlan.ResultCheck recheck = null, ReplayTextPlan text = null,
+                          ReplayAppSurface.RepeatSearch repeat = null)
     {
         Mode = mode;
         Source = source;
@@ -183,6 +186,7 @@ internal sealed class ReplayAppRun : IDisposable
         prior = mode is ReplayAppMode.Extend or ReplayAppMode.Preview ? start : null;
         permission = mode == ReplayAppMode.Apply ? preview : null;
         textPlan = permission?.Document?.Plan ?? text;
+        this.repeat = mode == ReplayAppMode.Preview ? repeat : null;
         this.folder = folder;
         Status = ReadingDocument ? textPlan.Request.Source == null ? "Checking the text in the selected editor…" :
             "Checking the source and searching the chosen editor…" :
@@ -394,7 +398,8 @@ internal sealed class ReplayAppRun : IDisposable
                             observed == permission.Plan.Start || FollowUp != null ? permission : null);
                     return ok ? new Reading() : null;
                 }
-                if (ReadingDocument) return new Reading { Document = ReplayAppSurface.Document.Read(Source, textPlan, token) };
+                if (ReadingDocument)
+                    return new Reading { Document = ReplayAppSurface.Document.Read(Source, textPlan, token, repeat: repeat) };
                 if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source) };
                 var controls = ByTabPosition ? ReplayAppSurface.ReadTabEdges(Source, token) :
                     ReplayAppSurface.Read(Source, token);
@@ -532,6 +537,7 @@ internal sealed class ReplayAppRun : IDisposable
             Learned = true;
             return true;
         }
+        if (sent || !document.CanShow) NextSearch = document.Repeat();
         if (sent)
         {
             Verified = true;
