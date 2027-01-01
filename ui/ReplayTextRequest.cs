@@ -140,6 +140,18 @@ internal sealed partial class ReplayTextPlan
     internal ReplayTextPlan WithChoice(ReplayMatchChoice choice) => new(Request, matchCase, whole, evidence, choice);
     internal ReplayTextPlan Follow(VisionWindowSource journal, ReplayMatchChoice saved) =>
         new(Request.Follow(journal), matchCase, whole, evidence, saved);
+
+    // Keep the learned lookup and its exact journal. Only the live input
+    // changes. A literal or a demonstration must start a separate request.
+    internal ReplayTextPlan ChangeInput(ReplayTextRequest.Input kind, VisionWindowSource picked)
+    {
+        if (!Request.Trace || Request.Source == null || Request.Through == null || picked == null ||
+            picked.SameWindow(Request.Source) || picked.SameWindow(Request.Through) ||
+            kind == ReplayTextRequest.Input.Literal) return null;
+        var request = ReplayTextRequest.LiveLink(kind, false).Bind(picked).Bind(Request.Through);
+        return new ReplayTextPlan(request, matchCase, whole, evidence, Choice);
+    }
+
     internal bool ChoiceCurrent(string folder) => !Request.UsesChoice || Choice != null &&
         Choice.Same(new ReplayMatchStore(folder).Load());
 

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[New source](docs/REFLEXREPLAY.md#keep-the-documents-and-change-the-input)** lets you keep the same journal and history open while switching between a selected file, Calculator and a text selection. Each new lookup has its own preview.
+
 - **[Teach order](docs/REFLEXREPLAY.md#show-the-answer-beside-a-key)** lets you refine a single-record example when the next reference has several answers. Show the first or last answer once. The existing journal lookup stays in place.
 
 - **[Reuse a lookup with File Explorer](docs/REFLEXREPLAY.md#use-a-number-from-file-explorer)** in the Replay draft. Select one item and use the number in its displayed name. Tasks also offers Calculator and Selected text. Two demonstrated selections can transfer between these sources without opening the selected file.

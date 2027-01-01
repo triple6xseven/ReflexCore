@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Changing the input without choosing the editors again
+
+On Windows, a desktop agent chose a selected Explorer item, two Notepad windows and the reference and answer examples. **New source** changed the input to Calculator at 15. The unique example left two possible answers. The previous selection held until the agent demonstrated the last record. With fresh approvals Replay selected the expected text for Explorer (last of three, 9 characters), Calculator (last of two, 9) and a selection in a third Notepad window (one, 7). The three results matched independent checks of the selected text. Switching the journal to an empty tab blocked a new lookup. The picker closed at expiry. The 13 generated files retained their hashes.
+
+The two editors were chosen once for the first two results. The third followed a fresh request after the changed-tab check. Switching sources took a button and a menu choice. The test did not measure speed or discover the documents automatically.
+
 ## Refining a one-record demonstration
 
 In another supervised run, Explorer supplied 144. The desktop agent showed the journal key and the only shipment status. At 72, Replay found three exact records, left the original seven-character selection unchanged and offered **Teach order**. One additional drag demonstrated the last status, on the left of the key. With 15 from Calculator, Replay found the key on journal line 8. After approval, Notepad exposed exactly the nine-character status on the right of that key on line 7. The similar key on line 8 was skipped. All twelve generated files retained their hashes. This is a single [rule refinement exercise](../tests/replay_apps/README.md#refine-a-single-answer). It measures neither accuracy on a population nor neural training.

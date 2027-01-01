@@ -63,7 +63,8 @@ public sealed partial class StudioWindow
             readonly TextBlock windowHint = Detail("Select an app window…", 13);
             Button teachApp, teachPair, teachTabEdge, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
             Button extendApp, cancelDocument, repeatSearch, teachMatch, forgetMatch, teachField, forgetField;
-            Button teachAnswer, forgetAnswer;
+            Button teachAnswer, forgetAnswer, changeInput;
+            ContextMenu inputMenu;
             DockPanel matchRow;
             readonly TextBlock matchDetail = Detail("", 12);
             ReplayMatchChoice matchChoice;
@@ -192,10 +193,12 @@ public sealed partial class StudioWindow
                     else RunApp(ReplayAppMode.Preview, recent.Plan.Request, recent);
                 }, true);
                 repeatSearch.ToolTip = "Read the current value and preview a fresh result. Available for one minute.";
+                changeInput = desk.Button("New source…", ChooseLookupInput);
+                changeInput.ToolTip = "Choose another Calculator, File Explorer or Notepad window. Keep both documents and preview a new answer.";
                 cancelDocument = desk.Button("Cancel", () => { ClearAppPreview(); RefreshApps(); });
                 teachAnswer = desk.Button("Teach answer", () => RunApp(ReplayAppMode.TeachAnswer));
                 teachAnswer.ToolTip = "After Ready, select the value beside the key in a two-column row. Only the choice of record is saved.";
-                Space(card, Row(actionHint, suggestApp, previewApp, teachAnswer, repeatSearch, cancelDocument, applyApp), 10);
+                Space(card, Row(actionHint, suggestApp, previewApp, teachAnswer, repeatSearch, changeInput, cancelDocument, applyApp), 10);
                 Space(appPane, desk.studio.LivingCard(card), 14);
                 AutomationProperties.SetLiveSetting(appStatus, AutomationLiveSetting.Polite);
                 appStatus.MinHeight = 38;
@@ -214,6 +217,7 @@ public sealed partial class StudioWindow
             }
             void ClearAppPreview()
             {
+                if (inputMenu != null) inputMenu.IsOpen = false;
                 resultCheck = null;
                 appExpiry.Stop();
                 if (appPreview == null && appStart == null && recentLookup == null) return;
@@ -313,10 +317,12 @@ public sealed partial class StudioWindow
             sealed class SearchLabels : System.Windows.Data.IValueConverter
             {
                 readonly VisionWindowSource[] windows;
-                SearchLabels(VisionWindowSource[] windows) => this.windows = windows;
-                public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture)
+                internal SearchLabels(VisionWindowSource[] windows) => this.windows = windows;
+                public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
+                    value is VisionWindowSource item ? Describe(item) : "";
+
+                internal string Describe(VisionWindowSource item)
                 {
-                    if (value is not VisionWindowSource item) return "";
                     var peers = windows.Where(w => w.Pid == item.Pid && !w.SameWindow(item)).Take(2).ToArray();
                     string hint = peers.Length == 1 ? ReplayTarget.RelativePosition(item, peers[0]) : "";
                     return hint.Length == 0 ? item.Label : $"{hint} · {item.Label}";
@@ -330,6 +336,50 @@ public sealed partial class StudioWindow
                     row.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding { Converter = new SearchLabels(windows) });
                     return new DataTemplate { VisualTree = row };
                 }
+            }
+
+            // Only list other windows. Don't read any values while the menu
+            // is open. The regular reader checks the actual app and control.
+            void ChooseLookupInput()
+            {
+                var previous = recentLookup;
+                if (!desk.CanSwitch || !InApps || previous?.CanChangeInput != true || !previous.Fits(SelectedApp)) return;
+                var menu = new ContextMenu { PlacementTarget = changeInput,
+                    Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                menu.Resources.MergedDictionaries.Add(desk.studio.Resources);
+                menu.SetResourceReference(StyleProperty, "HistoryMenu");
+                var choices = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).Where(w =>
+                    !previous.Source.In(w) && !previous.Index.In(w) && !previous.Destination.In(w)).ToArray();
+                var labels = new SearchLabels(choices);
+                foreach (var window in choices)
+                {
+                    ReplayTextRequest.Input kind;
+                    if (ReplayTarget.ExplorerCandidate(window)) kind = ReplayTextRequest.Input.ExplorerNumber;
+                    else if (window.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase))
+                        kind = ReplayTextRequest.Input.Calculator;
+                    else if (window.Label.StartsWith("Notepad ", StringComparison.OrdinalIgnoreCase))
+                        kind = ReplayTextRequest.Input.Selection;
+                    else continue;
+                    string label = (kind == ReplayTextRequest.Input.Selection ? "Selected text · " : "") + labels.Describe(window);
+                    var item = new MenuItem { Header = label };
+                    item.SetResourceReference(StyleProperty, "HistoryItem");
+                    AutomationProperties.SetName(item, label);
+                    item.Click += (_, _) =>
+                    {
+                        if (!desk.CanSwitch || !InApps || previous != recentLookup) return;
+                        var next = previous.ChangeInput(kind, window, SelectedApp);
+                        if (next != null) RunApp(ReplayAppMode.Preview, next.Plan.Request, next);
+                    };
+                    menu.Items.Add(item);
+                }
+                if (menu.Items.Count == 0)
+                {
+                    appStatus.Text = "Open another Calculator, File Explorer or Notepad window, then choose New source.";
+                    return;
+                }
+                inputMenu = menu;
+                menu.Closed += (_, _) => { if (inputMenu == menu) inputMenu = null; };
+                menu.IsOpen = true;
             }
 
             void ExcludeSource(ReplayTextRequest text)
@@ -523,6 +573,8 @@ public sealed partial class StudioWindow
                 repeatSearch.Content = following ? "Follow link" : "Check again";
                 repeatSearch.Visibility = recentLookup != null ? Visibility.Visible : Visibility.Collapsed;
                 repeatSearch.IsEnabled = selected && recentLookup?.Fits(SelectedApp) == true;
+                changeInput.Visibility = recentLookup?.CanChangeInput == true ? Visibility.Visible : Visibility.Collapsed;
+                changeInput.IsEnabled = repeatSearch.IsEnabled;
                 applyApp.Visibility = recentLookup == null && !needsOrder ? Visibility.Visible : Visibility.Collapsed;
                 cardTitle.Text = document?.Summary ?? recentLookup?.Summary ?? "Learned actions";
                 actionHint.Text = needsOrder ? "Show the first or last answer." :

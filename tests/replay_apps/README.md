@@ -69,6 +69,8 @@ Use the two sample columns below in separate Notepad windows. In a separate fold
 
 Use the same journal and a fresh lesson store. For the shipment log use the lines below. Show the 144 link and its only answer. Select 72 in Explorer and click **Check again**. Expect three exact records and **Teach order**. The previously selected text must remain unchanged. After **Ready**, show `picked up`. Display 15 in Calculator, add `Amount 15 | Batch 819` to the journal and start a fresh request with **Tasks → Calculator**. Approve once. Expect `delivered` alone, even though the answer switched columns.
 
+To try the shortcut, include the 15 row before starting. After the first demonstration of `shipped`, use **New source…** to choose Calculator at 15. Use **Teach order** on `delivered`. Select the 72 item in Explorer and switch back using **New source…**. Expect `picked up` after approval. Try a third Notepad window with 144 selected in a sentence. Pick **New source… → Selected text** and approve. Expect `shipped`. Neither editor should need to be chosen again. Change the journal tab and try the shortcut. Expect no selection and a request to choose the windows again.
+
 ```text
 RX-913 | shipped
 RX-44 | in review

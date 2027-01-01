@@ -477,6 +477,34 @@ try {
         $otherLink = Invoke-ReplayMember $otherSource LinkedRecord @($otherText, $number.Invoke($null,@('Invoice 036.txt')))
         if ($otherLink.Item1 -cne 'A-5' -or $otherLink.Item2 -ne 2) { throw 'Lookup did not transfer to Explorer.' }
         $learnedAnswer = New-LinkPlan 'Trace selection'
+        # A new source may reuse the journal and the learned rule, never the
+        # previous term. These are inert identities, not real Windows handles.
+        & {
+            $ctor = $studio.GetType('ReflexCore.Vision.VisionWindowSource',$true).GetConstructors($flags)[0]
+            function New-ReplayIdentity([int]$id) { $ctor.Invoke(@(18,[IntPtr]$id,[long]100,'sample')) }
+            $src = New-ReplayIdentity 1
+            $index = New-ReplayIdentity 2
+            $folder = New-ReplayIdentity 3
+            $start = Invoke-ReplayMember ($parse.Invoke($null,@('Trace calculator result'))) Bind @($src)
+            $bound = Invoke-ReplayMember $start Bind @($index)
+            $plan = Invoke-ReplayMember (Compose-Search $bound) WithChoice @($picked)
+            $kind = $studio.GetType('ReflexCore.Studio.ReplayTextRequest+Input',$true)
+            $explorer = [Enum]::Parse($kind,'ExplorerNumber')
+            $next = Invoke-ReplayMember $plan ChangeInput @($explorer,$folder)
+            $switched = $next.GetType().GetField('Request',$flags).GetValue($next)
+            $hit = Invoke-ReplayMember $next LinkedRecord @($otherText,'036')
+            if ($hit.Item1 -cne 'A-5' -or !(Invoke-ReplayMember $next get_DestinationLast) -or
+                $switched.GetType().GetField('Through',$flags).GetValue($switched) -ne $index -or
+                $switched.GetType().GetField('Source',$flags).GetValue($switched) -ne $folder -or
+                $switched.GetType().GetField('From',$flags).GetValue($switched) -ne $explorer) {
+                throw 'Changing input lost the sites or the learned answer rule.'
+            }
+            if ((Invoke-ReplayMember $plan ChangeInput @($explorer,(New-ReplayIdentity 1))) -or
+                (Invoke-ReplayMember $plan ChangeInput @($explorer,(New-ReplayIdentity 2))) -or
+                (Invoke-ReplayMember $plan ChangeInput @([Enum]::Parse($kind,'Literal'),$folder)) -or
+                (Invoke-ReplayMember $linkedPlan ChangeInput @($explorer,$folder)) -or
+                (Invoke-ReplayMember $fresh ChangeInput @($explorer,$folder))) { throw 'Invalid source switch.' }
+        }
         if ($picked.Version -ne 3 -or $picked.Rules -ne $rule -or (Invoke-ReplayMember $fresh ChoiceCurrent @($dir)) -or
             (Invoke-ReplayMember $learnedAnswer OffersAnswer @($shipment,'TX-9',2,0))) {
             throw 'Answer failed to bind to the updated lookup.'

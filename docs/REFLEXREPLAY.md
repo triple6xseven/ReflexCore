@@ -32,6 +32,12 @@ For a linked lookup, open **Tasks** and choose **File Explorer**, **Calculator**
 
 Review the line in each document. Changing the selected item invalidates the previous approval. **Check again** can reuse the same view for a minute. [Try the same lesson in another app](../tests/replay_apps/README.md#switch-between-calculator-and-file-explorer).
 
+### Keep the documents and change the input
+
+After you teach or reveal an answer, use **New source…** next to **Check again**. Pick a different Calculator, File Explorer or Notepad window. In Notepad, first select the phrase to look up. Replay reads the new input and checks both original editors. Review the new lines before selecting **Show answer**. No need to pick the journal and history again.
+
+The menu is available for one minute. **Done**, a change of task or an expired request closes it. If you change a document tab, start a fresh request from **Tasks**. Your saved lesson is still available.
+
 ### Teach a link by showing one record
 
 Open Calculator and two text editors. In Tasks, enter **Teach calculator link** or **Покажу связь с калькулятором** and pick the journal. After **Ready**, drag over the reference code on the payment line you would use. For example, with 144 on the display and a line containing **144 | Batch TX-9**, select only **TX-9**. Choose **Follow link**, then the other editor. Review the proposed line and select **Show match**. Change the amount and use **Check again** to try another payment.

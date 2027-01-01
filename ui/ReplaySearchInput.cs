@@ -47,6 +47,7 @@ internal sealed partial class ReplayAppSurface
         internal readonly SearchSite Source, Index, Destination;
         internal readonly string Summary, Route;
         internal bool PickingDestination => Destination == null;
+        internal bool CanChangeInput => Source != null && Index != null && Destination != null && Plan.Request.Trace;
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary)
         {
@@ -77,6 +78,24 @@ internal sealed partial class ReplayAppSurface
 
         internal bool CanRead(VisionWindowSource target) => !PickingDestination ? Fits(target) :
             age.ElapsedMilliseconds < 60000 && target != null && !Source.In(target) && !Index.In(target);
+
+        // The new input has no previously observed control. The worker must
+        // resolve it afresh, with both document sites and the old deadline.
+        RepeatSearch(RepeatSearch previous, ReplayTextPlan plan)
+        {
+            age = previous.age;
+            Plan = plan;
+            Index = previous.Index;
+            Destination = previous.Destination;
+        }
+
+        internal RepeatSearch ChangeInput(ReplayTextRequest.Input kind, VisionWindowSource picked,
+            VisionWindowSource target)
+        {
+            if (!CanChangeInput || !Fits(target) || Destination.In(picked)) return null;
+            var plan = Plan.ChangeInput(kind, picked);
+            return plan == null ? null : new RepeatSearch(this, plan);
+        }
     }
 
     // One transient, typed input for a document search. The source is read
