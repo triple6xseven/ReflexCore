@@ -30,7 +30,7 @@ internal sealed class ReplayTextRequest
     }
 
     internal static ReplayTextRequest Calculate(Input from, ReplayCalculation rule) =>
-        from is Input.Selection or Input.ExplorerNumber && rule?.Saved == true && rule.Valid ?
+        from is Input.Selection or Input.ExplorerNumber or Input.Calculator && rule?.Saved == true && rule.Valid ?
             new(Target.Preferred, null, from, calculation: rule) : throw new ArgumentException("Expected a learned operation.");
     internal bool Trace => Destination == Target.Trace;
     internal bool TeachLink => Destination == Target.TeachLink;
@@ -254,15 +254,18 @@ internal sealed partial class ReplayTextPlan
         var comparison = reference || matchCase == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         // A whole numeric journal field uses column boundaries. A decimal
         // point or hyphen ends a word but can continue an amount or a code.
-        bool numericField = Request.Calculation == null && (Request.Trace || Request.TeachLink) &&
-            (word ?? whole) == true && term.All(c => c is >= '0' and <= '9');
+        // A drag over the last 36 must teach the same edge a calculation
+        // would find, even if a later row contains 360 or 36.5.
+        bool digits = term.All(c => c is >= '0' and <= '9');
+        bool standalone = Request.Calculation != null || Request.Destination == ReplayTextRequest.Target.Teach && digits;
+        bool numericField = !standalone && (Request.Trace || Request.TeachLink) && (word ?? whole) == true && digits;
         for (int i = 0; i <= text.Length - term.Length;)
         {
             int at = text.IndexOf(term, i, comparison);
             if (at < 0) break;
             int end = at + term.Length;
             if (reference || numericField ? !ReplayReference.Bounded(text, at, end) :
-                Request.Calculation != null ? !ReplayCalculation.Standalone(text, at, end) :
+                standalone ? !ReplayCalculation.Standalone(text, at, end) :
                 (word ?? whole) == true && (at > 0 && Word(text[at - 1]) || end < text.Length && Word(text[end])))
             { i = at + 1; continue; }
             if (count++ == 0 || last) offset = at;

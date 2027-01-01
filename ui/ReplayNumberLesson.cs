@@ -7,6 +7,25 @@ namespace ReflexCore.Studio;
 
 internal sealed partial class ReplayAppSurface
 {
+    // The handoff can outlive the lesson preview. Pass on the readers and
+    // the tabs they checked, never the examples or an approved selection.
+    internal sealed class NumberSites
+    {
+        internal readonly ReplayTextRequest.Input Kind;
+        internal readonly SearchSite Input, Answer;
+
+        internal NumberSites(ReplayTextRequest.Input kind, SearchSite input, SearchSite answer)
+        { Kind = kind; Input = input; Answer = answer; }
+
+        internal RepeatSearch Next(ReplayCalculation saved, ReplayAppMemory memory, ReplayMatchChoice choice)
+        {
+            if (choice == null || !ReplayTarget.IsEditor(Answer.Window) || Input.In(Answer.Window)) return null;
+            var request = ReplayTextRequest.Calculate(Kind, saved).Bind(Input.Window);
+            var plan = request.Compose(memory)?.WithChoice(choice);
+            return plan == null ? null : new RepeatSearch(plan, this);
+        }
+    }
+
     internal sealed partial class SearchInput
     {
         // Check the adjacent characters, including the digit beyond a decimal
@@ -29,6 +48,7 @@ internal sealed partial class ReplayAppSurface
         internal sealed class NumberPair
         {
             readonly SearchInput input, answer;
+            internal readonly NumberSites Sites;
             internal VisionWindowSource Window => input.Source.Window;
             internal int Options => ReplayCalculation.Candidates(input.Value, answer.Value).Length;
 
@@ -43,9 +63,11 @@ internal sealed partial class ReplayAppSurface
                 CancellationToken stop)
             {
                 using var pixels = new ReplayTarget.Physical();
-                input = ReadSource(Number(source), result, previous?.input.Source, true);
+                var request = Number(source);
+                input = ReadSource(request, result, previous?.input.Source, true);
                 stop.ThrowIfCancellationRequested();
                 answer = ReadSource(Number(result), source, previous?.answer.Source, true);
+                Sites = new NumberSites(request.From, input.Source, answer.Source);
             }
 
             internal bool Same(NumberPair other) => input.Same(other.input) && answer.Same(other.answer);

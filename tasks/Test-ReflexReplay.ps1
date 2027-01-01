@@ -363,6 +363,15 @@ try {
         $ctor = $studio.GetType('ReflexCore.Vision.VisionWindowSource',$true).GetConstructors($flags)[0]
         $src = $ctor.Invoke(@(18,[IntPtr]1,[long]100,'src'))
         $dest = $ctor.Invoke(@(18,[IntPtr]2,[long]100,'other'))
+        # A demonstrated Calculator input can feed a numeric search directly.
+        # Changing a live reader later still goes through the normal picker.
+        $calc = $make.Invoke($null,@([Enum]::Parse($kind,'Calculator'),$current.PSObject.BaseObject))
+        $typed = Invoke-ReplayMember $calc Bind @($src)
+        $livePlan = Invoke-ReplayMember $typed Compose @((New-ReplayObject ReplayAppMemory))
+        if ((Invoke-ReplayMember $livePlan LocateValue @('72.5 720 amount 72','72')).Item1 -ne 1 -or
+            $typed.GetType().GetField('Calculation',$flags).GetValue($typed) -ne $current.PSObject.BaseObject) {
+            throw 'Direct numeric lookup lost the saved operation.'
+        }
         $bound = Invoke-ReplayMember $req Bind @($src)
         $plan = Invoke-ReplayMember $bound Compose @((New-ReplayObject ReplayAppMemory))
         $choice = Invoke-ReplayMember (New-ReplayObject ReplayMatchStore @($dir)) Load
@@ -400,6 +409,15 @@ try {
             if ($hit.Item1 -ne $n -or $hit.Item2 -ne $at -or $hit.Item3 -ne $line) { throw "Unexpected match $hit" }
         }
         function Compose-Search($ask) { Invoke-ReplayMember $ask Compose @($lessons) }
+        $demo = Compose-Search ($request.GetType().GetProperty('Demonstration',$flags).GetValue($null))
+        $amounts = '136 | 36 | 36 | 360 | 36.5 | -36 | 36% | B-36'
+        if ($false -ne (Invoke-ReplayMember $demo DirectionOf @($amounts,6,2)) -or
+            $true -ne (Invoke-ReplayMember $demo DirectionOf @($amounts,11,2)) -or
+            $null -ne (Invoke-ReplayMember $demo DirectionOf @($amounts,16,2)) -or
+            $null -ne (Invoke-ReplayMember $demo DirectionOf @('36 | 360',0,2))) {
+            throw 'The match lesson counted a numeric fragment as another answer.'
+        }
+        Check-Match (Compose-Search ($parse.Invoke($null, @('Count "36"')))) '36 | 360' 2 0 1
         $basic = Compose-Search $request
         Check-Match $basic $text 5 ($text.LastIndexOf('Retry')) 4
         [void](Invoke-ReplayMember $lessons Teach @($case,$true,5))

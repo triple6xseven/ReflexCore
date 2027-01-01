@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Check the next number](docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples)** in the Windows Replay draft. After teaching a rule in two windows, try a fresh input in place. A first or last match lesson now distinguishes a standalone number from the beginning of a longer one.
+
 - **[Teach a number rule with two examples](docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples)** in the Windows Replay draft. Show inputs and answers in separate apps. Review the one operation that fits both pairs, then try it on another number or a Paint canvas. **Check again** now survives an invalid selection when switching sources.
 
 - **[Reuse a scale in Paint](docs/REFLEXREPLAY.md#reuse-a-scale-in-paint)** in the Windows Replay draft. Teach a multiplier in Calculator and preview both dimensions in Paint. Or demonstrate a proportional resize, save the operation and use it to find a different value in an editor. Every image change needs a separate approval. Replay leaves saving to you.

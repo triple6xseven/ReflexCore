@@ -170,7 +170,7 @@ public sealed partial class StudioWindow
                 teachTabEdge = desk.Button("Teach tab position", () => RunApp(ReplayAppMode.TeachTabEdge));
                 teachTabEdge.ToolTip = "Click the leftmost or rightmost tab. The other app can use different names and have more tabs.";
                 teachMatch = desk.Button("Teach match", () => RunApp(ReplayAppMode.Teach, ReplayTextRequest.Demonstration));
-                teachMatch.ToolTip = "After Ready, drag over the first or last copy of a repeated word in the editor. Only the direction is saved.";
+                teachMatch.ToolTip = "After Ready, drag over the first or last repeated word or standalone number. Only the direction is saved.";
                 teachField = desk.Button("Teach key", () => RunApp(ReplayAppMode.Teach, ReplayTextRequest.FieldExample));
                 teachField.ToolTip = "Highlight a code after ID, Order, Batch, Ticket, Invoice or Build. Replay remembers only the field type.";
                 readCalculation = desk.Button("Read calculation", () => RunApp(ReplayAppMode.ReadCalculation));
@@ -822,7 +822,8 @@ public sealed partial class StudioWindow
                 cancelDocument.Content = recentLookup == null ? "Cancel" : "Done";
                 bool following = recentLookup?.PickingDestination == true;
                 bool pending = recentLookup?.OrderPending == true;
-                repeatSearch.Content = pending ? "Review history" : following ? "Follow link" : "Check again";
+                repeatSearch.Content = pending ? "Review history" : following ? "Follow link" :
+                    recentLookup?.FromExamples == true ? "Check next" : "Check again";
                 repeatSearch.ToolTip = pending ? "Check the history again. Teach which record to use without choosing the windows again." :
                     "Read the current value and preview a fresh result. Available for one minute.";
                 repeatSearch.Visibility = recentLookup != null ? Visibility.Visible : Visibility.Collapsed;
@@ -872,7 +873,7 @@ public sealed partial class StudioWindow
                 }
                 else if (appPreview?.Calculation is ReplayCalculation example)
                 {
-                    cardTitle.Text = (appPreview.NumberSource != null ? "Two examples · " :
+                    cardTitle.Text = (appPreview.NumberWindows != null ? "Two examples · " :
                         PaintSelected ? "Paint · " : "Calculator · ") + example.Label;
                     appCounts.Text = "Reuse the operation with a selected number or a number in a file name.";
                     actionHint.Text = calculation?.Saved == true ? "Replace " + calculation.Label + " with this operation?" : "Save the operation only.";

@@ -22,7 +22,7 @@ internal sealed class ReplayAppPreview
     internal readonly ReplayAppPreview Alongside;
     internal readonly ReplayCalculation Calculation;
     internal readonly NumberPair Example;
-    internal readonly VisionWindowSource NumberSource;
+    internal readonly ReplayAppSurface.NumberSites NumberWindows;
     internal readonly ReplayAppSurface.PaintScale Paint;
     internal readonly int Profile;
     internal readonly bool Suggested;
@@ -31,11 +31,11 @@ internal sealed class ReplayAppPreview
         ReplayAppPreview alongside = null)
     { Source = source; Document = document; Alongside = alongside; }
 
-    internal ReplayAppPreview(VisionWindowSource source, ReplayCalculation rule, VisionWindowSource numberSource = null)
-    { Source = source; Calculation = rule; NumberSource = numberSource; }
+    internal ReplayAppPreview(VisionWindowSource source, ReplayCalculation rule, ReplayAppSurface.NumberSites sites = null)
+    { Source = source; Calculation = rule; NumberWindows = sites; }
 
     internal ReplayAppPreview(VisionWindowSource source, NumberPair example)
-    { Source = source; Example = example; NumberSource = example.Window; }
+    { Source = source; Example = example; NumberWindows = example.Sites; }
 
     internal ReplayAppPreview(VisionWindowSource source, ReplayAppSurface.PaintScale scale)
     { Source = source; Paint = scale; }
@@ -74,7 +74,7 @@ internal sealed class ReplayAppPreview
 
     internal bool Fits(ReplayAppLesson lesson, VisionWindowSource source) =>
         (Document != null || Calculation != null || Example != null || Paint != null || ReferenceEquals(lesson, Lesson)) &&
-        (NumberSource == null || ReplayTarget.WindowPresent(NumberSource)) &&
+        (NumberWindows == null || ReplayTarget.WindowPresent(NumberWindows.Input.Window)) &&
         Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
 
     internal bool CanPlace(ReplayAppLesson lesson, VisionWindowSource source) => Alongside != null &&
@@ -657,7 +657,7 @@ internal sealed class ReplayAppRun : IDisposable
                 Status = answerExample != null ? "Ready · Drag over the answer beside the first or last copy of the key." :
                     textPlan.Request.TeachLink ? "Ready · Drag over the reference code on the matching line." :
                     textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
-                    "Ready · Drag over the first or last occurrence of a repeated word.";
+                    "Ready · Drag over the first or last copy of a word or standalone number.";
                 return false;
             }
             if (!beforeSelection.Same(document)) return End("The editor or text changed. No preference saved.");
@@ -667,7 +667,7 @@ internal sealed class ReplayAppRun : IDisposable
             if (answerExample != null && (document.Answer == ReplayAnswer.None || document.Answer != firstDocument.Answer))
                 return End("Select the entire value next to the key. Use two cells separated by |, a tab or a semicolon.");
             if (!textPlan.TeachingField && answerExample == null && (document.Direction == null || firstDocument.Direction != document.Direction))
-                return End("Choose the first or last match of a repeated word. Single or middle matches teach nothing.");
+                return End("Choose the first or last copy of a repeated word or standalone number.");
             if (!firstDocument.Demonstrated(down, selectionEnd) || !document.Demonstrated(down, selectionEnd))
                 return End("The drag did not line up with the selection. Try a slower drag on a single line.");
             if (textPlan.Request.TeachLink)
@@ -718,7 +718,7 @@ internal sealed class ReplayAppRun : IDisposable
         if (first.Repeated(pair)) return End("Same input. Show a different input and its answer.");
         var rule = first.Learn(pair);
         if (rule == null) return End("No single operation fits both pairs. Check the second example or cancel.");
-        Preview = new ReplayAppPreview(Source, rule, numberSource);
+        Preview = new ReplayAppPreview(Source, rule, pair.Sites);
         return End($"Both examples fit {rule.Label}. Review before saving. Neither pair will be saved.");
     }
 

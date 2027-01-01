@@ -90,6 +90,32 @@ public sealed partial class StudioWindow
                     RefreshApps();
                     return;
                 }
+                if (preview.NumberWindows is { } sites && ReplayTarget.IsEditor(SelectedApp))
+                {
+                    try
+                    {
+                        var next = sites.Next(calculation, appStore.Load(), matchChoice);
+                        if (next != null && next.Plan.ChoiceCurrent(desk.choiceFolder))
+                        {
+                            ResumeLookup(next);
+                            string hint = sites.Kind switch
+                            {
+                                ReplayTextRequest.Input.Selection => "Highlight a new number in the source editor.",
+                                ReplayTextRequest.Input.ExplorerNumber => "Pick another file in the same folder view.",
+                                _ => "Show a new number in Calculator."
+                            };
+                            appStatus.Text = hint + " Check next previews a match here. Open Tasks to use another app.";
+                            RefreshApps();
+                            return;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        appStatus.Text = "Operation saved. Could not prepare the next search. Open Tasks to start a new one.";
+                        RefreshApps();
+                        return;
+                    }
+                }
                 Switch(true);
             }
 

@@ -2,6 +2,10 @@
 
 ## Learn a rule from two windows
 
+Two Windows sessions used the same Calculator and Notepad [exercise](../tests/replay_apps/README.md#teach-from-two-examples). Showing **36 → 18** and **360 → 180** left **÷ 2**. With **72**, **Check next** selected nothing until approval. **Show match** revealed **36** on line 1. Switching to an empty tab prevented a repeat. Teaching the last **36** initially failed because **360** counted as another copy.
+
+After correcting numeric boundaries, a new session accepted the drag on line 3. The same examples and **72** now led to the last of two matches on line 3. Changing the input to a selection of **72** in a separate Notepad window gave the same verified result. An intervening request for **38** highlighted **19** on line 2, but opening another window during verification produced **unknown**. That attempt is excluded from verified completions. These are individual observations across builds.
+
 An operator showed [two pairs](../tests/replay_apps/README.md#teach-from-two-examples) in Windows File Explorer and Notepad in a fresh Replay lab. With **36 → 18**, Replay counted two candidates and offered no save. A repeat and **72 → 18** were rejected. Correcting the second pair to **72 → 36** left **÷ 2**. The operator approved that rule once.
 
 | Subsequent task | Observed outcome |

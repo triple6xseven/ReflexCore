@@ -13,6 +13,19 @@ Use a new scratch path for each run. **Manual** opens the Apps panel and two sam
 
 ## Teach from two examples
 
+To try a third input in the **same windows**, prepare a document with these lines in order.
+
+```text
+amount 36 | Batch B-00
+Batch 501 | amount 19
+Batch B-43 | amount 36
+Batch Z-2 | amount 360
+amount 18 | Batch Q-75
+Batch QQ-0 | amount 180
+```
+
+In Apps choose the editor. Show **36 → 18** and **360 → 180** with Calculator as input. Save **÷ 2**, enter **72** and use **Check next**. Check that **180** stays selected until **Show match**. The first run with empty lessons should select line 1. Repeat in a clean lab after **Teach match** on the **36** in line 3. Expect line 3 with exactly two matches. Switch to a different tab before **Check again** to check rejection. Return to the original tab and confirm that its text is unchanged.
+
 Use the isolated panel and the [two-window exercise](../../docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples). Try the first pair twice. Then try **72 → 18**. Neither can offer Save. Correct the second pair to **72 → 36** and check **÷ 2**. Keep the document with the answers open. In a new journal, include **72**, **172**, **18**, **72.5** and **720** on separate lines. File number **144** should reach only **72**.
 
 After verification choose **New source…** with **36** highlighted inside **360**. Expect no selection. Highlight a standalone **36** in the same source tab and use **Check again**. Confirm that Replay selects **18** in the journal. Switch back to Explorer with a two-number name, correct to **Invoice 144.txt** and repeat. In **Tasks → Paint…**, an even-sized blank canvas should be offered at **50%** without showing a calculation first.

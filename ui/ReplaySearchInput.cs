@@ -50,7 +50,7 @@ internal sealed partial class ReplayAppSurface
         internal bool PickingDestination => Destination == null;
         internal bool CanChangeInput => Source != null && Destination != null &&
             (Plan.Request.Calculation != null || Index != null && Plan.Request.Trace);
-        internal readonly bool CanUseAnswer, OrderPending, CanCompare;
+        internal readonly bool CanUseAnswer, OrderPending, CanCompare, FromExamples;
         internal readonly int LinkLine;
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary,
@@ -71,6 +71,19 @@ internal sealed partial class ReplayAppSurface
             age = started ?? Stopwatch.StartNew();
             Summary = summary;
             Route = input.Route(plan);
+        }
+
+        internal RepeatSearch(ReplayTextPlan plan, NumberSites sites)
+        {
+            if (plan.Request.Calculation == null || plan.Request.Trace || !sites.Input.In(plan.Request.Source) ||
+                sites.Input.In(sites.Answer.Window)) throw new ArgumentException("Expected a numeric lookup.");
+            Plan = plan;
+            Source = sites.Input;
+            Destination = sites.Answer;
+            age = Stopwatch.StartNew();
+            FromExamples = true;
+            Summary = $"Saved {plan.Request.Calculation.Label} · Try another number";
+            Route = $"{plan.Request.SourceName} → {plan.Request.Calculation.Label} → same editor";
         }
 
         // A live demonstration can lead directly to a destination picker.

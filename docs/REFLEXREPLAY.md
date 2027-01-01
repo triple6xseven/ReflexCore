@@ -10,7 +10,7 @@ Review the line and settings. **Show match** selects the text and brings it into
 
 ### Teach which match to show
 
-Select an editor in **Apps → Teach match**. After **Ready**, drag across the first or last copy of a repeated word on one visible line. Replay checks that the gesture matches the changed selection. A middle match or a word seen only once teaches nothing. Try **Show “invoice”** or **Покажи «счёт»** in a different document. Replay uses the learned direction with the current search options. A request specifying first or last takes precedence. Without an example, it starts with the first match.
+Select an editor in **Apps → Teach match**. After **Ready**, drag across the first or last copy of a repeated word or standalone number on one visible line. Replay checks that the gesture matches the changed selection. A middle match or a word seen only once teaches nothing. For a number such as **36**, the lesson ignores **360** and **36.5**. Ordinary quoted text searches still use your search options. Try **Show “invoice”** or **Покажи «счёт»** in a different document. A request specifying first or last takes precedence. Without an example, Replay starts with the first match.
 
 Demonstrate the opposite choice to correct the preference. **Forget match** clears it separately. The encrypted preference contains the direction, example count and revision. A selection made by Replay never supplies a demonstration.
 
@@ -71,7 +71,9 @@ You can show Replay the results you want without typing a formula.
 1. Select **Payment 36.txt** in File Explorer. In a separate Notepad window highlight the entire **18** in a line such as **amount 18**.
 2. In **Replay → Apps**, choose the **answer** window (Notepad). Click **Teach from pairs…** and choose the Explorer window as input. **36 → 18** fits two operations. Replay cannot save either yet.
 3. In the same windows and tabs, select **Invoice 72.txt** and highlight **36**. Click **Read next pair** within a minute. Check **÷ 2** before saving. A second answer of **54** would teach **− 18** instead. Repeating the input or showing conflicting pairs never changes the saved operation.
-4. Select **Invoice 144.txt**. In **Tasks → File number**, choose Explorer and a different editor containing **72** and **72.5**. Review the result and use **Show match**. Only the standalone **72** should be selected. Alternatively choose **Paint…** for a separate, one-time resize preview.
+4. Select **Invoice 144.txt**. If the answer document already contains **72**, use **Check next** within one minute of saving. Replay reads the same two windows again. Review the result and use **Show match**. Only the standalone **72** should be selected. Wait for **Verified** before moving on.
+
+Use **Check again** for another input or **New source…** to keep the answer document and change the input window. To change the destination, use **Tasks → File number** or **Selected number**. **Paint…** offers a separate resize preview. When Calculator supplied the answers, saving opens Tasks immediately.
 
 Inputs can also come from a Notepad selection or Calculator display. Answers come from one of those two apps. Both examples need positive whole numbers of at most nine digits, a different input each time and a change in value. Replay checks each pair twice. It considers a fixed addition, subtraction, multiplication or exact division by 1–999. Only the operation and its version information are saved after approval. **Cancel** clears the preview.
 
