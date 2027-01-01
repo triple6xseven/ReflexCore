@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     local_files::{self, Directory},
-    skill_transfer::matches_record,
+    skill_transfer::{matches_record, sha256},
     Result,
 };
 use rusqlite::{Connection, OpenFlags};
@@ -26,6 +26,22 @@ fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
 }
 
 pub(super) fn inspect(path: &Path) -> Result<Value> {
+    Ok(read(path)?.report)
+}
+
+struct History {
+    report: Value,
+    archive: Option<(ledger::Capsule, Vec<u8>)>,
+}
+
+pub(super) fn for_recall(path: &Path, compatibility: &str) -> Result<(ledger::Capsule, Vec<u8>)> {
+    read(path)?
+        .archive
+        .filter(|(rule, _)| rule.compatibility == compatibility)
+        .ok_or_else(|| "no matching admitted operator lesson for this kit".into())
+}
+
+fn read(path: &Path) -> Result<History> {
     let root = Directory::owned_parent(path)?;
     root.require_ntfs()?;
     let file = root.path.join("experience.sqlite3");
@@ -58,12 +74,15 @@ pub(super) fn inspect(path: &Path) -> Result<Value> {
     reference.execute(owner::KIT_TABLE, [])?;
     reference.execute_batch(ledger::DDL)?;
     let actual = schema(&db)?;
-    let supports_completion = actual == schema(&reference)?;
+    let standard = actual == schema(&reference)?;
+    reference.execute(ledger::ARCHIVE, [])?;
+    let archived = actual == schema(&reference)?;
+    let supports_completion = standard || archived;
     if !supports_completion {
         // The first exercise wrote preview_registry before the final check.
         // Its entry can never establish a clean exit.
         reference.execute_batch(
-            "DROP VIEW preview_registry; DROP TABLE completion;
+            "DROP TABLE lesson_store; DROP VIEW preview_registry; DROP TABLE completion;
 CREATE TABLE preview_registry(
  slot INTEGER PRIMARY KEY CHECK(slot=1),
  capsule TEXT NOT NULL REFERENCES capsules(digest),
@@ -76,10 +95,15 @@ CREATE TABLE preview_registry(
         }
     }
     let apps = Directory::owned_parent(&root.path.join("apps")).ok();
-    snapshot(&db, apps.as_ref(), supports_completion)
+    snapshot(&db, apps.as_ref(), supports_completion, archived)
 }
 
-fn snapshot(db: &Connection, apps: Option<&Directory>, supports_completion: bool) -> Result<Value> {
+fn snapshot(
+    db: &Connection,
+    apps: Option<&Directory>,
+    supports_completion: bool,
+    archived: bool,
+) -> Result<History> {
     let mut steps = Vec::new();
     let mut effects = Vec::new();
     let mut unresolved = 0;
@@ -225,12 +249,33 @@ fn snapshot(db: &Connection, apps: Option<&Directory>, supports_completion: bool
     } else {
         None
     };
-    Ok(json!({
-        "schema":"reflexcore.replay.history.v1", "steps":steps, "completion_recorded":sealed,
-        "reviewed_preview":preview,
-        "unresolved":unresolved, "changed_or_missing":changed,
-        "dispatch_authority":false,"model_updated":false
-    }))
+    let mut archive = None;
+    let preview = if let Some((card, rule)) = preview {
+        if archived && card["gesture"] == "replay_hook" {
+            let pin: String =
+                db.query_row("SELECT sha256 FROM lesson_store WHERE slot=1", [], |row| {
+                    row.get(0)
+                })?;
+            if let Some(bytes) = apps
+                .and_then(|dir| owner::profile(dir).ok())
+                .filter(|data| sha256(data) == pin)
+            {
+                archive = Some((rule, bytes));
+            }
+        }
+        Some(card)
+    } else {
+        None
+    };
+    Ok(History {
+        report: json!({
+            "schema":"reflexcore.replay.history.v1", "steps":steps, "completion_recorded":sealed,
+            "reviewed_preview":preview, "lesson_store_matches":archive.is_some(),
+            "unresolved":unresolved, "changed_or_missing":changed,
+            "dispatch_authority":false,"model_updated":false
+        }),
+        archive,
+    })
 }
 
 // Historical facts cannot be dispatched. Rebuild the capsule from the lesson
@@ -244,7 +289,7 @@ struct Fact {
     capsule: Option<String>,
 }
 
-fn review(db: &Connection, facts: &[Fact]) -> Result<Option<Value>> {
+fn review(db: &Connection, facts: &[Fact]) -> Result<Option<(Value, ledger::Capsule)>> {
     let mut query = db.prepare(
         "SELECT source,admit_preview,p.compatibility,k.record,c.capsule,f.content,
                 c.target,c.retention,c.final_effect
@@ -258,8 +303,13 @@ fn review(db: &Connection, facts: &[Fact]) -> Result<Option<Value>> {
     let admit: i64 = row.get(1)?;
     let compatibility: String = row.get(2)?;
     let digest: String = row.get(4)?;
-    let route = ledger::route(source == "replay_hook", facts.len() == 12);
-    if !matches!(source.as_str(), "replay_hook" | "supplied")
+    let recall = source == "recall";
+    let route = if recall {
+        ledger::RECALL.to_vec()
+    } else {
+        ledger::route(source == "replay_hook", facts.len() == 12)
+    };
+    if !matches!(source.as_str(), "replay_hook" | "supplied" | "recall")
         || !matches!(admit, 0 | 1)
         || (admit == 1 && facts.len() != 12)
         || facts.len() != route.len()
@@ -272,40 +322,55 @@ fn review(db: &Connection, facts: &[Fact]) -> Result<Option<Value>> {
         return Err("invalid Replay policy or package".into());
     }
     let first = &facts[0];
+    let raw: String = row.get(5)?;
+    let stored: Value = serde_json::from_str(&raw)?;
+    let (lesson, source_effect, target) = if recall {
+        (
+            serde_json::from_value(stored["lesson"].clone())?,
+            serde_json::from_value(stored["source"].clone())?,
+            0,
+        )
+    } else {
+        (first.effect.clone(), facts[2].effect.clone(), 3)
+    };
     let capsule = ledger::Capsule::new(
         compatibility,
-        first.effect.clone(),
-        facts[2].effect.clone(),
+        lesson,
+        source_effect,
         first.selected,
         first.revision,
     );
     if digest != capsule.id()?
-        || row.get::<_, String>(5)? != serde_json::to_string(&capsule)?
-        || row.get::<_, String>(6)? != facts[3].effect
+        || raw != serde_json::to_string(&capsule)?
+        || row.get::<_, String>(6)? != facts[target].effect
         || row.get::<_, String>(7)? != facts[facts.len() - 2].effect
         || row.get::<_, String>(8)? != facts[facts.len() - 1].effect
     {
         return Err("inconsistent Replay capsule or retention proof".into());
     }
     for (i, (fact, role)) in facts.iter().zip(route).enumerate() {
+        let distractor = !recall && i == 1;
+        let expected = if distractor {
+            3 - first.selected
+        } else {
+            first.selected
+        };
         if (fact.app, fact.phase) != role
-            || fact.selected
-                != if i == 1 {
-                    3 - first.selected
-                } else {
-                    first.selected
-                }
-            || (fact.revision == first.revision) == (i == 1)
-            || fact.capsule.as_ref() != (i >= 3).then_some(&digest)
+            || fact.selected != expected
+            || (fact.revision == first.revision) == distractor
+            || fact.capsule.as_ref() != (i >= target).then_some(&digest)
         {
             return Err("inconsistent Replay route".into());
         }
     }
     Ok((admit == 1).then(|| {
-        json!({
-            "id":digest, "gesture":source,
-            "goal":if first.selected == 1 { "match_case" } else { "whole_word" },
-            "revision":first.revision, "dispatch_authority":false
-        })
+        (
+            json!({
+                "id":digest, "gesture":source,
+                "goal":if first.selected == 1 { "match_case" } else { "whole_word" },
+                "revision":first.revision, "dispatch_authority":false
+            }),
+            capsule,
+        )
     }))
 }

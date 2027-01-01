@@ -31,9 +31,9 @@ The Rust owner binds the Studio assembly, font catalog and three example executa
 
 The UI actor rechecks the preview. Rust independently reads the target application's counters from the same file identity before and after the action. It checks which setting changed, the number of changes, the new result count and the visible rows. Neither the actor's return value alone nor a late observation settles a request. A stop after dispatch permits readback only. A changed target, stale preview or reversal earns no training credit. A crash can leave a pending decision. Never issue the action again from the journal.
 
-Source success freezes the demonstrated operation, revision, compatibility and evidence references in a content-addressed capsule. The target must use it, then a different source document must still work. Replay checks both receipts before trying the capsule on a fresh target. After that result and a clean exit, one SQLite write links the session, capsule, target, retention and final effect. The preview registry shows this entry only if admission was requested. A stop before that write can leave verified examples and a retained source with an empty registry. The entry grants no input authority. The installed skill list and the operator's Replay profile stay unchanged.
+Source success freezes the demonstrated operation, revision, compatibility and evidence references in a content-addressed capsule. The target must use it, then a different source document must still work. Replay checks both receipts before trying the capsule on a fresh target. After that result and a clean exit, one SQLite transaction links the session, capsule, target, retention and final effect. The preview registry shows this entry only if admission was requested. A stop before that write can leave verified examples and a retained source with an empty registry. The entry grants no input authority. The installed skill list and the operator's Replay profile stay unchanged.
 
-The private `study/experience.sqlite3` stores exercise policy, package identity, decisions, application counters, capsules and any preview entry. The generated windows also write their own counters in `study/apps`. Only opted-in source training and target adaptation include feature vectors and outcomes. The shared transfer contract validates those examples inside the settlement transaction. Demonstrations, controls, retention and final target checks never produce samples. Disabling collection still records verification facts. No weights change. Retain the evidence privately and discard the generated package after review.
+The private `study/experience.sqlite3` stores exercise policy, package identity, decisions, application counters, capsules and any preview entry. The generated windows also write their own counters in `study/apps`. Only opted-in source training and target adaptation include feature vectors and outcomes. The shared transfer contract validates those examples inside the settlement transaction. Demonstrations, controls, retention and final target checks never produce samples. Disabling collection still records verification facts. No weights change. Keep the generated kit and evidence private for as long as you want to review or recall the lesson.
 
 ## Inspect an interrupted exercise
 
@@ -52,6 +52,22 @@ The reader opens the journal read-only, checks the session and decision hashes a
 
 Each matching step reports `receipt_to_readback_us` on the owner's monotonic clock. It includes the durable write before dispatch, UI work and settling, the adapter's wait and the independent read. It also includes operator time on demonstrations. Compare like phases only. Unconfirmed or missing results have no timing.
 
+## Use the lesson in a new process
+
+Start with a successful **operator click** and `-AdmitPreview` as shown above. Close the first exercise. Keep the same Windows account, executable and kit. Choose a new output directory each time.
+
+```powershell
+$owner = '.\target\debug\reflexcore.exe'
+$study = Join-Path $scratch 'study'
+$again = Join-Path $scratch ('return-' + [guid]::NewGuid().ToString('N'))
+& $owner learning replay recall "$scratch\kit" $again $study --allow-owned-input
+& $owner learning replay inspect $again
+```
+
+Check the filter named on **Use saved…** before clicking. Replay opens a new WPF document, a new WinForms document and the earlier WPF check in fresh windows. It loads a private copy of the exercise's encrypted Apps memory. The earlier lesson must match both the admitted revision and the intended setting even though the other filter was taught last. Each window requires a live selection and its own effect witness. Press Esc to interrupt.
+
+The original completion and the digest of its generated lesson file commit together. Inspection reports `lesson_store_matches` when the original application records and store still agree. Recall also checks package compatibility. Older sessions without that digest, supplied gestures and interrupted sessions cannot seed a recall. The new session cannot train, publish a second entry or teach itself another preference. The original store, installed Studio and operator files stay untouched.
+
 ## Observed results
 
 Two runs used real Windows controls and an operator click supplied through Computer Use. All documents and application counters came from the project fixtures. These numbers count matching lines before and after the choice.
@@ -66,5 +82,7 @@ Both runs passed the six interruption and conflict controls. A separate readback
 The history reader also matched all 48 steps in four saved runs, including their negative controls. Only one run used the newer completion record. Closing the source window during a separate demonstration left one unconfirmed step, zero examples and no preview. Reading that session again left its database unchanged.
 
 A separate attempt timed out during handoff. The exercise now announces when the recording hook is ready. A new Match case run after that signal reproduced the four counts above with sample collection off. The signal does not extend the deadline.
+
+After a Whole words only demonstration, a new process used the same capsule on three documents. WPF reported 72 → 48 matches, WinForms 35 → 14 and WPF 45 → 18. An independent comparison of both sessions found one change per return document, the same lesson revision and zero new samples. The first two documents were new. The last was a repeatability check.
 
 This tests two known operations in two instrumented applications. The limited choice set and generated effects cannot establish performance in an unrelated application or game. See [the acquisition experiment](TRANSFER-ACQUISITION.md) for the separate synthetic comparison and [Oracle's evidence boundary](TRANSFER-ORACLE-BOUNDARY.md) for unresolved field requirements.

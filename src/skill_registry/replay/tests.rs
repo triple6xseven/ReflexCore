@@ -1,4 +1,7 @@
-use super::{decision::*, ledger::Ledger};
+use super::{
+    decision::*,
+    ledger::{Ledger, Task},
+};
 use rusqlite::Connection;
 
 fn exercise(learn: bool, admit: bool, goal: u8) -> Ledger {
@@ -7,10 +10,12 @@ fn exercise(learn: bool, admit: bool, goal: u8) -> Ledger {
         "owner".into(),
         "run".into(),
         "kit".into(),
-        goal,
-        learn,
-        admit,
-        true,
+        Task::Qualify {
+            goal,
+            learn,
+            admit,
+            controls: true,
+        },
     )
     .unwrap()
 }
@@ -37,6 +42,8 @@ fn prepare(scope: Scope) -> (Scope, Offer, Read) {
         Phase::Retain => (64, 48),
         Phase::Adapt => (88, 77),
         Phase::TargetCheck => (72, 45),
+        Phase::ReopenTarget => (96, 72),
+        Phase::ReopenSource => (56, 35),
         _ => (80, 70),
     };
     let offer = Offer {
@@ -65,6 +72,8 @@ fn state_after(choice: &Choice) -> (Reply, Read) {
         Phase::Retain => (64, 24, 32),
         Phase::Adapt => (88, 55, 33),
         Phase::TargetCheck => (72, 36, 18),
+        Phase::ReopenTarget => (96, 24, 48),
+        Phase::ReopenSource => (56, 21, 14),
         _ => (80, 30, 40),
     };
     state.count = count;
@@ -216,8 +225,8 @@ fn transfer_freezes_before_target_and_retains_source_without_labeling_holdouts()
         }
         assert_eq!(ledger.report().unwrap()["complete"], false);
         assert_eq!(ledger.report().unwrap()["preview_admitted"], false);
-        ledger.seal().unwrap();
-        assert!(ledger.seal().is_err());
+        ledger.seal(None).unwrap();
+        assert!(ledger.seal(None).is_err());
         let report = ledger.report().unwrap();
         assert_eq!(report["complete"], true);
         assert_eq!(report["samples"], if learn { 2 } else { 0 });
@@ -265,6 +274,53 @@ fn unknown_effect_cannot_be_upgraded_by_a_late_reply_or_reissued() {
 }
 
 #[test]
+fn recalled_lessons_have_a_fresh_route_and_cannot_reinforce_or_readmit_themselves() {
+    for selected in [1, 2] {
+        let start = |kit: &str| {
+            Ledger::new(
+                Connection::open_in_memory().unwrap(),
+                "new_session".into(),
+                "new_run".into(),
+                kit.into(),
+                Task::Recall(super::ledger::Capsule::new(
+                    "kit".into(),
+                    "demo".into(),
+                    "source".into(),
+                    selected,
+                    27,
+                )),
+            )
+        };
+        assert!(start("different_kit").is_err());
+        let mut ledger = start("kit").unwrap();
+        for (i, (app, phase)) in super::ledger::RECALL.into_iter().enumerate() {
+            let scope = ledger.next_scope().unwrap().unwrap();
+            assert_eq!(
+                (scope.app, scope.phase, scope.goal, scope.revision),
+                (app, phase, selected, 27)
+            );
+            assert!(scope.capsule.is_some() && !scope.collect);
+            assert_eq!(usize::from(scope.generation), i + 1);
+            let pending = choice(scope);
+            ledger.reserve(&pending).unwrap();
+            let (reply, post) = state_after(&pending);
+            let settled = pending.settle(reply, post, false).unwrap();
+            assert!(settled.sample(true).unwrap().is_none());
+            ledger.finish(settled).unwrap();
+        }
+        assert!(ledger.next_scope().unwrap().is_none());
+        assert!(ledger.seal(Some("extra".into())).is_err());
+        ledger.seal(None).unwrap();
+        let report = ledger.report().unwrap();
+        assert_eq!(report["verified"], 3);
+        assert_eq!(report["gesture"], "recall");
+        assert_eq!(report["samples"], 0);
+        assert_eq!(report["preview_admitted"], false);
+        assert_eq!(report["archive_recorded"], false);
+    }
+}
+
+#[test]
 fn loss_of_final_read_or_clean_exit_never_publishes_a_preview() {
     for finish_last in [false, true] {
         let mut ledger = exercise(true, true, 1);
@@ -273,7 +329,7 @@ fn loss_of_final_read_or_clean_exit_never_publishes_a_preview() {
             let pending = choice(scope);
             ledger.reserve(&pending).unwrap();
             if last && !finish_last {
-                assert!(ledger.seal().is_err());
+                assert!(ledger.seal(None).is_err());
                 break;
             }
             let (reply, post) = state_after(&pending);
@@ -282,7 +338,7 @@ fn loss_of_final_read_or_clean_exit_never_publishes_a_preview() {
                 .unwrap();
         }
         assert_eq!(ledger.interrupt().unwrap(), usize::from(!finish_last));
-        assert!(ledger.seal().is_err());
+        assert!(ledger.seal(None).is_err());
         let report = ledger.report().unwrap();
         assert_eq!(report["source_retained"], true);
         assert_eq!(report["samples"], 2);
@@ -337,10 +393,12 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
         "session".into(),
         "run".into(),
         kit,
-        2,
-        false,
-        true,
-        true,
+        Task::Qualify {
+            goal: 2,
+            learn: false,
+            admit: true,
+            controls: true,
+        },
     )
     .unwrap();
     while let Some(scope) = ledger.next_scope().unwrap() {
@@ -360,7 +418,7 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
             .finish(pending.settle(reply, after, false).unwrap())
             .unwrap();
     }
-    ledger.seal().unwrap();
+    ledger.seal(None).unwrap();
     let id = ledger.report().unwrap()["capsule"].clone();
     drop(ledger);
     let result = history::inspect(&root.0).unwrap();
@@ -393,10 +451,12 @@ fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writin
             "session".into(),
             "run".into(),
             "kit".into(),
-            2,
-            true,
-            true,
-            true,
+            Task::Qualify {
+                goal: 2,
+                learn: true,
+                admit: true,
+                controls: true,
+            },
         )
         .unwrap();
         let first = choice(ledger.next_scope().unwrap().unwrap());

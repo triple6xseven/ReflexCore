@@ -44,11 +44,20 @@ internal sealed partial class ReplayLab
         .Where(c => (bool)Get(c, "Enabled") && !(bool)Get(c, "Checked"))
         .Select(SearchId).Where(id => id != 0).OrderBy(id => id).ToArray();
 
-    async Task Decisions()
+    static bool RecallFolder(string run)
+    {
+        string presets = Path.Combine(run, "presets");
+        return Console.IsInputRedirected && Console.IsOutputRedirected &&
+            Directory.EnumerateFileSystemEntries(run).SequenceEqual(new[] { presets }) && Directory.Exists(presets) &&
+            (File.GetAttributes(presets) & FileAttributes.ReparsePoint) == 0 &&
+            Directory.EnumerateFileSystemEntries(presets).SequenceEqual(new[] { Path.Combine(presets, "replay-apps-v1.bin") });
+    }
+
+    async Task Decisions(int recall)
     {
         Require(Console.IsInputRedirected && Console.IsOutputRedirected, "missing_owner");
         var picker = (ComboBox)Get(Apps, "appSkills");
-        Require(picker.Items.Count == 0, "dirty_store");
+        Require(picker.Items.Count == (recall == 0 ? 0 : 2), "unexpected_store");
         var seen = new HashSet<string>();
         SendDecision(new { ready = true });
         for (int step = 0; step < 13; ++step)
@@ -56,17 +65,20 @@ internal sealed partial class ReplayLab
             var fields = await ReceiveDecision();
             if (fields.Length == 1 && fields[0] == "finish") return;
             Require(fields.Length == 5 && DigestId(fields[0]) && seen.Add(fields[0]) &&
-                fields[1] is "forms" or "wpf" && fields[2] is "show" or "teach" or "replay" or "stop" or "stale" or "revert" or "adapt" or "retain" or "challenge" &&
+                fields[1] is "forms" or "wpf" && fields[2] is "show" or "teach" or "replay" or "stop" or "stale" or "revert" or "adapt" or "retain" or "challenge" or "recall" &&
                 (fields[2] == "show" ? step == 0 && fields[3] == "0" : fields[3] is "1" or "2"), "invalid_offer");
             string scope = decisionScope = fields[0], kind = fields[2];
             bool teach = kind is "teach" or "show";
             int goal = fields[3][0] - '0';
+            Require(recall == 0 ? kind != "recall" :
+                goal == recall && step < 3 && fields[1] == (step == 1 ? "forms" : "wpf") &&
+                kind == (step == 2 ? "challenge" : "recall"), "different_recall");
             long revision = long.Parse(fields[4], NumberStyles.None, CultureInfo.InvariantCulture);
             Require(teach == (revision == 0), "invalid_revision");
             string layout = kind switch
             {
                 "stale" => "late-duplicate",
-                "adapt" or "retain" or "challenge" or "revert" => kind,
+                "adapt" or "retain" or "challenge" or "revert" or "recall" => kind,
                 _ => "normal"
             };
             await Choose(fields[1] == "forms", layout);
@@ -132,7 +144,7 @@ internal sealed partial class ReplayLab
                 revision = (long)Property(saved, "Revision");
                 outcome = "learned";
             }
-            else if (kind is "replay" or "adapt" or "retain" or "challenge")
+            else if (kind is "replay" or "adapt" or "retain" or "challenge" or "recall")
             {
                 await Apply(true);
                 outcome = "verified";

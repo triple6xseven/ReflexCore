@@ -6,6 +6,11 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+// Only an admitted operator demonstration gets an archive. This is a digest
+// of the exercise's own local encrypted lesson store, never a user's profile.
+pub(super) const ARCHIVE: &str =
+    "CREATE TABLE lesson_store(slot INTEGER PRIMARY KEY REFERENCES completion(slot), sha256 TEXT NOT NULL)";
+
 pub(super) const DDL: &str = "
 PRAGMA trusted_schema=OFF;
 PRAGMA synchronous=FULL;
@@ -53,11 +58,11 @@ CREATE VIEW preview_registry AS
 #[derive(Serialize)]
 pub(super) struct Capsule {
     schema: &'static str,
-    compatibility: String,
+    pub compatibility: String,
     lesson: String,
     source: String,
-    goal: u8,
-    revision: u64,
+    pub goal: u8,
+    pub revision: u64,
 }
 
 impl Capsule {
@@ -104,6 +109,22 @@ pub(super) fn route(demonstrated: bool, controls: bool) -> Vec<(App, Phase)> {
     route
 }
 
+pub(super) const RECALL: [(App, Phase); 3] = [
+    (App::Wpf, Phase::ReopenTarget),
+    (App::Forms, Phase::ReopenSource),
+    (App::Wpf, Phase::TargetCheck),
+];
+
+pub(super) enum Task {
+    Qualify {
+        goal: u8,
+        learn: bool,
+        admit: bool,
+        controls: bool,
+    },
+    Recall(Capsule),
+}
+
 pub(super) struct Ledger {
     db: Connection,
     session: String,
@@ -118,6 +139,8 @@ pub(super) struct Ledger {
     next: usize,
     aborted: bool,
     learn: bool,
+    archive: bool,
+    source: &'static str,
 }
 
 impl Ledger {
@@ -126,34 +149,54 @@ impl Ledger {
         session: String,
         run: String,
         compatibility: String,
-        goal: u8,
-        learn: bool,
-        admit: bool,
-        controls: bool,
+        task: Task,
     ) -> Result<Self> {
-        if goal > 2 {
-            return Err("unavailable search task".into());
-        }
+        let (goal, learn, admit, route, source, frozen) = match task {
+            Task::Qualify {
+                goal,
+                learn,
+                admit,
+                controls,
+            } if goal <= 2 => (
+                goal,
+                learn,
+                admit,
+                route(goal == 0, controls || admit),
+                if goal == 0 { "replay_hook" } else { "supplied" },
+                None,
+            ),
+            Task::Recall(rule)
+                if rule.compatibility == compatibility && (1..=2).contains(&rule.goal) =>
+            {
+                (
+                    rule.goal,
+                    false,
+                    false,
+                    RECALL.to_vec(),
+                    "recall",
+                    Some(rule),
+                )
+            }
+            _ => return Err("unavailable search task".into()),
+        };
         db.execute_batch(DDL)?;
         db.execute(
             "INSERT INTO run_policy VALUES(?1,?2,?3,?4,?5,?6)",
-            params![
-                session,
-                run,
-                compatibility,
-                learn,
-                admit,
-                if goal == 0 { "replay_hook" } else { "supplied" }
-            ],
+            params![session, run, compatibility, learn, admit, source],
         )?;
-        let route = route(goal == 0, controls || admit);
+        if let Some(rule) = &frozen {
+            db.execute(
+                "INSERT INTO capsules VALUES(?1,?2)",
+                params![rule.id()?, serde_json::to_string(rule)?],
+            )?;
+        }
         Ok(Self {
             db,
             session,
             run,
             compatibility,
             lesson: None,
-            frozen: None,
+            frozen,
             adapted: None,
             retained: None,
             goal,
@@ -161,6 +204,8 @@ impl Ledger {
             next: 0,
             aborted: false,
             learn,
+            archive: goal == 0 && admit,
+            source,
         })
     }
 
@@ -171,7 +216,7 @@ impl Ledger {
         let Some(&(app, phase)) = self.route.get(self.next) else {
             return Ok(None);
         };
-        let requested = if self.next == 1 {
+        let requested = if self.next == 1 && phase == Phase::Teach {
             3 - self.goal
         } else {
             self.goal
@@ -309,8 +354,8 @@ impl Ledger {
                 self.lesson = Some((result.revision, effect));
             }
             Phase::Source => self.frozen = capsule,
-            Phase::Adapt => self.adapted = Some(effect),
-            Phase::Retain => self.retained = Some(effect),
+            Phase::Adapt | Phase::ReopenTarget => self.adapted = Some(effect),
+            Phase::Retain | Phase::ReopenSource => self.retained = Some(effect),
             _ => {}
         }
         self.next += 1;
@@ -319,12 +364,17 @@ impl Ledger {
 
     // Called only after a clean actor exit. One durable row publishes both the
     // completion and (when requested) its preview. A crash cannot split them.
-    pub fn seal(&self) -> Result<()> {
-        if self.aborted || self.next != self.route.len() {
+    pub fn archive_requested(&self) -> bool {
+        self.archive
+    }
+
+    pub fn seal(&mut self, profile: Option<String>) -> Result<()> {
+        if self.aborted || self.next != self.route.len() || profile.is_some() != self.archive {
             return Err("incomplete replay session".into());
         }
         let capsule = self.frozen.as_ref().ok_or("missing capsule")?.id()?;
-        if self.db.execute(
+        let tx = self.db.transaction()?;
+        if tx.execute(
             "INSERT INTO completion
              SELECT 1,?1,effect,?2,?3,?4 FROM decisions
              WHERE generation=?5 AND disposition='verified'
@@ -340,6 +390,11 @@ impl Ledger {
         {
             return Err("missing final replay proof".into());
         }
+        if let Some(hash) = profile {
+            tx.execute(ARCHIVE, [])?;
+            tx.execute("INSERT INTO lesson_store VALUES(1,?1)", [hash])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -349,7 +404,8 @@ impl Ledger {
             "schema":"reflexcore.replay.qualification.v1",
             "scope":"owned_windows", "complete":count("SELECT COUNT(*) FROM completion")?==1,
             "run":self.run,"compatibility":self.compatibility,
-            "gesture": if self.route[0].1 == Phase::Demonstrate { "replay_hook" } else { "supplied" },
+            "gesture": self.source,
+            "archive_recorded":self.archive && count("SELECT COUNT(*) FROM completion")?==1,
             "goal":match self.goal {1=>"match_case", 2=>"whole_word",_=>"waiting_for_example"},
             "capsule":self.frozen.as_ref().map(Capsule::id).transpose()?,
             "source_retained":self.retained.is_some(),

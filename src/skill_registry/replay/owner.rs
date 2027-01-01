@@ -1,6 +1,9 @@
 //! Opt-in Windows qualification only. The package is pinned by the build,
 //! never supplied as a command to execute or as an evidence import.
-use super::{decision::*, ledger::Ledger};
+use super::{
+    decision::*,
+    ledger::{Ledger, Task},
+};
 use crate::{
     local_files::{self, Directory},
     skill_transfer::{canonical_digest, sha256},
@@ -27,7 +30,8 @@ const FILES: [&str; 5] = [
     "ReflexCore.Studio.dll",
     "Fonts/catalog.json",
 ];
-const USAGE: &str = "learning replay inspect <study directory> | qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
+const USAGE: &str = "learning replay inspect <study> | recall <kit> <new directory> <original study> --allow-owned-input | qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
+const PROFILE: &str = "replay-apps-v1.bin";
 
 pub(super) const KIT_TABLE: &str =
     "CREATE TABLE compatibility(digest TEXT PRIMARY KEY,record TEXT NOT NULL)";
@@ -85,9 +89,9 @@ struct Actor {
     output: Receiver<Vec<u8>>,
 }
 impl Actor {
-    fn open(kit: &Kit, root: &Directory) -> Result<Self> {
+    fn open(kit: &Kit, root: &Directory, mode: &str) -> Result<Self> {
         let mut child = Command::new(kit.root.path.join(FILES[0]))
-            .arg("--decision")
+            .arg(mode)
             .arg(kit.root.path.join(FILES[3]))
             .arg(&root.path)
             .current_dir(&root.path)
@@ -208,6 +212,7 @@ fn exercise(ledger: &mut Ledger, apps: &Directory, mut actor: Actor) -> Result<(
             Phase::Adapt => "adapt",
             Phase::Retain => "retain",
             Phase::TargetCheck => "challenge",
+            Phase::ReopenTarget | Phase::ReopenSource => "recall",
             Phase::Stale => "stale",
             Phase::Stop => "stop",
             Phase::Revert => "revert",
@@ -247,7 +252,29 @@ fn exercise(ledger: &mut Ledger, apps: &Directory, mut actor: Actor) -> Result<(
     if task_integrity::cancelled() || task_integrity::guard_cancelled() {
         return Err("owned Replay cancelled before completion".into());
     }
-    ledger.seal()
+    let profile = if ledger.archive_requested() {
+        Some(sha256(&profile(apps)?))
+    } else {
+        None
+    };
+    if task_integrity::cancelled() || task_integrity::guard_cancelled() {
+        return Err("owned Replay cancelled before archival".into());
+    }
+    ledger.seal(profile)
+}
+
+// Only the generated exercise's compact encrypted Apps file can travel.
+// The original directory and all other operator data stay outside the new host.
+pub(super) fn profile(apps: &Directory) -> Result<Vec<u8>> {
+    let dir = Directory::owned_parent(&apps.path.join("presets"))?;
+    let mut file = local_files::open_for_readback(&dir.path.join(PROFILE))?;
+    let size = file.metadata()?.len();
+    if !local_files::ordinary_single_link(&file)? || !(1..=16_384).contains(&size) {
+        return Err("invalid Replay exercise store".into());
+    }
+    let mut bytes = vec![0; size as usize];
+    file.read_exact(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn fresh(path: &Path) -> Result<Directory> {
@@ -265,14 +292,8 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         println!("{}", super::history::inspect(Path::new(directory))?);
         return Ok(());
     }
-    let ["qualify", kit, directory, goal, "--allow-owned-input", flags @ ..] = args else {
+    let [cmd, kit, directory, input, "--allow-owned-input", flags @ ..] = args else {
         return Err(USAGE.into());
-    };
-    let goal = match *goal {
-        "demonstrate" => 0,
-        "match-case" => 1,
-        "whole-word" => 2,
-        _ => return Err(USAGE.into()),
     };
     if flags
         .iter()
@@ -284,8 +305,48 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         return Err(USAGE.into());
     }
     let kit = Kit::open(Path::new(kit))?;
+    let compatibility = canonical_digest("reflexcore.replay.compatibility.v1", &kit.compatibility)?;
+    let (task, mode, archive) = match *cmd {
+        "recall" if flags.is_empty() => {
+            let (rule, bytes) = super::history::for_recall(Path::new(input), &compatibility)?;
+            let mode = if rule.goal == 1 {
+                "--recall-case"
+            } else {
+                "--recall-word"
+            };
+            (Task::Recall(rule), mode, Some(bytes))
+        }
+        "qualify" => {
+            let goal = match *input {
+                "demonstrate" => 0,
+                "match-case" => 1,
+                "whole-word" => 2,
+                _ => return Err(USAGE.into()),
+            };
+            (
+                Task::Qualify {
+                    goal,
+                    learn: flags.contains(&"--learn"),
+                    admit: flags.contains(&"--admit-preview"),
+                    controls: flags.contains(&"--controls"),
+                },
+                "--decision",
+                None,
+            )
+        }
+        _ => return Err(USAGE.into()),
+    };
     let root = fresh(Path::new(directory))?;
     let apps = fresh(&root.path.join("apps"))?;
+    if let Some(bytes) = archive {
+        let presets = fresh(&apps.path.join("presets"))?;
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(presets.path.join(PROFILE))?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+    }
     let db_path = root.path.join("experience.sqlite3");
     let _guard = OpenOptions::new()
         .create_new(true)
@@ -297,23 +358,13 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     )?;
     let session = sha256(task_integrity::run_id().as_bytes());
     let run = sha256(task_integrity::run_id().as_bytes());
-    let compatibility = canonical_digest("reflexcore.replay.compatibility.v1", &kit.compatibility)?;
     db.execute(KIT_TABLE, [])?;
     db.execute(
         "INSERT INTO compatibility VALUES(?1,?2)",
         [&compatibility, &kit.compatibility.to_string()],
     )?;
-    let mut ledger = Ledger::new(
-        db,
-        session,
-        run,
-        compatibility,
-        goal,
-        flags.contains(&"--learn"),
-        flags.contains(&"--admit-preview"),
-        flags.contains(&"--controls"),
-    )?;
-    let actor = Actor::open(&kit, &apps)?;
+    let mut ledger = Ledger::new(db, session, run, compatibility, task)?;
+    let actor = Actor::open(&kit, &apps, mode)?;
     let outcome = exercise(&mut ledger, &apps, actor);
     if outcome.is_err() {
         ledger.interrupt()?;

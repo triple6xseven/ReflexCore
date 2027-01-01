@@ -18,6 +18,8 @@ pub(super) enum Phase {
     Adapt,
     Retain,
     TargetCheck,
+    ReopenTarget,
+    ReopenSource,
     Stop,
     Stale,
     Revert,
@@ -121,6 +123,8 @@ impl State {
             Phase::Adapt => (88, 77, 55, 33),
             Phase::Retain => (64, 48, 24, 32),
             Phase::TargetCheck => (72, 45, 36, 18),
+            Phase::ReopenTarget => (96, 72, 24, 48),
+            Phase::ReopenSource => (56, 35, 21, 14),
             _ => (80, 70, 30, 40),
         }
     }

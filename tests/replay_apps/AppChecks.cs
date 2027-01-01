@@ -25,11 +25,13 @@ internal sealed partial class ReplayLab
 {
     internal static int CheckApps(string[] args)
     {
-        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--decision" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
+        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--decision" or "--recall-case" or "--recall-word" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
                 "--position" or "--tabs" or "--edges" or "--pairs" or "--correction" or "--extend" or
                 "--choices" or "--manual-choices" or "--manual-windows" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
-            !Directory.Exists(args[2]) || Directory.EnumerateFileSystemEntries(args[2]).Any()) return 2;
+            !Directory.Exists(args[2])) return 2;
         string run = Path.GetFullPath(args[2]);
+        int recall = args[0] switch { "--recall-case" => 1, "--recall-word" => 2, _ => 0 };
+        if (recall == 0 ? Directory.EnumerateFileSystemEntries(run).Any() : !RecallFolder(run)) return 2;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         int exit = 1;
         app.Dispatcher.BeginInvoke(new Action(async () =>
@@ -47,8 +49,8 @@ internal sealed partial class ReplayLab
                 else if (args[0] == "--manual-windows") await host.LearnByHand("try-windows");
                 else
                 {
-                    await host.Consent();
-                    if (args[0] == "--decision") { host.PressApp("apps"); await host.Decisions(); }
+                    await host.Consent(recall);
+                    if (args[0] == "--decision" || recall != 0) { host.PressApp("apps"); await host.Decisions(recall); }
                     else if (args[0] == "--position") { host.PressApp("apps"); await host.PositionCases(); }
                     else if (args[0] == "--tabs") await host.TabCases();
                     else if (args[0] == "--edges") { host.PressApp("apps"); await host.TabEdgeCases(); }
@@ -125,14 +127,17 @@ internal sealed partial class ReplayLab
 
     // Let Windows grant focus to the test host through a real button.
     // Background launches must not try to force an unrelated app aside.
-    async Task Consent()
+    async Task Consent(int recall)
     {
         var panel = (Window)Get(desk, "panel");
         var page = (StackPanel)((ScrollViewer)panel.Content).Content;
-        var start = new Button { Content = "Run app checks", MinHeight = 38 };
+        var start = new Button { Content = recall switch {
+            1 => "Use saved Match case", 2 => "Use saved Whole words only", _ => "Run app checks"
+        }, MinHeight = 38 };
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         box.Children.Add(new TextBlock {
-            Text = "Windows test · Two temporary search windows will take focus. Use Esc to stop.",
+            Text = recall == 0 ? "Windows test · Two temporary search windows will take focus. Use Esc to stop." :
+                "Apply this saved filter to three generated documents in two test apps. No new demonstration or training. Esc stops.",
             Foreground = System.Windows.Media.Brushes.White, TextWrapping = TextWrapping.Wrap
         });
         box.Children.Add(start);

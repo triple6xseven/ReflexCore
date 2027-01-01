@@ -44,7 +44,7 @@ internal sealed class FindWpf : Window
         if (mode == "try-notes") mode = "showcase";
         switch (mode)
         {
-            case "normal": case "adapt": case "challenge":
+            case "normal": case "adapt": case "challenge": case "recall":
             case "case-on": case "duplicate": case "late-duplicate": case "revert":
             case "position": case "tabs": case "showcase": case "late-scroll": case "late-list": case "option-overlay":
             case "normal-plus": case "simple-plus": case "edges": case "edges-reorder":
@@ -90,13 +90,15 @@ internal sealed class FindWpf : Window
         string[] samples = { "owl", "FOXTROT", "foxes", "foxglove", "FoX", "FOX", "Fox", "fox" };
         if (mode == "adapt") samples = new[] {
             "Fox", "fox", "a fox!", "foxtrot", "foxes", "FOXRUN", "fox2", "cat" };
+        if (mode == "recall") samples = new[] {
+            "fox!", "red FOX", "Fox", "FoX", "microfox", "FOXGLOVE", "owl", "jay" };
         if (mode == "challenge") samples = new[] {
             "fox12", "microfox", "XfoxY", "red fox.", "silver Fox", "fog", "goose", "ice" };
         if (mode == "showcase") samples = new[] {
             "\u0423 \u043e\u0437\u0435\u0440\u0430 \u0441\u043b\u044b\u0448\u043d\u0430 \u0441\u043e\u0432\u0430 (owl).", "\u041d\u0430 \u0440\u0430\u0434\u0438\u043e \u0437\u0432\u0443\u0447\u0438\u0442 FOXTROT.", "\u0421\u043b\u0435\u0434\u044b \u0434\u0432\u0443\u0445 \u043b\u0438\u0441 (foxes).",
             "\u0426\u0432\u0435\u0442\u0451\u0442 \u043d\u0430\u043f\u0435\u0440\u0441\u0442\u044f\u043d\u043a\u0430 (foxglove).", "\u0423 \u0442\u0440\u043e\u043f\u044b \u0437\u043d\u0430\u043a FoX.", "\u041d\u0430 \u0431\u0435\u0440\u0435\u0433\u0443 \u043c\u0435\u0442\u043a\u0430 FOX.",
             "\u0421\u043b\u0435\u0434\u044b \u043b\u0438\u0441\u044b \u0443 \u0432\u043e\u0434\u044b (Fox).", "\u041b\u0438\u0441\u0430 \u0443 \u043a\u0430\u043c\u044b\u0448\u0435\u0439 (fox)." };
-        int lines = mode == "adapt" ? 88 : mode == "challenge" ? 72 : 80;
+        int lines = mode == "adapt" ? 88 : mode == "challenge" ? 72 : mode == "recall" ? 96 : 80;
         for (int i = 0; i < lines; i++)
             results.Items.Add(string.Format("\u0421\u0442\u0440\u043e\u043a\u0430 {0:00}    {1}", i + 1, samples[i % samples.Length]));
         if (!Simple) Place(results, 18, 42);

@@ -40,7 +40,7 @@ internal sealed class FindForms : Form
         if (mode == "try-notes") mode = "showcase";
         switch (mode)
         {
-            case "normal": case "retain": case "case-on": case "duplicate": case "late-duplicate": case "revert":
+            case "normal": case "retain": case "recall": case "case-on": case "duplicate": case "late-duplicate": case "revert":
             case "normal-plus": case "simple-plus": case "normal-wrap": case "simple-wrap": case "edges":
             case "pages": case "pages-on": case "pages-open":
             case "try-choices": case "position": case "tabs": case "showcase": case "pair-on": case "simple": case "simple-on": break;
@@ -98,11 +98,17 @@ internal sealed class FindForms : Form
             match.Left = 280;
             samples = new[] { "fox on ice", "FOX!", "foxhill", "foxy", "red Fox", "FOX in snow", "owl", "cat" };
         }
+        if (mode == "recall")
+        {
+            words.Left = 240;
+            match.Left = 72;
+            samples = new[] { "fox.", "blue FOX", "foxhole", "microfox", "FOXTAIL", "eagle", "rain", "elm" };
+        }
         if (mode == "showcase") samples = new[] {
             "A fox crosses the meadow.", "Fox tracks on the bank.", "FOX at the water's edge.",
             "FoX sign by the trail.", "A foxglove in bloom.", "Two foxes share a path.",
             "FOXTROT on the radio.", "An owl calls at dusk." };
-        for (int i = 0; i < (mode == "retain" ? 64 : 80); i++)
+        for (int i = 0; i < (mode == "retain" ? 64 : mode == "recall" ? 56 : 80); i++)
             results.Items.Add(string.Format("Note {0:00}    {1}", i + 1, samples[i % samples.Length]));
         if (Simple) FormClosed += delegate { results.Dispose(); };
         else Controls.Add(results);
