@@ -1,5 +1,18 @@
 # Windows acceptance measurements
 
+## Learn a rule from two windows
+
+An operator showed [two pairs](../tests/replay_apps/README.md#teach-from-two-examples) in Windows File Explorer and Notepad in a fresh Replay lab. With **36 → 18**, Replay counted two candidates and offered no save. A repeat and **72 → 18** were rejected. Correcting the second pair to **72 → 36** left **÷ 2**. The operator approved that rule once.
+
+| Subsequent task | Observed outcome |
+|---|---|
+| New input **Invoice 144.txt** and a separate Russian journal | Selected **72** on line 1. Counted two whole matches, excluding **172**, **72.5** and **720** |
+| Switch to a selection of **36** inside **360**, then correct it | Declined the partial number. **Check again** on standalone **36** selected **18** on line 3 |
+| Switch back to a two-number file name, then correct it | Declined the ambiguous name. **Check again** on **144** selected **72** on line 1 |
+| Use the same rule on a blank Paint canvas | After **Resize once**, Paint reported **4 × 2 → 2 × 1 px**. No file was saved |
+
+The first build lost the retry option after switching to an invalid selection. The table covers the corrected run. Each selection was checked separately through the editor with the document still unmodified. Paint's status bar confirmed the final dimensions. These are guided examples on one PC with one held-out input. The rule space contains four arithmetic operators. No general accuracy or unattended completion rate was measured.
+
 ## Calculator, Paint and a document lookup
 
 An operator used [the isolated Replay panel](../tests/replay_apps/README.md#transfer-a-scale) with Windows Calculator, Paint, File Explorer and Notepad. In the first build the managed point lookup failed before opening the resize dialog. The next build changed the canvas but missed two teaching examples when Paint removed fields during a read. The revised reader discards an interrupted sample and requires two fresh matching dimensions.

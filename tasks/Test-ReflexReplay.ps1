@@ -304,6 +304,22 @@ try {
             if ($read.Invoke($null,@($bad,'28'))) { throw 'Invalid calculation demonstration.' }
         }
         $divide = $read.Invoke($null,@('8 / 2 =','4'))
+        $options = $read.DeclaringType.GetMethod('Candidates',$flags)
+        $infer = $read.DeclaringType.GetMethod('Infer',$flags)
+        if ($options.Invoke($null,@('36','18')).Length -ne 2) { throw 'Ambiguous example lost an alternative.' }
+        foreach ($sample in @(@('36','18','72','36','144','72'), @('36','18','72','54','144','126'),
+                              @('20','40','4','24','11','31'), @('20','40','4','8','11','22'))) {
+            $op = $infer.Invoke($null,$sample[0..3])
+            $reverse = $infer.Invoke($null,($sample[2,3,0,1]))
+            if (!$op -or !(Invoke-ReplayMember $op Same @($reverse)) -or
+                (Invoke-ReplayMember $op Apply @($sample[4])) -cne $sample[5]) { throw 'Two examples did not generalize.' }
+        }
+        foreach ($bad in @(@('36','18','36','18'), @('36','18','36','24'), @('36','18','72','37'),
+                           @('036','18','72','36'), @('36','18','72','036'), @('36','18','0','0'),
+                           @('4','4','8','8'), @('4','-2','9','3'), @('1','1000','2','2000'),
+                           @('1000000000','500000000','36','18'))) {
+            if ($infer.Invoke($null,$bad)) { throw 'Unsupported or conflicting number pairs were accepted.' }
+        }
         $minus = $read.Invoke($null,@('7 - 4 =','3'))
         $paint = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+PaintScale',$true)
         $canvas = $paint.GetMethod('Parse',$flags)

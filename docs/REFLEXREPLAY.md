@@ -64,6 +64,19 @@ Calculator must show a completed two-number expression with addition, subtractio
 
 Replay saves one operator and its fixed operand with a version and revision under Windows user encryption. The example, source names, document text and results stay out of that lesson. **Forget operation** removes the rule. Ordinary text searches do not apply it.
 
+### Teach a number rule with two examples
+
+You can show Replay the results you want without typing a formula.
+
+1. Select **Payment 36.txt** in File Explorer. In a separate Notepad window highlight the entire **18** in a line such as **amount 18**.
+2. In **Replay → Apps**, choose the **answer** window (Notepad). Click **Teach from pairs…** and choose the Explorer window as input. **36 → 18** fits two operations. Replay cannot save either yet.
+3. In the same windows and tabs, select **Invoice 72.txt** and highlight **36**. Click **Read next pair** within a minute. Check **÷ 2** before saving. A second answer of **54** would teach **− 18** instead. Repeating the input or showing conflicting pairs never changes the saved operation.
+4. Select **Invoice 144.txt**. In **Tasks → File number**, choose Explorer and a different editor containing **72** and **72.5**. Review the result and use **Show match**. Only the standalone **72** should be selected. Alternatively choose **Paint…** for a separate, one-time resize preview.
+
+Inputs can also come from a Notepad selection or Calculator display. Answers come from one of those two apps. Both examples need positive whole numbers of at most nine digits, a different input each time and a change in value. Replay checks each pair twice. It considers a fixed addition, subtraction, multiplication or exact division by 1–999. Only the operation and its version information are saved after approval. **Cancel** clears the preview.
+
+If **New source…** sees part of a number, a missing selection or a file name with two numbers, correct the choice in that same window and use **Check again**. This keeps the original deadline and destination. A fresh preview still precedes every selection.
+
 ### Reuse a scale in Paint
 
 Suppose your design needs a double-size version. In Windows Calculator finish **3 × 2 =** and use **Apps → CalculatorApp → Read calculation → Save × 2**. In **Tasks**, choose **Paint…** and select the open canvas. Check both pixel dimensions before choosing **Resize once**. Replay opens **Resize and skew**, changes one percentage, checks that Paint linked both axes, then checks the canvas dimensions twice after the dialog closes. Use **Undo** in Paint to revert. Replay sends no Save command.

@@ -109,16 +109,23 @@ internal sealed partial class ReplayAppSurface
 
         // Keep only the already bound sites. Never carry the previous line,
         // placement or follow-up actions through an invalid input.
-        RepeatSearch(RepeatSearch previous)
-            : this(previous, previous.Plan, previous.Source, previous.History, previous.Destination, previous.SavedGuide)
+        RepeatSearch(RepeatSearch previous, SearchSite input)
+            : this(previous, previous.Plan, input, previous.History, previous.Destination, previous.SavedGuide)
         {
             Summary = "Check the input";
             Route = Plan.Request.SourceName + (Plan.Request.Calculation is ReplayCalculation op ? " → " + op.Label : "") +
                 (History != null ? " → journal → history → guide" : Index != null ? " → journal → editor" : " → editor");
         }
 
-        internal RepeatSearch CorrectInput(VisionWindowSource target) =>
-            Source != null && !PickingDestination && Fits(target) ? new RepeatSearch(this) : null;
+        internal RepeatSearch CorrectInput(VisionWindowSource target, SearchSite checkedInput)
+        {
+            // After New source the value may be invalid on the first read.
+            // Keep the freshly verified control, never the old source or value.
+            var input = Source ?? checkedInput;
+            if (input == null || !input.In(Plan.Request.Source) || checkedInput != null && !input.Same(checkedInput) ||
+                PickingDestination || !Fits(target)) return null;
+            return new RepeatSearch(this, input);
+        }
 
         internal RepeatSearch ReviewHistory(VisionWindowSource target) =>
             OrderPending && Fits(target) ? new RepeatSearch(this, Plan.ReviewHistory(), Source, null, History, Destination) : null;
@@ -157,7 +164,7 @@ internal sealed partial class ReplayAppSurface
 
         SearchInput(ReplayCalculation rule, SearchInput number) : this(rule.Apply(number.Value) ??
             throw new Document.Problem("Use 1–9 digits with no leading zero and an exact nonnegative result of up to 9 digits.",
-                canCorrectInput: true),
+                number.Source),
             number.Source) => origin = number;
 
         SearchInput(string key, SearchSite index, byte[] digest,
@@ -267,7 +274,8 @@ internal sealed partial class ReplayAppSurface
             return new SearchInput(key, site, Document.Fingerprint(text), origin, count, line);
         }
 
-        static SearchInput ReadSource(ReplayTextRequest request, VisionWindowSource destination, SearchSite expected)
+        static SearchInput ReadSource(ReplayTextRequest request, VisionWindowSource destination, SearchSite expected,
+            bool wholeNumber = false)
         {
             if (request.From == ReplayTextRequest.Input.Literal) return new SearchInput(request.Term);
             var source = request.Source;
@@ -283,10 +291,12 @@ internal sealed partial class ReplayAppSurface
                 var selection = provider.GetSelection();
                 if (selection.Length != 1 || !selection[0].GetBoundingRectangles().Any(r =>
                     !r.IsEmpty && r.Width > 0 && r.Height > 0 && edit.Current.BoundingRectangle.IntersectsWith(r)))
-                    throw new Document.Problem("Select text in the source editor and keep it in view.", canCorrectInput: true);
+                    throw new Document.Problem("Select text in the source editor and keep it in view.", site);
                 string term = selection[0].GetText(97);
                 if (!ReplayTextRequest.Literal(term))
-                    throw new Document.Problem("Select a single phrase of 1–96 characters, without quotes or outer spaces.", canCorrectInput: true);
+                    throw new Document.Problem("Select a single phrase of 1–96 characters, without quotes or outer spaces.", site);
+                if ((wholeNumber || request.Calculation != null) && !CompleteNumber(selection[0], term))
+                    throw new Document.Problem("Select the entire number without a sign, decimals or units.", site);
                 return new SearchInput(term, site);
             }
 
@@ -305,8 +315,7 @@ internal sealed partial class ReplayAppSurface
             var screen = new SearchSite(app, result, null, expected, source);
             string number = DisplayNumber(result.Current.Name);
             if (number == null)
-                throw new Document.Problem("Use a nonnegative integer on the English or Russian Calculator display. No separators.",
-                    canCorrectInput: true);
+                throw new Document.Problem("Use a nonnegative integer on the English or Russian Calculator display. No separators.", screen);
             return (app, window, screen, number);
         }
 

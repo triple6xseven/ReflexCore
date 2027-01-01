@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace ReflexCore.Studio;
 
-// Replay learns a finished calculation or an observed proportional resize.
+// Replay learns a finished calculation, two pairs or a proportional resize.
 // Neither the example's input nor its answer belongs in the encrypted lesson.
 internal sealed class ReplayCalculation
 {
@@ -40,17 +40,46 @@ internal sealed class ReplayCalculation
         return rule.ScalePercent == percent ? rule : null;
     }
 
+    static bool Whole(string input, out int value)
+    {
+        value = 0;
+        if (input == null || input.Length is < 1 or > 9 || input.Length > 1 && input[0] == '0' ||
+            input.Any(c => c is < '0' or > '9')) return false;
+        value = int.Parse(input, CultureInfo.InvariantCulture);
+        return true;
+    }
+
     internal string Apply(string input)
     {
-        if (!Valid || !Saved || input == null || input.Length is < 1 or > 9 ||
-            input.Length > 1 && input[0] == '0' || input.Any(c => c is < '0' or > '9')) return null;
-        long value = long.Parse(input, CultureInfo.InvariantCulture);
+        if (!Valid || !Saved || !Whole(input, out int parsed)) return null;
+        long value = parsed;
         long result = Operator switch
         {
             "+" => value + Operand, "−" => value - Operand, "×" => value * Operand,
             "÷" when value % Operand == 0 => value / Operand, _ => -1
         };
         return result is >= 0 and <= 999999999 ? result.ToString(CultureInfo.InvariantCulture) : null;
+    }
+
+    // At most one difference and one exact ratio fit each positive pair.
+    // Keep both possibilities until a *different* input distinguishes them.
+    internal static ReplayCalculation[] Candidates(string input, string output)
+    {
+        if (!Whole(input, out int x) || !Whole(output, out int y) || x == 0 || y == 0 || x == y)
+            return Array.Empty<ReplayCalculation>();
+        return new[]
+        {
+            new ReplayCalculation { Revision = 1, Operator = y > x ? "+" : "−", Operand = Math.Abs(y - x) },
+            new ReplayCalculation { Revision = 1, Operator = y > x ? "×" : "÷", Operand = Math.Max(x, y) / Math.Min(x, y) }
+        }.Where(rule => rule.Apply(input) == output).ToArray();
+    }
+
+    internal static ReplayCalculation Infer(string input, string output, string next, string answer)
+    {
+        if (input == next) return null;
+        var alternatives = Candidates(next, answer);
+        var common = Candidates(input, output).Where(rule => alternatives.Any(rule.Same)).ToArray();
+        return common.Length == 1 ? common[0] : null;
     }
 
     // Whitespace between tokens is allowed. Never strip grouping separators

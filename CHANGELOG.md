@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Teach a number rule with two examples](docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples)** in the Windows Replay draft. Show inputs and answers in separate apps. Review the one operation that fits both pairs, then try it on another number or a Paint canvas. **Check again** now survives an invalid selection when switching sources.
+
 - **[Reuse a scale in Paint](docs/REFLEXREPLAY.md#reuse-a-scale-in-paint)** in the Windows Replay draft. Teach a multiplier in Calculator and preview both dimensions in Paint. Or demonstrate a proportional resize, save the operation and use it to find a different value in an editor. Every image change needs a separate approval. Replay leaves saving to you.
 
 - **[Choose three editors together](docs/REFLEXREPLAY.md#choose-the-three-editors-together)** in the Replay draft. A verified lookup can offer the same windows after a move or reuse their arrangement with a new journal, history and guide.

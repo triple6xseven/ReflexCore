@@ -1,5 +1,9 @@
 # Upstream engineering decisions
 
+## Learning a rule from examples
+
+[Microsoft PROSE's text extraction sample](https://github.com/microsoft/prose/blob/e04b29deac8ebda1be7edf9a7162d22bc29fbe62/api-samples/Extraction.Text/SampleProgram.cs#L38-L64) separates showing examples, learning a program and running it. [Replay](REFLEXREPLAY.md#teach-a-number-rule-with-two-examples) uses that separation with four integer operations. A second input distinguishes rules that give the same answer on the first input. Saving the result and acting on another document or canvas each need a separate decision. No PROSE dependency or training service is involved.
+
 ## Transfer a scale between tools
 
 [PowerToys Image Resizer](https://github.com/microsoft/PowerToys/blob/41277b82e55647de815e2ec307b0d9f8ee25aba1/src/modules/imageresizer/ui/Models/ResizeSize.cs#L73-L82) derives both pixel dimensions from one percentage when preserving proportions. [Replay](REFLEXREPLAY.md#reuse-a-scale-in-paint) carries one exact factor across applications. Paint performs the resize through its own controls. Replay checks that both displayed percentages agree and reads the resulting dimensions separately. Rounding, cropping and file encoding are outside this lesson.

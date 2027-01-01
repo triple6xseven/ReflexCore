@@ -62,7 +62,9 @@ internal sealed partial class ReplayAppSurface
         internal sealed class Problem : InvalidOperationException
         {
             internal readonly bool CanCorrectInput;
+            internal readonly SearchSite InputSite;
             internal Problem(string hint, bool canCorrectInput = false) : base(hint) => CanCorrectInput = canCorrectInput;
+            internal Problem(string hint, SearchSite input) : this(hint, true) => InputSite = input;
         }
 
         static bool TextEditor(string name) =>

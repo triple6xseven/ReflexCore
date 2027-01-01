@@ -161,7 +161,9 @@ public sealed partial class StudioWindow
                 teachPair = desk.Button("Teach two steps", () => RunApp(ReplayAppMode.TeachPair));
                 teachPair.ToolTip = "Open Settings and show a search option, or start with a visible search option. Wait for step 2.";
                 stopApp = desk.Button("Stop", desk.Stop);
-                Space(appPane, Row(Heading("Show Replay", 15), teachApp, teachPair, stopApp), 14);
+                teachNumbers = desk.Button("Teach from pairs…", PickNumberInput);
+                teachNumbers.ToolTip = "Show the answer here. Pick a separate input window and show two examples, such as 36 → 18 and 72 → 36.";
+                Space(appPane, Row(Heading("Show Replay", 15), teachApp, teachPair, teachNumbers, stopApp), 14);
                 Space(appPane, teachHint, 6);
                 rememberPosition = desk.Button("Remember position", () => RunApp(ReplayAppMode.Position));
                 rememberPosition.ToolTip = "Arrange this window first. Other windows keep their own size and monitor.";
@@ -207,7 +209,8 @@ public sealed partial class StudioWindow
                 suggestApp.ToolTip = "Preview a learned action without applying it. From Overview or Tasks, try “Suggest an app skill”.";
                 applyApp = desk.Button("Apply once", () =>
                 {
-                    if (appPreview?.Calculation != null) SaveCalculation();
+                    if (appPreview?.Example != null) RunApp(ReplayAppMode.ReadNumbers);
+                    else if (appPreview?.Calculation != null) SaveCalculation();
                     else RunApp(ReplayAppMode.Apply);
                 }, true);
                 repeatSearch = desk.Button("Check again", () =>
@@ -757,6 +760,9 @@ public sealed partial class StudioWindow
                 teachMatch.IsEnabled = teachField.IsEnabled = selected && matchChoice != null;
                 bool calculator = SelectedApp?.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase) == true;
                 readCalculation.Visibility = calculator ? Visibility.Visible : Visibility.Collapsed;
+                teachNumbers.Visibility = calculator || SelectedApp != null && ReplayTarget.IsEditor(SelectedApp) ?
+                    Visibility.Visible : Visibility.Collapsed;
+                teachNumbers.IsEnabled = selected && calculation != null && appPreview?.Example == null;
                 readCalculation.IsEnabled = selected && calculation != null;
                 ShowScales(selected);
                 teachMatch.Visibility = teachField.Visibility = calculator || PaintSelected ? Visibility.Collapsed : Visibility.Visible;
@@ -854,9 +860,20 @@ public sealed partial class StudioWindow
                         "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +
                     (skill.SuggestedVerifications == 0 ? "" : $"  ·  {skill.SuggestedVerifications} from suggestions");
-                if (appPreview?.Calculation is ReplayCalculation example)
+                if (appPreview?.Example is { } pair)
                 {
-                    cardTitle.Text = (PaintSelected ? "Paint · " : "Calculator · ") + example.Label;
+                    cardTitle.Text = "Example 1 of 2 · " + ReplayTake.Count(pair.Options, "possible operation");
+                    routeDetail.Text = "Input · " + pair.Window.Label;
+                    appCounts.Text = "Show a different input and answer in the same windows within one minute.";
+                    actionHint.Text = "Neither example is saved.";
+                    routeDetail.Visibility = cancelDocument.Visibility = Visibility.Visible;
+                    lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility = keepClear.Visibility = Visibility.Collapsed;
+                    applyApp.Content = "Read next pair";
+                }
+                else if (appPreview?.Calculation is ReplayCalculation example)
+                {
+                    cardTitle.Text = (appPreview.NumberSource != null ? "Two examples · " :
+                        PaintSelected ? "Paint · " : "Calculator · ") + example.Label;
                     appCounts.Text = "Reuse the operation with a selected number or a number in a file name.";
                     actionHint.Text = calculation?.Saved == true ? "Replace " + calculation.Label + " with this operation?" : "Save the operation only.";
                     routeDetail.Text = "New number → " + example.Label + " → find the result in another editor";
@@ -929,11 +946,12 @@ public sealed partial class StudioWindow
             }
 
             void RunApp(ReplayAppMode mode, ReplayTextRequest text = null, ReplayAppSurface.RepeatSearch repeat = null,
-                VisionWindowSource avoid = null, bool showBeside = false)
+                VisionWindowSource avoid = null, bool showBeside = false, VisionWindowSource numberInput = null)
             {
                 if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null) return;
                 var skill = SelectedSkill;
                 var preview = appPreview;
+                if (mode == ReplayAppMode.ReadNumbers && numberInput == null && preview?.Example == null) return;
                 if (showBeside && (mode != ReplayAppMode.Apply || preview?.Alongside == null)) return;
                 var start = appStart;
                 var recheck = resultCheck;
@@ -1019,7 +1037,7 @@ public sealed partial class StudioWindow
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
                     mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck,
-                    textPlan, repeat, avoid, showBeside, scale);
+                    textPlan, repeat, avoid, showBeside, scale, numberInput);
                 ResumeLookup(lookup);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();

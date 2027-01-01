@@ -11,6 +11,12 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Teach from two examples
+
+Use the isolated panel and the [two-window exercise](../../docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples). Try the first pair twice. Then try **72 → 18**. Neither can offer Save. Correct the second pair to **72 → 36** and check **÷ 2**. Keep the document with the answers open. In a new journal, include **72**, **172**, **18**, **72.5** and **720** on separate lines. File number **144** should reach only **72**.
+
+After verification choose **New source…** with **36** highlighted inside **360**. Expect no selection. Highlight a standalone **36** in the same source tab and use **Check again**. Confirm that Replay selects **18** in the journal. Switch back to Explorer with a two-number name, correct to **Invoice 144.txt** and repeat. In **Tasks → Paint…**, an even-sized blank canvas should be offered at **50%** without showing a calculation first.
+
 ## Transfer a scale
 
 With the same isolated panel, follow [Reuse a scale in Paint](../../docs/REFLEXREPLAY.md#reuse-a-scale-in-paint). Use a blank, unsaved Windows Paint canvas with both sides even. Record the original dimensions. Check them in the status bar after resizing, independently of the Replay message. A zoom change alone must never count.

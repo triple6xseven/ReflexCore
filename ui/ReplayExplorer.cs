@@ -80,7 +80,7 @@ internal sealed partial class ReplayAppSurface
             var site = new SearchSite(source, list, null, expected, view: view);
             var selected = ((SelectionPattern)pattern).Current.GetSelection();
             if (selected?.Length != 1 || selected[0] == null)
-                throw new Document.Problem("Select just one item in File Explorer.", canCorrectInput: true);
+                throw new Document.Problem("Select just one item in File Explorer.", site);
             var row = selected[0];
             var info = row.Current;
             var bounds = info.BoundingRectangle;
@@ -96,7 +96,7 @@ internal sealed partial class ReplayAppSurface
             string number = ItemNumber(label);
             if (ReplayTarget.ExplorerView(source) != view)
                 throw new Document.Problem("The Explorer tab changed. Choose it again.");
-            if (number == null) throw new Document.Problem("Choose a name with one number, such as Invoice 36.txt.", canCorrectInput: true);
+            if (number == null) throw new Document.Problem("Choose a name with one number, such as Invoice 36.txt.", site);
             return new SearchInput(number, site, Identity(row), label);
         }
     }

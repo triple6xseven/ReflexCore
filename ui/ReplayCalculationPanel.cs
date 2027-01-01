@@ -15,7 +15,7 @@ public sealed partial class StudioWindow
             ReplayCalculationStore calculationStore;
             readonly TextBlock calculationHint = Detail("");
             readonly DockPanel calculationSources;
-            Button readCalculation, readScale, previewScale, paintTask;
+            Button readCalculation, readScale, previewScale, paintTask, teachNumbers;
             readonly TextBlock teachHint = Detail("");
             const string GeneralTeaching = "Wait for Ready. Click a search option, switch tabs or scroll to an edge. For two steps, start with a search option or open Settings.";
             bool PaintSelected => SelectedApp?.Label.StartsWith("mspaint ", StringComparison.OrdinalIgnoreCase) == true;
@@ -31,6 +31,25 @@ public sealed partial class StudioWindow
                     Visibility.Visible : Visibility.Collapsed;
                 previewScale.Content = "Preview " + calculation?.Label;
                 previewScale.IsEnabled = selected && calculation?.ScalePercent > 0;
+            }
+
+            void PickNumberInput()
+            {
+                var answer = SelectedApp;
+                if (!desk.CanSwitch || !InApps || answer == null || calculation == null) return;
+                var choices = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).ToArray();
+                WindowMenu(teachNumbers, choices, "Select an answer here and show the input in a separate Explorer, Notepad or Calculator window.",
+                    (window, label) =>
+                {
+                    if (answer.SameWindow(window)) return null;
+                    string kind = ReplayTarget.ExplorerCandidate(window) ? "File number" :
+                        ReplayTarget.IsEditor(window) ? "Selection" :
+                        window.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase) ? "Display" : null;
+                    return kind == null ? null : WindowItem($"Input · {kind} · {label}", () =>
+                    {
+                        if (answer.SameWindow(SelectedApp)) RunApp(ReplayAppMode.ReadNumbers, numberInput: window);
+                    });
+                });
             }
 
             void PickPaint()
