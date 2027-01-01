@@ -51,10 +51,12 @@ internal sealed partial class ReplayAppSurface
         internal bool CanChangeInput => Source != null && Destination != null &&
             (Plan.Request.Calculation != null || Index != null && Plan.Request.Trace);
         internal readonly bool CanUseAnswer, OrderPending, CanCompare, FromExamples;
+        internal readonly Document.Match Correctable;
         internal readonly int LinkLine;
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary,
-            bool found, Stopwatch started = null, SearchSite savedGuide = null, int linkLine = 0)
+            bool found, Stopwatch started = null, SearchSite savedGuide = null, int linkLine = 0,
+            Document.Match correctable = null)
         {
             if (plan.Request.Term != null || plan.Request.Source == null || plan.Teaching)
                 throw new ArgumentException("Only a live source can be checked again.");
@@ -65,6 +67,7 @@ internal sealed partial class ReplayAppSurface
             Destination = destination;
             SavedGuide = savedGuide;
             OrderPending = input.OrderPending;
+            Correctable = correctable;
             CanUseAnswer = found && plan.CanUseAnswer;
             LinkLine = found ? linkLine : 0;
             CanCompare = found && !plan.CountOnly && Source != null && Destination != null;

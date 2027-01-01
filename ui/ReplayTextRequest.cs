@@ -245,6 +245,16 @@ internal sealed partial class ReplayTextPlan
         return Search(text, term, true).Offset == start ? true : null;
     }
 
+    // A correction must point at the other end of this exact search. A
+    // different repeated word on the same line cannot teach a preference.
+    internal bool? CorrectionOf(string text, string term, int start, int length)
+    {
+        if (Request.Destination != ReplayTextRequest.Target.Preferred || Request.Source == null ||
+            length != term.Length || start < 0 || start > text.Length - length) return null;
+        var other = Search(text, term, !Last);
+        return other.Count > 1 && other.Offset == start ? !Last : null;
+    }
+
     internal (int Count, int Offset, int Line) LocateReference(string text, string key) =>
         Search(text, key, DestinationLast, true);
 

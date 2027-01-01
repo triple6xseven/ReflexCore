@@ -376,6 +376,17 @@ try {
         $plan = Invoke-ReplayMember $bound Compose @((New-ReplayObject ReplayAppMemory))
         $choice = Invoke-ReplayMember (New-ReplayObject ReplayMatchStore @($dir)) Load
         $plan = Invoke-ReplayMember $plan WithChoice @($choice)
+        $copies = '72 | 18 | 72 | 18 | 72 | 720'
+        $preferLast = Invoke-ReplayMember $plan WithChoice @((Invoke-ReplayMember $choice Update @($true)))
+        if ($true -ne (Invoke-ReplayMember $plan CorrectionOf @($copies,'72',20,2)) -or
+            $false -ne (Invoke-ReplayMember $preferLast CorrectionOf @($copies,'72',0,2))) {
+            throw 'The other end of the current numeric lookup should be teachable.'
+        }
+        foreach ($at in 0,10,15,25) {
+            if ($null -ne (Invoke-ReplayMember $plan CorrectionOf @($copies,'72',$at,2))) {
+                throw 'Accepted the original, middle, unrelated or partial number as a correction.'
+            }
+        }
         $text = "172 -72 72% 72.8 .72 72px 72,00 A-72 72 000`nTotal 72."
         $hit = Invoke-ReplayMember $plan LocateValue @($text,'72')
         $file = [Enum]::Parse($kind,'ExplorerNumber')
@@ -438,6 +449,15 @@ try {
         [void](Invoke-ReplayMember $lessons TeachPair @($case,$false,$word,$true,0))
         Check-Match (Compose-Search ($parse.Invoke($null, @('Count "[x]"')))) '[x] x [X]' 2 0 1
         $auto = Compose-Search ($parse.Invoke($null, @('Show "RETRY"')))
+        $identity = $studio.GetType('ReflexCore.Vision.VisionWindowSource',$true).GetConstructors($flags)[0]
+        $selection = Invoke-ReplayMember ($parse.Invoke($null, @('Find selection'))) Bind @(
+            $identity.Invoke(@(18,[IntPtr]1,[long]100,'src')))
+        $repeated = Compose-Search $selection
+        if ($true -ne (Invoke-ReplayMember $repeated CorrectionOf @('fox FoX foxes','fox',4,3)) -or
+            $null -ne (Invoke-ReplayMember $repeated CorrectionOf @('fox FoX foxes','fox',8,3)) -or
+            $null -ne (Invoke-ReplayMember $auto CorrectionOf @('fox fox','fox',4,3))) {
+            throw 'Live correction ignored its search options or accepted a standalone literal.'
+        }
         $examples = 'fox fox fox'
         if ($false -ne (Invoke-ReplayMember $auto DirectionOf @($examples,0,3)) -or
             $true -ne (Invoke-ReplayMember $auto DirectionOf @($examples,8,3)) -or

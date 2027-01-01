@@ -169,8 +169,12 @@ public sealed partial class StudioWindow
                 rememberPosition.ToolTip = "Arrange this window first. Other windows keep their own size and monitor.";
                 teachTabEdge = desk.Button("Teach tab position", () => RunApp(ReplayAppMode.TeachTabEdge));
                 teachTabEdge.ToolTip = "Click the leftmost or rightmost tab. The other app can use different names and have more tabs.";
-                teachMatch = desk.Button("Teach match", () => RunApp(ReplayAppMode.Teach, ReplayTextRequest.Demonstration));
-                teachMatch.ToolTip = "After Ready, drag over the first or last repeated word or standalone number. Only the direction is saved.";
+                teachMatch = desk.Button("Teach match", () =>
+                {
+                    var previous = appPreview?.Correction() ?? recentLookup;
+                    if (previous?.Correctable != null) RunApp(ReplayAppMode.Teach, previous.Plan.Request, previous);
+                    else RunApp(ReplayAppMode.Teach, ReplayTextRequest.Demonstration);
+                });
                 teachField = desk.Button("Teach key", () => RunApp(ReplayAppMode.Teach, ReplayTextRequest.FieldExample));
                 teachField.ToolTip = "Highlight a code after ID, Order, Batch, Ticket, Invoice or Build. Replay remembers only the field type.";
                 readCalculation = desk.Button("Read calculation", () => RunApp(ReplayAppMode.ReadCalculation));
@@ -797,6 +801,11 @@ public sealed partial class StudioWindow
                     "LivingPrimary" : "LivingButton");
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
                 var document = appPreview?.Document;
+                bool correct = document?.Correctable != null || recentLookup?.Correctable != null;
+                teachMatch.Content = correct ? "Correct match" : "Teach match";
+                teachMatch.ToolTip = correct ?
+                    "After Ready, drag over the other end of this search. This changes your first or last preference for future searches." :
+                    "After Ready, drag over the first or last repeated word or standalone number. Only the direction is saved.";
                 bool canTeach = document?.CanTeachAnswer == true;
                 bool needsOrder = document?.NeedsOrder == true;
                 teachAnswer.Content = needsOrder ? "Teach order" : "Teach answer";
@@ -849,6 +858,7 @@ public sealed partial class StudioWindow
                     needsOrder ? "Show the first or last answer." :
                     canTeach ? "Show a value beside the key." :
                     following ? "Pick a different editor within 1 min." :
+                    correct ? "Wrong copy? Use Correct match." :
                     recentLookup != null ? "New value? Check the same windows for 1 min." :
                     document != null ? "Select and reveal. No edits." : "Review before applying.";
                 applyApp.Content = document != null ? document.RevealLabel :
@@ -993,7 +1003,8 @@ public sealed partial class StudioWindow
                         if (repeat != null)
                         {
                             textPlan = repeat.Plan;
-                            if (mode != ReplayAppMode.Preview || !repeat.CanRead(SelectedApp) ||
+                            bool correcting = mode == ReplayAppMode.Teach && repeat.Correctable != null;
+                            if ((!correcting && mode != ReplayAppMode.Preview) || !repeat.CanRead(SelectedApp) ||
                                 !textPlan.Current(memory) || !textPlan.ChoiceCurrent(desk.choiceFolder))
                             { appStatus.Text = "The search or its lessons changed. Request it again."; RefreshApps(); return; }
                         }
@@ -1086,13 +1097,13 @@ public sealed partial class StudioWindow
                             matchChoice = matchStore.ChangeAnswer(run.DocumentPlan.Choice, run.TaughtAnswer);
                         }
                         catch (Exception) { LoadMatch(); return "The lesson changed or could not be saved. Preview again."; }
-                        recentLookup = run.RecheckAnswer(matchChoice);
+                        recentLookup = run.RecheckLesson(matchChoice);
                         if (recentLookup != null) appExpiry.Start();
                         return $"Learned · {matchChoice.Answer} record → other cell. No answer text saved. " +
                             (recentLookup == null ? "Try a new Trace request." : recentLookup.SavedGuide != null ?
                                 "Continue to guide for a new preview." : "Change the source and use Check again.");
                     }
-                    if (run.Learned && run.DocumentPlan.Teaching)
+                    if (run.Learned && (run.DocumentPlan.Teaching || run.CorrectingMatch))
                     {
                         try
                         {
@@ -1106,7 +1117,14 @@ public sealed partial class StudioWindow
                             }
                             else
                             {
+                                if (run.CorrectingMatch && !run.DocumentPlan.ChoiceCurrent(desk.choiceFolder))
+                                    return "The lesson changed. No correction saved.";
                                 matchChoice = matchStore.Change(run.DocumentPlan.Choice, run.Desired);
+                                if (run.CorrectingMatch)
+                                {
+                                    ResumeLookup(run.RecheckLesson(matchChoice));
+                                    return $"Learned · {matchChoice.Description}. Change the input and use Check again.";
+                                }
                                 return $"Learned · {matchChoice.Description}. Try Show “RETRY” in Tasks. No text saved.";
                             }
                         }

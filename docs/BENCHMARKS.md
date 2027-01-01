@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Correcting a live match
+
+In the Windows [two-example exercise](../tests/replay_apps/README.md#correct-the-proposed-row) a drag over an unrelated repeated word failed. Selecting the last **36** instead of the proposed first taught **Last**. All three approved selections verified. Calculator **38** led to **19** on line 2, a Notepad selection of **72** to **36** on line 3, and a correction after verification to **36** on line 1. Changing the source before correction refused the lesson but hid **Check again**.
+
+After the retry fix, changing the selected code before correction kept both Notepad windows available. The new **RX-913** on line 1 verified. A single drag over the last **RX-44** taught **Last**, then Replay selected it on line 5. Reversing the window roles found the last of five literal matches for **RX-913** on line 7. All three selections verified against the actual editor. That last row was lowercase and marked **ignore**. Matching the demonstrated order alone did not identify a useful shipment record. These are guided observations on generated documents, across two builds.
+
 ## Learn a rule from two windows
 
 Two Windows sessions used the same Calculator and Notepad [exercise](../tests/replay_apps/README.md#teach-from-two-examples). Showing **36 → 18** and **360 → 180** left **÷ 2**. With **72**, **Check next** selected nothing until approval. **Show match** revealed **36** on line 1. Switching to an empty tab prevented a repeat. Teaching the last **36** initially failed because **360** counted as another copy.

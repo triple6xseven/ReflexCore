@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Correct a live match](docs/REFLEXREPLAY.md#correct-a-live-match)** in the Windows Replay draft. Show which copy you wanted in the current document. Try a new input in the same windows or carry the choice into another task.
+
 - **[Check the next number](docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples)** in the Windows Replay draft. After teaching a rule in two windows, try a fresh input in place. A first or last match lesson now distinguishes a standalone number from the beginning of a longer one.
 
 - **[Teach a number rule with two examples](docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples)** in the Windows Replay draft. Show inputs and answers in separate apps. Review the one operation that fits both pairs, then try it on another number or a Paint canvas. **Check again** now survives an invalid selection when switching sources.

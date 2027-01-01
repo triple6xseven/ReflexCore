@@ -36,6 +36,16 @@ internal sealed partial class ReplayAppSurface
         internal bool NeedsOrder => Plan.NeedsOrder(count);
         internal bool CanShow => count > 0 && !Plan.CountOnly && !NeedsOrder && !(Selected && Visible);
         internal readonly bool CanTeachAnswer;
+        // A completed lookup keeps no input text or approved UIA range.
+        // The two digests are only for a correction during the repeat offer.
+        internal sealed class Match
+        {
+            readonly byte[] document, term;
+            internal Match(byte[] digest, string value) { document = digest; term = Fingerprint(value); }
+            internal bool Same(Match other) => other != null &&
+                document.SequenceEqual(other.document) && term.SequenceEqual(other.term);
+        }
+        internal readonly Match Correctable;
         internal readonly int LinkLine;
         internal string RevealLabel => Plan.History != null ? "Show explanation" :
             Plan.Answer == ReplayAnswer.None ? "Show match" : "Show answer";
@@ -47,11 +57,12 @@ internal sealed partial class ReplayAppSurface
             $"{(Plan.DestinationLast ? "Last" : "First")} of {count} · line {line}";
         internal string Route => input.Route(Plan);
         internal RepeatSearch Repeat(System.Diagnostics.Stopwatch started = null) => Plan.Request.Source == null ? null :
-            new RepeatSearch(Plan, input, destination, Summary, count > 0 && !NeedsOrder, started, savedGuide, LinkLine);
+            new RepeatSearch(Plan, input, destination, Summary, count > 0 && !NeedsOrder, started, savedGuide, LinkLine, Correctable);
         internal RepeatSearch Follow(VisionWindowSource journal, ReplayMatchChoice saved) =>
             input.Source == null ? null : new RepeatSearch(Plan.Follow(journal, saved), input.Source, destination);
-        internal RepeatSearch RecheckAnswer(ReplayMatchChoice saved) =>
-            input.Source == null ? null : new RepeatSearch(Plan.WithChoice(saved), input, destination, "Answer learned", true,
+        internal RepeatSearch RecheckLesson(ReplayMatchChoice saved) =>
+            input.Source == null ? null : new RepeatSearch(Plan.WithChoice(saved), input, destination,
+                Plan.Request.Trace ? "Answer learned" : saved.Description, true,
                 savedGuide: savedGuide);
         internal string PreviewText => input.OrderPending ?
             "Several records. Choose Review history to teach the order and return to this guide. Nothing selected." : NeedsOrder ?
@@ -124,7 +135,8 @@ internal sealed partial class ReplayAppSurface
         }
 
         Document(ReplayTextPlan plan, SearchInput input, int[] rootId, SearchSite site, Rectangle client, uint dpi, Rect bounds,
-                 string value, TextPattern provider, TextPatternRange full, bool teachingAnswer, SearchSite savedGuide)
+                 string value, TextPattern provider, TextPatternRange full, bool teachingAnswer, SearchSite savedGuide,
+                 Match correction)
         {
             Plan = plan;
             this.input = input;
@@ -146,6 +158,10 @@ internal sealed partial class ReplayAppSurface
             {
                 (count, offset, line) = plan.Request.Trace ? plan.LocateReference(value, input.Value) :
                     plan.LocateValue(value, input.Value);
+                if (count > 1 && input.Source != null && plan.Request.Destination == ReplayTextRequest.Target.Preferred)
+                    Correctable = new Match(digest, input.Value);
+                if (correction != null && !correction.Same(Correctable))
+                    throw new Problem("The input or document changed. Nothing learned.", canCorrectInput: true);
                 if (count == 0 || plan.CountOnly) return;
                 LinkLine = plan.CalculationLinkLine(value, input.Value);
                 bool offered = plan.OffersAnswer(value, input.Value, count, offset);
@@ -166,9 +182,10 @@ internal sealed partial class ReplayAppSurface
             if (selectionLength > value.Length - selectionStart ||
                 string.CompareOrdinal(value, selectionStart, selected, 0, selectionLength) != 0)
                 throw new Problem("The selection changed. Preview again.");
-            if (plan.Teaching || teachingAnswer)
+            if (plan.Teaching || teachingAnswer || correction != null)
             {
-                if (teachingAnswer) Answer = plan.AnswerOf(value, input.Value, selectionStart, selectionLength);
+                if (correction != null) Direction = plan.CorrectionOf(value, input.Value, selectionStart, selectionLength);
+                else if (teachingAnswer) Answer = plan.AnswerOf(value, input.Value, selectionStart, selectionLength);
                 else if (plan.TeachingField)
                 {
                     Field = ReplayReference.Infer(value, selectionStart, selectionLength);
@@ -253,7 +270,7 @@ internal sealed partial class ReplayAppSurface
 
         internal static Document Read(VisionWindowSource source, ReplayTextPlan plan, CancellationToken stop,
                                       Document approved = null, uint mark = 0, Action dispatching = null, RepeatSearch repeat = null,
-                                      Document answerExample = null)
+                                      Document answerExample = null, bool correcting = false)
         {
             using var pixels = new ReplayTarget.Physical();
             if (answerExample != null && (approved != null || !answerExample.CanTeachAnswer || answerExample.Plan != plan))
@@ -261,6 +278,7 @@ internal sealed partial class ReplayAppSurface
             var expected = approved ?? answerExample;
             if (repeat != null && (!repeat.CanRead(source) || repeat.Plan != plan || expected != null))
                 throw new Problem("The previous search expired. Choose the windows again.");
+            if (correcting && repeat?.Correctable == null) throw new Problem("Check the matches again.");
             var input = SearchInput.Read(plan, source, stop, repeat?.Source ?? expected?.input.Source,
                 repeat?.Index ?? expected?.input.Index, repeat?.History ?? expected?.input.History);
             if (expected != null && !expected.input.SameOrigin(input))
@@ -274,7 +292,7 @@ internal sealed partial class ReplayAppSurface
             var full = provider.DocumentRange;
             var value = input.OrderPending ? "" : ReadText(full);
             var current = new Document(plan, input, Identity(root), site, client, dpi, bounds, value, provider, full,
-                answerExample != null, repeat?.SavedGuide ?? expected?.savedGuide);
+                answerExample != null, repeat?.SavedGuide ?? expected?.savedGuide, correcting ? repeat.Correctable : null);
             if (answerExample != null && !answerExample.Same(current))
                 throw new Problem("The source, journal or result changed. Nothing learned.");
             if (approved == null) return current;

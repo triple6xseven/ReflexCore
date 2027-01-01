@@ -14,6 +14,12 @@ Select an editor in **Apps → Teach match**. After **Ready**, drag across the f
 
 Demonstrate the opposite choice to correct the preference. **Forget match** clears it separately. The encrypted preference contains the direction, example count and revision. A selection made by Replay never supplies a demonstration.
 
+### Correct a live match
+
+If a lookup from another window finds several copies and you left their order open, choose **Correct match** in the preview or within a minute of a verified result. After **Ready**, drag over the other end of the search in the destination. For example, if Replay offered the first **36**, select the last **36**. Replay remembers that direction for future searches. **Check again** previews a fresh result in the same windows.
+
+Changing the input before the gesture cancels the lesson. Use **Check again** to read the new value. The choice describes order only. Check the [Windows examples](BENCHMARKS.md#correcting-a-live-match) before relying on it for rows with different meanings.
+
 ### Find a value from another app
 
 Leave a result visible in Windows Calculator. Ask **Find calculator result** or **Найди результат калькулятора**. Choose the editor to search. Replay can use a single open Calculator automatically. If there are several, choose the source first. The draft supports English and Russian display labels and nonnegative integers of up to 16 digits without separators.

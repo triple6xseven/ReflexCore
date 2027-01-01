@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**Correct a live match.** [ReplayDocument](../ui/ReplayDocument.cs) binds a correction to the same controls and temporary digests of the document and search value. [ReplayTextPlan](../ui/ReplayTextRequest.cs) resolves the other end with the original search options and numeric boundaries. A deliberate drag can update the existing direction preference. A changed input cancels the correction and leaves a new preview available for the rest of the original minute. [Windows observations](BENCHMARKS.md#correcting-a-live-match).
+
 **Continue in the same windows.** When a text editor supplied the answers, [NumberSites](../ui/ReplayNumberLesson.cs) carries the two checked controls into a one-minute lookup. **Check next** reads the live input, applies the approved rule and uses the demonstrated first or last match. Saving the operation grants no selection. Changing the tab invalidates the lookup. The saved rule contains no window handles or sample values.
 
 **Learn from paired outcomes.** [NumberPair](../ui/ReplayNumberLesson.cs) reads two explicitly chosen windows through the existing Explorer, Calculator and editor readers. Each example requires two consistent samples. [ReplayCalculation](../ui/ReplayCalculation.cs) tests at most one difference and one integer ratio per pair against the same evaluator used for later tasks. Two distinct inputs must agree on exactly one operation. An approved rule can feed a numeric search, a journal lookup or a compatible Paint scale. The first example lives in a one-minute preview. Rejected pairs grant no extra time. [Windows results and limits](BENCHMARKS.md#learn-a-rule-from-two-windows).

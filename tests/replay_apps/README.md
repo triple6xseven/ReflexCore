@@ -13,6 +13,12 @@ Use a new scratch path for each run. **Manual** opens the Apps panel and two sam
 
 ## Teach from two examples
 
+### Correct the proposed row
+
+With the sample below, teach **÷ 2** and enter **72**. When **Check next** offers the first **36**, use **Correct match**. After **Ready**, dragging over **Batch** must leave the lesson unchanged. Try again and drag over **36** on line 3. **Check again** with **38** should offer **19** on line 2. Try **72** in a second editor via **New source**. Expect the last **36** on line 3. Approve, wait for **Verified**, then correct it to the first **36**. Change the input before a third correction. Expect no new lesson and an available **Check again**.
+
+### Numeric sample
+
 To try a third input in the **same windows**, prepare a document with these lines in order.
 
 ```text

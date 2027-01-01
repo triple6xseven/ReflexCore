@@ -84,6 +84,8 @@ internal sealed class ReplayAppPreview
     internal ReplayAppSurface.RepeatSearch NextDocument(VisionWindowSource source) =>
         Fits(null, source) ? Document?.Repeat(age)?.NextDocument(source) : null;
 
+    internal ReplayAppSurface.RepeatSearch Correction() => Document?.Correctable != null ? Document.Repeat(age) : null;
+
     internal bool Current(ReplayAppMemory memory)
     {
         if (Example != null || Calculation != null || Paint != null) return false; // Not an app action.
@@ -194,8 +196,9 @@ internal sealed class ReplayAppRun : IDisposable
     internal ReplayLinkRule TaughtRules { get; private set; }
     readonly ReplayAppPreview answerExample;
     internal ReplayAnswer TaughtAnswer { get; private set; }
-    internal ReplayAppSurface.RepeatSearch RecheckAnswer(ReplayMatchChoice saved) =>
-        Learned && answerExample != null ? firstDocument.RecheckAnswer(saved) : null;
+    internal bool CorrectingMatch => Mode == ReplayAppMode.Teach && repeat?.Correctable != null;
+    internal ReplayAppSurface.RepeatSearch RecheckLesson(ReplayMatchChoice saved) =>
+        Learned && (answerExample != null || CorrectingMatch) ? firstDocument.RecheckLesson(saved) : null;
     internal ReplayAppSurface.RepeatSearch FollowLink(ReplayMatchChoice saved) =>
         Learned && textPlan.Request.TeachLink ? firstDocument.Follow(Source, saved) : null;
 
@@ -274,7 +277,7 @@ internal sealed class ReplayAppRun : IDisposable
                 throw new ArgumentException("Expected a selection and placement preview.");
             KeepClear = alongside.Position.Neighbor;
         }
-        this.repeat = mode == ReplayAppMode.Preview ? repeat : null;
+        this.repeat = mode is ReplayAppMode.Preview or ReplayAppMode.Teach ? repeat : null;
         this.folder = folder;
         Status = Resizing ? "Checking the Paint canvas…" :
             Mode == ReplayAppMode.ReadNumbers ? "Checking the selected input and answer…" :
@@ -528,7 +531,7 @@ internal sealed class ReplayAppRun : IDisposable
                 if (ReadingDocument)
                 {
                     var document = ReplayAppSurface.Document.Read(Source, textPlan, token, repeat: PlacingResult ? NextSearch : repeat,
-                        answerExample: answerExample?.Document);
+                        answerExample: answerExample?.Document, correcting: CorrectingMatch);
                     return ObserveResult(document);
                 }
                 if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source, KeepClear) };
@@ -655,6 +658,7 @@ internal sealed class ReplayAppRun : IDisposable
                 firstDocument = null;
                 progressAt = now;
                 Status = answerExample != null ? "Ready · Drag over the answer beside the first or last copy of the key." :
+                    CorrectingMatch ? $"Ready · Drag over the {(textPlan.Last ? "first" : "last")} copy of this result." :
                     textPlan.Request.TeachLink ? "Ready · Drag over the reference code on the matching line." :
                     textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
                     "Ready · Drag over the first or last copy of a word or standalone number.";
@@ -667,7 +671,11 @@ internal sealed class ReplayAppRun : IDisposable
             if (answerExample != null && (document.Answer == ReplayAnswer.None || document.Answer != firstDocument.Answer))
                 return End("Select the entire value next to the key. Use two cells separated by |, a tab or a semicolon.");
             if (!textPlan.TeachingField && answerExample == null && (document.Direction == null || firstDocument.Direction != document.Direction))
-                return End("Choose the first or last copy of a repeated word or standalone number.");
+            {
+                if (CorrectingMatch) NextSearch = repeat;
+                return End(CorrectingMatch ? "That selection is not the other end of this search. Nothing learned." :
+                    "Choose the first or last copy of a repeated word or standalone number.");
+            }
             if (!firstDocument.Demonstrated(down, selectionEnd) || !document.Demonstrated(down, selectionEnd))
                 return End("The drag did not line up with the selection. Try a slower drag on a single line.");
             if (textPlan.Request.TeachLink)
@@ -734,6 +742,7 @@ internal sealed class ReplayAppRun : IDisposable
             Preview = previousExample;
         }
         if (answerExample != null && !answerExample.Fits(null, Source)) return End("Result preview expired. Nothing saved.");
+        if (CorrectingMatch && !repeat.Fits(Source)) return End("Search expired. No correction saved.");
         if (teaching && TeachingExpired(now, progressAt)) return End("Lesson timed out. Nothing saved.");
         if (!teaching && now > 30000) return End("Window check timed out. No retry.");
         if (started && mark != ControlWindow.InputMark())
@@ -762,7 +771,8 @@ internal sealed class ReplayAppRun : IDisposable
             if ((ReadingDocument || Mode is ReplayAppMode.ReadCalculation or ReplayAppMode.ReadNumbers || Resizing) &&
                 failure is ReplayAppSurface.Document.Problem problem)
             {
-                if (problem.CanCorrectInput && Mode == ReplayAppMode.Preview && !Attempted && now - began <= 3500)
+                if (problem.CanCorrectInput && (Mode == ReplayAppMode.Preview || CorrectingMatch) &&
+                    !Attempted && now - began <= 3500)
                     NextSearch = repeat?.CorrectInput(Source, problem.InputSite);
                 return End(problem.Message + (NextSearch == null ? "" : " Then use Check again."));
             }
