@@ -125,6 +125,20 @@ pub(super) enum Task {
     Recall(Capsule),
 }
 
+pub(super) fn example(
+    phase: Phase,
+    selection: &str,
+    effect: &str,
+    compatibility: &str,
+    features: [f32; 8],
+    metrics: [f32; 4],
+) -> String {
+    json!({"schema":"reflexcore.replay.sample.v1","features":features,
+        "metrics":metrics, "selection":selection, "effect":effect,
+        "panel":phase.panel(), "compatibility":compatibility})
+    .to_string()
+}
+
 pub(super) struct Ledger {
     db: Connection,
     session: String,
@@ -316,13 +330,15 @@ impl Ledger {
             return Err("no live pending decision".into());
         }
         if let Some(sample) = result.sample(self.learn)? {
-            let item = json!({"schema":"reflexcore.replay.sample.v1","features":sample.features,
-                "metrics":sample.metrics, "selection":result.selection, "effect":effect,
-                "panel":scope.phase.panel(), "compatibility":scope.compatibility});
-            tx.execute(
-                "INSERT INTO examples VALUES(?1,?2)",
-                params![effect, item.to_string()],
-            )?;
+            let item = example(
+                scope.phase,
+                &result.selection,
+                &effect,
+                &scope.compatibility,
+                sample.features,
+                sample.metrics,
+            );
+            tx.execute("INSERT INTO examples VALUES(?1,?2)", params![effect, item])?;
         }
         let mut capsule = None;
         match scope.phase {

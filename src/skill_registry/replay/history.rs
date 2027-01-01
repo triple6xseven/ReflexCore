@@ -3,7 +3,7 @@
 //! authentication of their author.
 use super::{
     decision::{App, Phase, State, FRESH_US, HORIZON_US},
-    ledger, owner,
+    experience, ledger, owner,
 };
 use crate::{
     local_files::{self, Directory},
@@ -106,6 +106,7 @@ fn snapshot(
 ) -> Result<History> {
     let mut steps = Vec::new();
     let mut effects = Vec::new();
+    let mut audit = experience::Audit::new(db)?;
     let mut unresolved = 0;
     let mut changed = 0;
     if db.query_row("SELECT COUNT(*) FROM run_policy", [], |r| {
@@ -199,6 +200,7 @@ fn snapshot(
                 {
                     return Err("inconsistent Replay outcome".into());
                 }
+                audit.observe(phase, &before, &result, &effect);
                 effects.push(Fact {
                     app,
                     phase,
@@ -271,6 +273,7 @@ fn snapshot(
         report: json!({
             "schema":"reflexcore.replay.history.v1", "steps":steps, "completion_recorded":sealed,
             "reviewed_preview":preview, "lesson_store_matches":archive.is_some(),
+            "experience":audit.report(sealed,changed,unresolved),
             "unresolved":unresolved, "changed_or_missing":changed,
             "dispatch_authority":false,"model_updated":false
         }),

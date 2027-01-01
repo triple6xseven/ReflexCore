@@ -52,6 +52,8 @@ The reader opens the journal read-only, checks the session and decision hashes a
 
 Each matching step reports `receipt_to_readback_us` on the owner's monotonic clock. It includes the durable write before dispatch, UI work and settling, the adapter's wait and the independent read. It also includes operator time on demonstrations. Compare like phases only. Unconfirmed or missing results have no timing.
 
+`$history.experience` checks the optional numeric examples separately from the demonstrated setting. It compares both original candidates, the selected option, panel, package, decision and effect IDs, input features and measured outcomes. The reader reports two confirmed examples only for a complete opted-in run with matching independent records. It never imports an example or changes weights. A changed sample leaves the original UI outcome visible and the audit reports `conflict`. An interrupted run may still contain earlier rows, but it contributes no confirmed pair. Compare runs from different builds separately.
+
 ## Use the lesson in a new process
 
 Start with a successful **operator click** and `-AdmitPreview` as shown above. Close the first exercise. Keep the same Windows account, executable and kit. Choose a new output directory each time.
@@ -83,6 +85,13 @@ The history reader also matched all 48 steps in four saved runs, including their
 
 A separate attempt timed out during handoff. The exercise now announces when the recording hook is ready. A new Match case run after that signal reproduced the four counts above with sample collection off. The signal does not extend the deadline.
 
-After a Whole words only demonstration, a new process used the same capsule on three documents. WPF reported 72 → 48 matches, WinForms 35 → 14 and WPF 45 → 18. An independent comparison of both sessions found one change per return document, the same lesson revision and zero new samples. The first two documents were new. The last was a repeatability check.
+After each demonstration, a new process used the saved capsule on three documents.
+
+| Saved choice | New WPF | New WinForms | WPF check | Extra samples |
+| --- | --- | --- | --- | --- |
+| Whole words only | 72 → 48 | 35 → 14 | 45 → 18 | 0 |
+| Match case | 72 → 24 | 35 → 21 | 45 → 36 | 0 |
+
+An independent comparison found one change per return document and the original lesson revision in each case. The first two documents were new. The last was a repeatability check.
 
 This tests two known operations in two instrumented applications. The limited choice set and generated effects cannot establish performance in an unrelated application or game. See [the acquisition experiment](TRANSFER-ACQUISITION.md) for the separate synthetic comparison and [Oracle's evidence boundary](TRANSFER-ORACLE-BOUNDARY.md) for unresolved field requirements.

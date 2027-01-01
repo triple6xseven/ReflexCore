@@ -10,6 +10,30 @@ use serde::{Deserialize, Serialize};
 pub(super) const FRESH_US: u64 = 1_500_000;
 pub(super) const HORIZON_US: u64 = 30_000_000;
 
+// Shared by acquisition and read-only audits. Inputs here are limited to
+// the offer and its age. The resulting state cannot affect the inputs.
+pub(super) fn features(age: u64, goal: u8, id: u8) -> [f32; 8] {
+    [
+        1.,
+        0.,
+        0.,
+        1. - age as f32 / FRESH_US as f32,
+        0.5,
+        0.5,
+        1.,
+        if id == goal { 0. } else { 1. },
+    ]
+}
+
+pub(super) fn metrics(before: State, after: State, elapsed: u64) -> [f32; 4] {
+    [
+        f32::from(before.matches - after.matches) / f32::from(before.matches),
+        elapsed as f32 / HORIZON_US as f32,
+        f32::from(after.case_changes + after.words_changes) / 2.,
+        0., // requested filter settled, no pending operation
+    ]
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(super) enum Phase {
     Demonstrate,
@@ -228,16 +252,7 @@ impl Choice {
                     .map(|&id| Candidate {
                         id,
                         legal: true,
-                        features: [
-                            1.,
-                            0.,
-                            0.,
-                            1. - (now - before.tick) as f32 / FRESH_US as f32,
-                            0.5,
-                            0.5,
-                            1.,
-                            if id == scope.goal { 0. } else { 1. },
-                        ],
+                        features: features(now - before.tick, scope.goal, id),
                     })
                     .collect(),
             });
@@ -282,18 +297,11 @@ impl Choice {
             return Err("replay reply and independent effect did not agree".into());
         }
         let elapsed = after.tick - self.issued;
-        let changes = after.state.case_changes + after.state.words_changes;
         let episode = self.observation.map(|observation| Episode {
             observation,
             chosen_id: reply.selected,
             witness: Witness::Verified(Outcome {
-                metrics: [
-                    f32::from(self.before.state.matches - after.state.matches)
-                        / f32::from(self.before.state.matches),
-                    elapsed as f32 / HORIZON_US as f32,
-                    f32::from(changes) / 2.,
-                    0., // requested filter settled, no pending operation
-                ],
+                metrics: metrics(self.before.state, after.state, elapsed),
             }),
         });
         Ok(Settlement {

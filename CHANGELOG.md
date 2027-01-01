@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Replay history separates confirmed examples from UI results. Missing or changed training rows cannot count as a verified pair.
+
 - [Reuse a demonstrated search option](docs/REPLAY-DECISIONS.md#use-the-lesson-in-a-new-process) in a fresh Windows exercise. Confirm the named filter once. Replay finds it on three documents without another example or a new training vote.
 
 - Replay history checks the original lesson, capsule and source retention together before showing a preview again. Each matching step includes the time from the decision to independent readback.

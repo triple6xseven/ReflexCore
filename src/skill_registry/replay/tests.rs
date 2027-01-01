@@ -395,7 +395,7 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
         kit,
         Task::Qualify {
             goal: 2,
-            learn: false,
+            learn: true,
             admit: true,
             controls: true,
         },
@@ -425,10 +425,47 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
     assert_eq!(result["reviewed_preview"]["id"], id);
     assert_eq!(result["reviewed_preview"]["goal"], "whole_word");
     assert_eq!(result["steps"][3]["receipt_to_readback_us"], 11989);
+    assert_eq!(result["experience"]["status"], "matched");
+    assert_eq!(result["experience"]["confirmed_examples"], 2);
+
+    // A changed training projection cannot erase the original UI outcome,
+    // and a valid UI outcome cannot make a changed training projection valid.
+    let update = |sql: &str| Connection::open(&file).unwrap().execute(sql, []).unwrap();
+    let read = |sql: &str| {
+        Connection::open(&file)
+            .unwrap()
+            .query_row(sql, [], |r| r.get::<_, String>(0))
+            .unwrap()
+    };
+    let example =
+        read("SELECT sample_json FROM examples JOIN decisions USING(effect) WHERE generation=3");
+    for sql in [
+        "UPDATE examples SET sample_json=json_set(sample_json,'$.metrics[0]',0.0)",
+        "UPDATE examples SET sample_json=json_set(sample_json,'$.features[7]',1.0)",
+        "UPDATE examples SET sample_json=json_set(sample_json,'$.selection','other')",
+        "DELETE FROM examples",
+    ] {
+        let query = format!("{sql} WHERE effect=(SELECT effect FROM decisions WHERE generation=3)");
+        assert_eq!(update(&query), 1);
+        let corrupt = history::inspect(&root.0).unwrap();
+        assert_eq!(corrupt["reviewed_preview"]["id"], id);
+        assert_eq!(corrupt["experience"]["status"], "conflict");
+        assert_eq!(corrupt["experience"]["confirmed_examples"], 0);
+        Connection::open(&file).unwrap().execute(
+            "INSERT OR REPLACE INTO examples SELECT effect,?1 FROM decisions WHERE generation=3",[&example]).unwrap();
+    }
+    update("UPDATE run_policy SET collect_samples=0");
+    assert_eq!(
+        history::inspect(&root.0).unwrap()["experience"]["status"],
+        "conflict"
+    );
+    update("UPDATE run_policy SET collect_samples=1");
     fs::remove_file(&root.1[10]).unwrap();
     let lost = history::inspect(&root.0).unwrap();
     assert_eq!(lost["completion_recorded"], true);
     assert!(lost["reviewed_preview"].is_null());
+    assert_eq!(lost["experience"]["status"], "unconfirmed");
+    assert_eq!(lost["experience"]["confirmed_examples"], 0);
     assert!(lost["steps"][10]["receipt_to_readback_us"].is_null());
     Connection::open(&file)
         .unwrap()
@@ -478,6 +515,8 @@ fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writin
         assert_eq!(report["steps"][1]["witness"], "unconfirmed");
         assert_eq!(report["unresolved"], 1);
         assert_eq!(report["completion_recorded"], false);
+        assert_eq!(report["experience"]["status"], "incomplete");
+        assert_eq!(report["experience"]["confirmed_examples"], 0);
         assert_eq!(report["dispatch_authority"], false);
         assert_eq!(before, fs::read(&file).unwrap());
         let db = Connection::open(&file).unwrap();
