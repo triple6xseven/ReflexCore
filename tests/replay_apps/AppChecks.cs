@@ -407,6 +407,7 @@ internal sealed partial class ReplayLab
             restored["x"] == initial["x"] && restored["y"] == initial["y"] &&
             !((Button)Get(Apps, "applyApp")).IsEnabled, "position_undo_" + Phase());
         Note("PASS undo_position");
+        await ComparingWindows(initial, arrived);
 
         // The restored window is eligible for a fresh preview. Close it
         // without applying again or explicitly refreshing the window list.
@@ -419,6 +420,78 @@ internal sealed partial class ReplayLab
             !((Button)Get(Apps, "applyApp")).IsEnabled && !((Button)Get(Apps, "teachApp")).IsEnabled &&
             !((Button)Get(Apps, "previewApp")).IsEnabled, "closed_window_approval");
         Note("PASS closed_window_clears_preview");
+    }
+
+    async Task ComparingWindows(Dictionary<string, int> original, Dictionary<string, int> unconstrained)
+    {
+        var target = fixture;
+        var path = Evidence;
+        fixture = null;
+        try
+        {
+            await OpenAppFixture("FindForms", "position");
+            PressApp("refreshApp");
+            var other = AppWindowFor(fixture);
+            AppWindows.SelectedItem = AppWindowFor(target);
+            Require(other != null && AppWindows.SelectedItem != null, "comparison_pair");
+            var fixedWindow = State();
+            var approval = (Button)Get(Apps, "applyApp");
+            bool SameBox(Dictionary<string, int> a, Dictionary<string, int> b) =>
+                new[] { "x", "y", "w", "h" }.All(k => a[k] == b[k]);
+            bool Overlaps(Dictionary<string, int> a) =>
+                a["x"] < fixedWindow["x"] + fixedWindow["w"] && fixedWindow["x"] < a["x"] + a["w"] &&
+                a["y"] < fixedWindow["y"] + fixedWindow["h"] && fixedWindow["y"] < a["y"] + a["h"];
+            Require(Overlaps(unconstrained), "unconstrained_window_did_not_overlap");
+            async Task Compare()
+            {
+                PressApp("keepClear");
+                var menu = (ContextMenu)Get(Apps, "inputMenu");
+                var item = menu.Items.Cast<MenuItem>().Single(i => ((string)i.Header).EndsWith((string)Property(other, "Label")));
+                menu.IsOpen = false;
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await WaitFor(() => !Busy, "comparison_preview");
+                Require(SameBox(original, ReadAppState(path)) && SameBox(fixedWindow, State()), "comparison_preview_moved");
+            }
+            await Compare();
+            bool Fits(string x, string w, string start, string area)
+            {
+                int near = fixedWindow[x] - fixedWindow[start];
+                return Math.Max(near, fixedWindow[area] - fixedWindow[w] - near) >= original[w];
+            }
+            if (!Fits("x", "w", "workX", "workW") && !Fits("y", "h", "workY", "workH"))
+            {
+                Require(!approval.IsEnabled && Caption.StartsWith("No room"), "comparison_overflow");
+                Note("PASS no_room_for_both");
+                return;
+            }
+            Require(approval.IsEnabled && (string)approval.Content == "Move once", "comparison_approval");
+            var lesson = ((ComboBox)Get(Apps, "appSkills")).SelectedItem;
+            int count = (int)Property(lesson, "Verified");
+            PressApp("applyApp");
+            await WaitFor(() => !Busy, "comparison_move", 15000);
+            var fit = ReadAppState(path);
+            Require(Caption.StartsWith("Position verified") && !Overlaps(fit) && SameBox(fixedWindow, State()) &&
+                fit["w"] == original["w"] && fit["h"] == original["h"] && (string)approval.Content == "Undo move" &&
+                (int)Property(((ComboBox)Get(Apps, "appSkills")).SelectedItem, "Verified") == count, "comparison_result_" + Phase());
+            Note("PASS fit_around_other_window");
+            PressApp("applyApp");
+            await WaitFor(() => !Busy, "comparison_restore", 15000);
+            Require(Caption.StartsWith("Restored") && SameBox(original, ReadAppState(path)) &&
+                SameBox(fixedWindow, State()) && !approval.IsEnabled, "comparison_restore_result");
+            Note("PASS fit_exact_undo");
+            await Compare();
+            CloseAppFixture();
+            PressApp("applyApp");
+            await WaitFor(() => !Busy, "comparison_closed", 15000);
+            Require(!approval.IsEnabled && SameBox(original, ReadAppState(path)) &&
+                !Caption.StartsWith("Position verified"), "comparison_closed_other_window");
+            Note("PASS closed_neighbor_no_move");
+        }
+        finally
+        {
+            try { CloseAppFixture(); }
+            finally { fixture = target; Evidence = path; }
+        }
     }
 
     async Task Suggest(string prefix, bool offer)

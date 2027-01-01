@@ -195,6 +195,15 @@ Start a fresh `-AllowInput -ManualDirect` run. Use **Teach one action** twice. W
 
 The `-PagesOnly` check also covers a missing navigation lesson, an option already set, duplicates, an option outside the page and forgetting the route between preview and apply. It checks the notebook's own counters and reloads the lessons and preference history.
 
+## Compare two windows
+
+1. Use the manual Windows exercise. Open Calculator in restored mode near the center and display 72. In another restored window, open a short Notepad document containing 144 and 72 on different lines. Make room for it on one side of Calculator.
+2. Select Calculator in **Apps** and click **Remember position**. In **Tasks**, enter **Find calculator result**, choose Notepad and approve **Show match**. Verify that only 72 is selected.
+3. Choose **Beside source**. Verify that neither window moves during preview. Choose **Move once**. The result should occupy its proposed side without covering Calculator or changing the selection. Choose **Undo move** before the next task and confirm that the original spot returns.
+4. Change 72 to 144 in Calculator. Within the original minute, use **Check again** and check the new line. A new selection requires approval.
+
+For a repeatable comparison use `-PositionOnly` instead of `-Manual` and click **Run app checks**. Both fixtures report their own bounds. The check compares a plain position transfer with **Keep clear of…**, checks exact undo and closes the fixed window before a second approval. On a small work area it checks for a refusal if neither window can fit beside the other.
+
 ## Transfer a position without using tab names
 
 Add `-EdgesOnly` to the manual command above with a new scratch folder. Select **FindForms → Teach tab position**. Wait for **Ready**, then click **Done**. It is the rightmost of three tabs. After **Learned**, select **FindWpf** and preview the lesson. The panel should show **Tab 3 → 5 of 5** while **Лес** is still open. Choose **Apply once**. The Russian window should select **Итоги**. Its independent record uses zero-based indices, so expect `tab=4`, `tabCount=5` and `tabChanges=1`.

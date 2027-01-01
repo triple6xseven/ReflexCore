@@ -1,5 +1,9 @@
 # Upstream engineering decisions
 
+## Keep a pair of windows apart
+
+[PowerToys Workspaces](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/Workspaces/WorkspacesWindowArranger/WindowArranger.cpp#L34-L59) accounts for monitor scaling and taskbar placement. [FancyWM](https://github.com/FancyWM/fancywm#layout-constraints) considers size constraints when arranging tiles. Replay has a smaller problem. One window stays fixed and both sizes are known. It checks four possible directions around the fixed frame and retains the closest feasible point to the taught location. The [window reader](../ui/ReplayAppPosition.cs) uses [visible frame bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect#remarks) to account for invisible resize margins.
+
 ## Transfer a lookup between applications
 
 [PowerToys Peek](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/peek/Peek.UI/Extensions/HWNDExtensions.cs#L17-L26) resolves the active tab before [matching the folder view](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/peek/Peek.UI/Helpers/FileExplorerHelper.cs#L77-L123). This addressed a real two-tab failure in [Replay](BENCHMARKS.md#file-explorer-and-calculator-as-interchangeable-inputs). Replay uses the chosen window and the folder list's [UI Automation selection](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.selectionpattern.selectionpatterninformation.getselection?view=windowsdesktop-9.0), checking the selected row's container. [FlaUI](https://github.com/FlaUI/FlaUI/blob/fd7cc64ab01908a0ae4cc7d05e704caa34f98d16/src/FlaUI.UIA3/Patterns/SelectionPattern.cs#L10-L23) illustrates the same selection pattern.

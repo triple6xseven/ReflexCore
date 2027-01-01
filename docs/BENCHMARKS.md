@@ -1,5 +1,13 @@
 # Windows acceptance measurements
 
+## Comparing an answer with its source
+
+In the opt-in [two-window exercise](../tests/replay_apps/README.md#compare-two-windows), the ordinary position lesson would have covered the fixed window. The adjusted WPF frame had no overlap with the WinForms frame. The apps reported unchanged sizes, an exact return to the original position after undo and no move when the fixed window closed before approval.
+
+A desktop agent then tried generated examples in real Windows apps. In two Notepad windows, a search selected `delivered` on line 6. After a move and undo, changing the source selection to `shipped` found line 4 without picking the windows again. Both selections matched independent readback. Two initial picker clicks cancelled the request. Keyboard selection worked.
+
+The first build rejected Calculator's hosted window as a popup. After binding its frame and content separately, Replay learned that window's position, found 72 in Notepad on line 2 and placed the document to the right of Calculator. The selection still matched 72 after moving. Replay verified the undo and recognized the existing selection on a repeat. These are supervised examples. The preferred position comes from the demonstration. The choice of a free side uses geometry.
+
 ## Following a learned answer into a fourth window
 
 A desktop agent demonstrated a batch code and one shipment status in an isolated Windows Replay session. The guide was a third Notepad window. After one additional drag to resolve a first-versus-last tie, the agent continued without reselecting any document. Each row represents a separate preview and approval.

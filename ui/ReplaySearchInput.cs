@@ -49,7 +49,7 @@ internal sealed partial class ReplayAppSurface
         internal readonly string Summary, Route;
         internal bool PickingDestination => Destination == null;
         internal bool CanChangeInput => Source != null && Index != null && Destination != null && Plan.Request.Trace;
-        internal readonly bool CanUseAnswer, OrderPending;
+        internal readonly bool CanUseAnswer, OrderPending, CanCompare;
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary,
             bool found, Stopwatch started = null, SearchSite savedGuide = null)
@@ -64,6 +64,7 @@ internal sealed partial class ReplayAppSurface
             SavedGuide = savedGuide;
             OrderPending = input.OrderPending;
             CanUseAnswer = found && plan.CanUseAnswer;
+            CanCompare = found && !plan.CountOnly && Source != null && Destination != null;
             age = started ?? Stopwatch.StartNew();
             Summary = summary;
             Route = input.Route(plan);

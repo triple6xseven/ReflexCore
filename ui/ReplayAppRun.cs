@@ -117,6 +117,7 @@ internal sealed class ReplayAppRun : IDisposable
     bool pageAlreadySet;
     bool Placement => Mode == ReplayAppMode.Position ||
         (Mode is ReplayAppMode.Preview or ReplayAppMode.Apply && Lesson?.Action == ReplayAppAction.Position);
+    internal readonly VisionWindowSource KeepClear;
     internal bool MayMove => Placement && Attempted;
     internal bool Restoring => permission?.Restore != null;
     internal bool Suggested => permission?.Suggested == true;
@@ -185,7 +186,7 @@ internal sealed class ReplayAppRun : IDisposable
                           ReplayAppLesson lesson, ReplayAppPreview preview, string folder,
                           ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start,
                           ReplayAppPlan.ResultCheck recheck = null, ReplayTextPlan text = null,
-                          ReplayAppSurface.RepeatSearch repeat = null)
+                          ReplayAppSurface.RepeatSearch repeat = null, VisionWindowSource keepClear = null)
     {
         Mode = mode;
         Source = source;
@@ -196,6 +197,8 @@ internal sealed class ReplayAppRun : IDisposable
         this.recheck = mode == ReplayAppMode.Preview ? recheck : null;
         prior = mode is ReplayAppMode.Extend or ReplayAppMode.Preview ? start : null;
         permission = mode == ReplayAppMode.Apply ? preview : null;
+        if (Placement && !Restoring)
+            KeepClear = mode == ReplayAppMode.Preview ? keepClear : permission?.Position?.Neighbor;
         if (mode == ReplayAppMode.TeachAnswer)
         {
             if (preview?.Document?.CanTeachAnswer != true) throw new ArgumentException("Expected a result preview.");
@@ -207,6 +210,7 @@ internal sealed class ReplayAppRun : IDisposable
         Status = ReadingDocument ? textPlan.Request.Source == null ? "Checking the text in the selected editor…" :
             "Checking the source and searching the chosen editor…" :
             this.recheck != null ? "Checking current settings. No input will be sent." :
+            KeepClear != null ? "Checking the size and position of both windows…" :
             mode == ReplayAppMode.Position ? "Checking the window position…" :
             Teaching ? "Reading the starting state. Wait for Ready." :
             mode == ReplayAppMode.Suggest ? "Checking which learned actions fit this window…" :
@@ -359,8 +363,12 @@ internal sealed class ReplayAppRun : IDisposable
     {
         if (Mode == ReplayAppMode.Preview)
         {
-            if (current.At(GoalX, GoalY)) return End("Already in position. No action needed.");
+            if (!current.TryGoal(GoalX, GoalY, out var goal))
+                return End("No room on the same monitor. Move the other window closer to an edge or make one smaller.");
+            if (current.At(goal)) return End("Already in position. No action needed.");
             Preview = new ReplayAppPreview(Lesson, Source, current);
+            if (KeepClear != null)
+                return End($"Move {Source.Label} {current.DescribeGoal(goal)}. Both sizes stay the same.");
             return End($"{Source.Label} · {current.Description} → {Lesson.Description}. Size stays the same.");
         }
         if (sent && !permission.Position.Reached(current, GoalX, GoalY, permission.Restore))
@@ -417,7 +425,7 @@ internal sealed class ReplayAppRun : IDisposable
                 if (ReadingDocument)
                     return new Reading { Document = ReplayAppSurface.Document.Read(Source, textPlan, token, repeat: repeat,
                         answerExample: answerExample?.Document) };
-                if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source) };
+                if (Placement) return new Reading { Placement = ReplayAppPosition.Read(Source, KeepClear) };
                 var controls = ByTabPosition ? ReplayAppSurface.ReadTabEdges(Source, token) :
                     ReplayAppSurface.Read(Source, token);
                 return new Reading { Controls = controls,
@@ -610,10 +618,11 @@ internal sealed class ReplayAppRun : IDisposable
         {
             var failure = work.Exception?.GetBaseException();
             if (ReadingDocument && failure is ReplayAppSurface.Document.Problem problem) return End(problem.Message);
+            if (Placement && !Attempted && failure is ReplayAppPosition.Problem issue) return End(issue.Message);
             if (Attempted)
                 return End(now - began > 3500 ? "The app timed out." :
                     sent ? "Windows could not read the controls." : "Windows did not confirm the command.");
-            return End(Placement ?
+            return End(KeepClear != null ? "Restore both windows inside the same monitor’s work area." : Placement ?
                 "Choose a restored window fully inside one desktop work area." : ByTabPosition ?
                 ReplayAppSurface.TabHint(failure) : "Could not read the selected controls.");
         }
@@ -631,7 +640,8 @@ internal sealed class ReplayAppRun : IDisposable
             {
                 if (permission.Plan?.TwoSteps != true || !permission.Plan.NeedFirst || observed == permission.Plan.First)
                     Volatile.Write(ref attempted, 0);
-                return End("The target or input changed. Preview again.");
+                return End(KeepClear != null ? "A window or the input changed. Preview both windows again." :
+                    "The target or input changed. Preview again.");
             }
             sent = true;
             Status = ReadingDocument ? "Checking the highlighted text…" :

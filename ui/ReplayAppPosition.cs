@@ -13,12 +13,14 @@ namespace ReflexCore.Studio;
 // invisible resize margins belong to one observation of the chosen window.
 internal sealed class ReplayAppPosition
 {
-    readonly VisionWindowSource source;
+    readonly VisionWindowSource source, content;
     readonly uint thread;
     readonly ushort windowClass;
     readonly ObservationWindows.Size client;
     readonly IntPtr monitor;
     readonly Rectangle screen, work, outer, frame;
+    readonly ReplayAppPosition neighbor;
+    internal VisionWindowSource Neighbor => neighbor?.source;
 
     [StructLayout(LayoutKind.Sequential)]
     struct Bounds
@@ -56,15 +58,24 @@ internal sealed class ReplayAppPosition
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int key, out Bounds bounds, int length);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
-    static InvalidOperationException InvalidWindow() => new(
-        "Choose a restored app window whose visible frame fits inside one monitor's work area.");
+    internal sealed class Problem : InvalidOperationException
+    {
+        internal Problem(string instruction) : base(instruction) { }
+    }
+
+    static Problem InvalidWindow() => new("Choose a visible app window on this desktop. Refresh if the window changed.");
 
     ReplayAppPosition(VisionWindowSource source, uint thread, ushort windowClass, ObservationWindows.Size client,
-        IntPtr monitor, Rectangle screen, Rectangle work, Rectangle outer, Rectangle frame)
+        IntPtr monitor, Rectangle screen, Rectangle work, Rectangle outer, Rectangle frame,
+        ReplayAppPosition neighbor = null, VisionWindowSource content = null)
     {
-        if (!screen.Contains(work) || !work.Contains(frame) || !outer.Contains(frame) ||
-            frame.Width <= 0 || frame.Height <= 0) throw InvalidWindow();
+        if (!screen.Contains(work) || frame.Width <= 0 || frame.Height <= 0) throw InvalidWindow();
+        if (!work.Contains(frame))
+            throw new Problem("Move the whole window inside one monitor, clear of the taskbar.");
+        if (!outer.Contains(frame))
+            throw new Problem("The visible frame extends outside the window. Restore it and preview again.");
         this.source = source;
+        this.content = content;
         this.thread = thread;
         this.windowClass = windowClass;
         this.client = client;
@@ -73,10 +84,12 @@ internal sealed class ReplayAppPosition
         this.work = work;
         this.outer = outer;
         this.frame = frame;
+        this.neighbor = neighbor;
     }
 
-    internal static ReplayAppPosition Read(VisionWindowSource source)
+    internal static ReplayAppPosition Read(VisionWindowSource source, VisionWindowSource keepClear = null)
     {
+        var other = keepClear == null ? null : Read(keepClear);
         using var pixels = new ReplayTarget.Physical();
         if (source == null || source.Window == IntPtr.Zero || source.Pid <= 0) throw InvalidWindow();
         var hwnd = source.Window;
@@ -86,15 +99,26 @@ internal sealed class ReplayAppPosition
             owner.StartTime.ToUniversalTime().ToFileTimeUtc() != source.CreationFileTime) throw InvalidWindow();
 
         const uint caption = 0x00C00000;
-        const uint excluded = 0x80000000 | 0x40000000 | 0x20000000 | 0x08000000 | 0x01000000; // popup, child, minimized, disabled, maximized
+        const uint excluded = 0x40000000 | 0x08000000; // child, disabled
         const uint excludedEx = 0x1 | 0x80 | 0x08000000; // dialog frame, tool, no-activate
         var window = new WindowInfo { Size = Marshal.SizeOf<WindowInfo>() };
         uint thread = GetWindowThreadProcessId(hwnd, out var pid);
-        if (thread == 0 || pid != source.Pid || GetAncestor(hwnd, 2) != hwnd || GetWindow(hwnd, 4) != IntPtr.Zero ||
-            !GetWindowInfo(hwnd, ref window) || window.Class is 0 or 32770 ||
-            (window.Style & caption) != caption || (window.Style & excluded) != 0 ||
-            (window.Extended & excludedEx) != 0 || !ObservationWindows.Measure(hwnd, source.Pid, out var client))
+        if (thread == 0 || pid != source.Pid || !GetWindowInfo(hwnd, ref window) ||
+            !ObservationWindows.Measure(hwnd, source.Pid, out var client))
             throw InvalidWindow();
+        if (GetAncestor(hwnd, 2) != hwnd || GetWindow(hwnd, 4) != IntPtr.Zero || window.Class is 0 or 32770)
+            throw new Problem("Choose the main app window instead of a dialog.");
+        if ((window.Style & (0x20000000 | 0x01000000)) != 0)
+            throw new Problem("Restore the window from maximized or minimized mode first.");
+        if ((window.Style & caption) != caption)
+            throw new Problem("Choose a window with a standard title bar.");
+        if ((window.Style & excluded) != 0 || (window.Extended & excludedEx) != 0)
+            throw new Problem("Choose an enabled app window. Floating tools cannot be placed.");
+        VisionWindowSource content = null;
+        if (ReplayTarget.IsAppFrame(source))
+            content = ReplayTarget.FrameContent(source) ?? throw new Problem("Restore one app inside the Windows frame.");
+        else if ((window.Style & 0x80000000) != 0) // WS_POPUP also appears on packaged app frames.
+            throw new Problem("Choose the main app window instead of a popup.");
 
         var monitor = MonitorFromWindow(hwnd, 0);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
@@ -104,7 +128,7 @@ internal sealed class ReplayAppPosition
             GetWindowThreadProcessId(hwnd, out pid) != thread || pid != source.Pid || owner.HasExited)
             throw InvalidWindow();
         return new ReplayAppPosition(source, thread, window.Class, client, monitor, info.Screen.Rect, info.Work.Rect,
-            outer.Rect, visible.Rect);
+            outer.Rect, visible.Rect, other, content);
     }
 
     static int Fraction(int offset, int space) => space == 0 ? 500 : (int)((offset * 1000L + space / 2) / space);
@@ -126,14 +150,56 @@ internal sealed class ReplayAppPosition
     Point Destination(int x, int y) => new(work.Left + Offset(x, work.Width - frame.Width),
         work.Top + Offset(y, work.Height - frame.Height));
 
-    internal bool At(int horizontal, int vertical)
+    // The closest non-overlapping location must lie in one of four strips.
+    // Project the demonstrated point onto each feasible strip. No pixel scan,
+    // resize, new lesson or move of the other app.
+    internal bool TryGoal(int horizontal, int vertical, out Point goal)
     {
+        goal = default;
         if (!Valid(horizontal, vertical)) return false;
         var point = Destination(horizontal, vertical);
-        return Math.Abs(frame.X - point.X) <= 2 && Math.Abs(frame.Y - point.Y) <= 2;
+        if (neighbor == null) { goal = point; return true; }
+        if (source.Window == neighbor.source.Window || monitor != neighbor.monitor ||
+            screen != neighbor.screen || work != neighbor.work) return false;
+        var other = neighbor.frame;
+        if (!other.IntersectsWith(new Rectangle(point, frame.Size))) { goal = point; return true; }
+        var best = point;
+        long distance = long.MaxValue;
+        void Consider(int x, int y)
+        {
+            long delta = Math.Abs((long)point.X - x) + Math.Abs((long)point.Y - y);
+            if (delta >= distance) return;
+            best = new Point(x, y);
+            distance = delta;
+        }
+        if (other.Left - work.Left >= frame.Width) Consider(other.Left - frame.Width, point.Y);
+        if (work.Right - other.Right >= frame.Width) Consider(other.Right, point.Y);
+        if (other.Top - work.Top >= frame.Height) Consider(point.X, other.Top - frame.Height);
+        if (work.Bottom - other.Bottom >= frame.Height) Consider(point.X, other.Bottom);
+        if (distance == long.MaxValue) return false;
+        goal = best;
+        return true;
     }
 
+    internal string DescribeGoal(Point goal)
+    {
+        if (neighbor == null) throw new InvalidOperationException();
+        var box = new Rectangle(goal, frame.Size);
+        string side = box.Right <= neighbor.frame.Left ? "left of" : box.Left >= neighbor.frame.Right ?
+            "right of" : box.Bottom <= neighbor.frame.Top ? "above" : "below";
+        return $"{side} {Neighbor.Label}";
+    }
+
+    internal bool At(int horizontal, int vertical) => TryGoal(horizontal, vertical, out var point) && At(point);
+    internal bool At(Point point) =>
+        Math.Abs(frame.X - point.X) <= 2 && Math.Abs(frame.Y - point.Y) <= 2 &&
+        neighbor?.frame.IntersectsWith(frame) != true;
+
+    bool SameNeighbor(ReplayAppPosition other) => neighbor == null ? other.neighbor == null :
+        neighbor.Same(other.neighbor);
+
     bool SameEnvironment(ReplayAppPosition other) => other != null && source.SameWindow(other.source) &&
+        (content == null ? other.content == null : content.SameWindow(other.content)) &&
         thread == other.thread && windowClass == other.windowClass && monitor == other.monitor &&
         screen == other.screen && work == other.work && client.Dpi == other.client.Dpi &&
         client.Width == other.client.Width && client.Height == other.client.Height &&
@@ -148,7 +214,7 @@ internal sealed class ReplayAppPosition
         SameEnvironment(restore) && restore.Horizontal == horizontal && restore.Vertical == vertical;
 
     internal bool Reached(ReplayAppPosition after, int horizontal, int vertical, ReplayAppPosition restore = null) =>
-        SameEnvironment(after) && (restore == null ? after.At(horizontal, vertical) :
+        SameEnvironment(after) && (restore == null ? SameNeighbor(after) && after.At(horizontal, vertical) :
             CanRestore(restore, horizontal, vertical) && restore.Same(after));
 
     bool TryDestination(int horizontal, int vertical, ReplayAppPosition restore, out Point goal)
@@ -161,8 +227,7 @@ internal sealed class ReplayAppPosition
         }
         else
         {
-            if (!Valid(horizontal, vertical) || At(horizontal, vertical)) return false;
-            goal = Destination(horizontal, vertical);
+            if (!TryGoal(horizontal, vertical, out goal) || At(goal)) return false;
         }
         return work.Contains(new Rectangle(goal, frame.Size));
     }
@@ -182,7 +247,8 @@ internal sealed class ReplayAppPosition
         try
         {
             var point = OuterOrigin(goal);
-            if (!Same(Read(source)) || !Ready()) return false;
+            var fresh = Read(source, restore == null ? Neighbor : null);
+            if (!Same(fresh) || restore == null && !SameNeighbor(fresh) || !Ready()) return false;
             const uint flags = 0x0001 | 0x0004 | 0x0010 | 0x0200; // NOSIZE | NOZORDER | NOACTIVATE | NOOWNERZORDER
             return SetWindowPos(source.Window, IntPtr.Zero, point.X, point.Y, 0, 0, flags);
         }
@@ -199,12 +265,13 @@ internal sealed class ReplayAppPosition
         var screen = new Rectangle(-1920, -1080, 1920, 1080);
         var work = new Rectangle(-1920, -1040, 1920, 1040);
         ReplayAppPosition Sample(int x, int y, int width = 920, int height = 540, uint dpi = 96, int handle = 1,
-            Rectangle? display = null, Rectangle? area = null)
+            Rectangle? display = null, Rectangle? area = null, ReplayAppPosition neighbor = null,
+            VisionWindowSource content = null)
         {
             var source = new VisionWindowSource(1, new IntPtr(handle), 123, "");
             var visible = new Rectangle(x, y, width, height);
             return new ReplayAppPosition(source, 1, 1, new ObservationWindows.Size(width, height - 30, dpi),
-                new IntPtr(2), display ?? screen, area ?? work, Rectangle.Inflate(visible, 8, 8), visible);
+                new IntPtr(2), display ?? screen, area ?? work, Rectangle.Inflate(visible, 8, 8), visible, neighbor, content);
         }
         var start = Sample(-1920, -790);
         Check(start.Description == "left · center" && start.Same(Sample(-1920, -790)));
@@ -218,6 +285,23 @@ internal sealed class ReplayAppPosition
         Check(!start.Reached(Sample(-1720, -690, dpi: 144), 200, 700) &&
             !start.Reached(Sample(-1720, -690, handle: 2), 200, 700) && !start.Reached(smaller, 0, 0));
         Check(!start.At(-1, 500) && !start.At(0, 1001) && Sample(-1920, -1040, 1920, 1040).Horizontal == 500);
+
+        var left = Sample(-1920, -1040, handle: 2);
+        var pair = Sample(-1600, -800, neighbor: left);
+        Check(pair.TryGoal(0, 0, out var fit) && fit == new Point(-1000, -1040) &&
+            pair.TryGoal(1000, 1000, out fit) && fit == new Point(-920, -540));
+        Check(pair.Reached(Sample(-1000, -1040, neighbor: left), 0, 0) &&
+            !pair.Reached(Sample(-1001, -1040, neighbor: left), 0, 0) && // Even one pixel of overlap matters.
+            !pair.Reached(Sample(-1000, -1040, neighbor: Sample(-1920, -1039, handle: 2)), 0, 0));
+        Check(!Sample(-1600, -800, neighbor: start).TryGoal(0, 0, out _) &&
+            !Sample(-1600, -800, neighbor: Sample(-1500, -800, handle: 2)).TryGoal(0, 0, out _));
+        Check(Sample(-1600, -800, 420, 240, neighbor: left).TryGoal(0, 500, out fit) &&
+            fit == new Point(-1920, -500));
+        Check(Sample(-1000, -1040, neighbor: left).Reached(start, start.Horizontal, start.Vertical, start));
+        var hosted = Sample(-1920, -790, content: new VisionWindowSource(3, new IntPtr(5), 456, ""));
+        Check(!hosted.Same(start) && !start.Same(hosted) &&
+            !hosted.Same(Sample(-1920, -790, content: new VisionWindowSource(3, new IntPtr(5), 457, ""))) &&
+            hosted.Same(Sample(-1920, -790, content: new VisionWindowSource(3, new IntPtr(5), 456, ""))));
 
         // 7000 px of travel: both 3500 and 3503 round to 50%. Only 3503 is the original.
         ReplayAppPosition Wide(int offset, int workHeight = 2120) => Sample(-7680 + offset, 840, 680, 520,

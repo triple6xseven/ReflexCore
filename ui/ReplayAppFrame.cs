@@ -14,13 +14,15 @@ internal sealed partial class ReplayTarget
     static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
 
+    internal static bool IsAppFrame(VisionWindowSource frame) => ClassName(frame.Window) == "ApplicationFrameWindow";
+
     // A packaged app may have its own CoreWindow immediately inside the
-    // Windows frame process. Bind both lifetimes for tab-position lessons
+    // Windows frame process. Bind both lifetimes for placement, tab lessons
     // and Calculator reads. Ordinary coordinate replay stays single-PID.
     internal static VisionWindowSource FrameContent(VisionWindowSource frame)
     {
         const string core = "Windows.UI.Core.CoreWindow";
-        if (!WindowPresent(frame) || ClassName(frame.Window) != "ApplicationFrameWindow") return null;
+        if (!WindowPresent(frame) || !IsAppFrame(frame)) return null;
         var child = FindWindowEx(frame.Window, IntPtr.Zero, core, null);
         if (child == IntPtr.Zero || FindWindowEx(frame.Window, child, core, null) != IntPtr.Zero ||
             GetAncestor(child, 2) != frame.Window || !IsWindowVisible(child) ||

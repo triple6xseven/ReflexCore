@@ -74,6 +74,14 @@ Ask **Trace calculator result** or **Свяжи результат кальку�
 
 The draft recognises ID, Order, Ticket, Batch, Invoice and Build with common Russian equivalents. Codes have 1–32 ASCII letters, digits, hyphens or underscores, contain a digit and start and end with a letter or digit. Put references on one line of up to 1,024 characters. Separate fields with spaces, tabs, pipes or semicolons. Missing or repeated labels stop the lookup. The final code is case sensitive. [Try the three-window exercise](../tests/replay_apps/README.md#trace-a-reference).
 
+## Keep a result beside its source
+
+Put Windows Calculator where you like to work. In **Apps**, select it and click **Remember position**. That gives Replay a preferred spot for other windows, even if they are larger.
+
+Try **Find calculator result** in Tasks and choose a Notepad document. After **Show match**, choose **Beside source**. Replay previews a position for the document that leaves Calculator uncovered. **Move once** moves just the document. **Undo move** restores its original position for up to a minute, until you start another action. **Check again** still uses the original search deadline.
+
+For two other applications, choose the window to move and the saved position in **Apps**. Select **Keep clear of…** and choose the window that should stay put. Replay checks these two windows only. Both must fit on the same monitor in restored mode. If there is no space, make one window smaller or move it closer to an edge and preview again. [Try the exercise](../tests/replay_apps/README.md#compare-two-windows).
+
 ## Teach an action in one app and use it in another
 
 **Windows draft.** In **ReflexReplay → Apps**, show Replay what you want to change in a window. For example, two editors can both search for whole words even if the option is in a different place and uses another language. [Try two sample notebooks](../tests/replay_apps/README.md) with local test data.
