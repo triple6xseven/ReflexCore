@@ -63,7 +63,7 @@ public sealed partial class StudioWindow
             readonly TextBlock windowHint = Detail("Select an app window…", 13);
             Button teachApp, teachPair, teachTabEdge, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
             Button extendApp, cancelDocument, repeatSearch, teachMatch, forgetMatch, teachField, forgetField;
-            Button teachAnswer, forgetAnswer, changeInput;
+            Button teachAnswer, forgetAnswer, changeInput, lookUpAnswer;
             ContextMenu inputMenu;
             DockPanel matchRow;
             readonly TextBlock matchDetail = Detail("", 12);
@@ -180,7 +180,14 @@ public sealed partial class StudioWindow
                 extendApp = desk.Button("Add a step", () => RunApp(ReplayAppMode.Extend));
                 extendApp.ToolTip = "Keep this change and show what comes next in the same window. Available for one minute.";
                 extendApp.Visibility = Visibility.Collapsed;
-                Space(card, Row(appCounts, extendApp), 5);
+                lookUpAnswer = desk.Button("Look up answer…", () =>
+                {
+                    if (!desk.CanSwitch || !InApps) return;
+                    var guide = appPreview?.UseAnswer(SelectedApp) ?? recentLookup?.UseAnswer(SelectedApp);
+                    if (guide?.PickingDestination == true) OpenAppList(true, guide.Plan.Request, guide);
+                    else if (guide != null) PreviewBoundDocument(guide);
+                });
+                Space(card, Row(appCounts, extendApp, lookUpAnswer), 5);
                 previewApp = desk.Button("Preview in app", () => RunApp(ReplayAppMode.Preview));
                 suggestApp = desk.Button("Suggest", () => RunApp(ReplayAppMode.Suggest));
                 suggestApp.ToolTip = "Preview a learned action without applying it. From Overview or Tasks, try “Suggest an app skill”.";
@@ -189,12 +196,12 @@ public sealed partial class StudioWindow
                 {
                     var recent = recentLookup;
                     if (recent == null || !recent.Fits(SelectedApp)) return;
-                    if (recent.PickingDestination) OpenAppList(true, recent.Plan.Request, recent);
+                    if (recent.OrderPending) PreviewBoundDocument(recent.ReviewHistory(SelectedApp));
+                    else if (recent.PickingDestination) OpenAppList(true, recent.Plan.Request, recent);
                     else RunApp(ReplayAppMode.Preview, recent.Plan.Request, recent);
                 }, true);
-                repeatSearch.ToolTip = "Read the current value and preview a fresh result. Available for one minute.";
                 changeInput = desk.Button("New source…", ChooseLookupInput);
-                changeInput.ToolTip = "Choose another Calculator, File Explorer or Notepad window. Keep both documents and preview a new answer.";
+                changeInput.ToolTip = "Choose another Calculator, File Explorer or Notepad window. Keep the chosen documents and preview a new answer.";
                 cancelDocument = desk.Button("Cancel", () => { ClearAppPreview(); RefreshApps(); });
                 teachAnswer = desk.Button("Teach answer", () => RunApp(ReplayAppMode.TeachAnswer));
                 teachAnswer.ToolTip = "After Ready, select the value beside the key in a two-column row. Only the choice of record is saved.";
@@ -345,6 +352,22 @@ public sealed partial class StudioWindow
                 }
             }
 
+            // Return to a window already chosen for this request. A fresh
+            // passive preview verifies the control and tab before any lesson.
+            void PreviewBoundDocument(ReplayAppSurface.RepeatSearch next)
+            {
+                var target = next?.Destination?.Window;
+                if (!desk.CanSwitch || !InApps || target == null || !next.CanRead(target)) return;
+                changingApp = true;
+                try
+                {
+                    appWindow.ItemsSource = new[] { target };
+                    appWindow.SelectedItem = target;
+                }
+                finally { changingApp = false; }
+                RunApp(ReplayAppMode.Preview, next.Plan.Request, next);
+            }
+
             // Only list other windows. Don't read any values while the menu
             // is open. The regular reader checks the actual app and control.
             void ChooseLookupInput()
@@ -356,7 +379,8 @@ public sealed partial class StudioWindow
                 menu.Resources.MergedDictionaries.Add(desk.studio.Resources);
                 menu.SetResourceReference(StyleProperty, "HistoryMenu");
                 var choices = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).Where(w =>
-                    !previous.Source.In(w) && !previous.Index.In(w) && !previous.Destination.In(w)).ToArray();
+                    !previous.Source.In(w) && !previous.Index.In(w) && !previous.Destination.In(w) &&
+                    previous.History?.In(w) != true && previous.SavedGuide?.In(w) != true).ToArray();
                 var labels = new SearchLabels(choices);
                 foreach (var window in choices)
                 {
@@ -389,10 +413,10 @@ public sealed partial class StudioWindow
                 menu.IsOpen = true;
             }
 
-            void ExcludeSource(ReplayTextRequest text)
+            void ExcludeSource(ReplayTextRequest text, VisionWindowSource history = null)
             {
                 appWindow.ItemsSource = appWindow.Items.Cast<VisionWindowSource>()
-                    .Where(w => !w.SameWindow(text.Source) && !w.SameWindow(text.Through)).ToList();
+                    .Where(w => !w.SameWindow(text.Source) && !w.SameWindow(text.Through) && !w.SameWindow(history)).ToList();
                 appWindow.SelectedItem = null;
                 windowHint.Visibility = Visibility.Visible;
             }
@@ -472,7 +496,7 @@ public sealed partial class StudioWindow
                 {
                     if (!link.PickingDestination || link.Plan.Request != text || !link.Plan.Choice.Same(matchChoice))
                     { appStatus.Text = "The lesson changed. Request the task again."; return; }
-                    ExcludeSource(text);
+                    ExcludeSource(text, link.Plan.History);
                     if (!HasDestination()) return;
                 }
                 else if (text?.NeedsSource == true && text.From == ReplayTextRequest.Input.ExplorerNumber)
@@ -499,7 +523,8 @@ public sealed partial class StudioWindow
                         if (!HasDestination()) return;
                     }
                 }
-                appStatus.Text = PickHint(text);
+                appStatus.Text = link?.Plan.History == null ? PickHint(text) :
+                    "Choose a separate editor with a guide, such as a status and its explanation on each line.";
                 appWindow.Focus();
                 textOnPick = text;
                 linkOnPick = link;
@@ -577,14 +602,25 @@ public sealed partial class StudioWindow
                 previewApp.Visibility = suggestApp.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
                 cancelDocument.Content = recentLookup == null ? "Cancel" : "Done";
                 bool following = recentLookup?.PickingDestination == true;
-                repeatSearch.Content = following ? "Follow link" : "Check again";
+                bool pending = recentLookup?.OrderPending == true;
+                repeatSearch.Content = pending ? "Review history" : following ? "Follow link" : "Check again";
+                repeatSearch.ToolTip = pending ? "Check the history again. Teach which record to use without choosing the windows again." :
+                    "Read the current value and preview a fresh result. Available for one minute.";
                 repeatSearch.Visibility = recentLookup != null ? Visibility.Visible : Visibility.Collapsed;
                 repeatSearch.IsEnabled = selected && recentLookup?.Fits(SelectedApp) == true;
                 changeInput.Visibility = recentLookup?.CanChangeInput == true ? Visibility.Visible : Visibility.Collapsed;
                 changeInput.IsEnabled = repeatSearch.IsEnabled;
+                bool offerGuide = document?.Plan.CanUseAnswer == true && document.CanShow || recentLookup?.CanUseAnswer == true;
+                bool returning = recentLookup?.SavedGuide != null;
+                lookUpAnswer.Content = returning ? "Continue to guide" : "Look up answer…";
+                lookUpAnswer.ToolTip = returning ? "Check the same guide with the new rule. Review the result before selecting it." :
+                    "Pick a guide with one explanation next to each answer. Only the final result will be offered for selection.";
+                lookUpAnswer.Visibility = offerGuide ? Visibility.Visible : Visibility.Collapsed;
+                lookUpAnswer.IsEnabled = offerGuide && (canReview || repeatSearch.IsEnabled);
                 applyApp.Visibility = recentLookup == null && !needsOrder ? Visibility.Visible : Visibility.Collapsed;
                 cardTitle.Text = document?.Summary ?? recentLookup?.Summary ?? "Learned actions";
-                actionHint.Text = needsOrder ? "Show the first or last answer." :
+                actionHint.Text = pending ? "Choose which record to use." :
+                    needsOrder ? "Show the first or last answer." :
                     canTeach ? "Show a value beside the key." :
                     following ? "Pick a different editor within 1 min." :
                     recentLookup != null ? "New value? Check the same windows for 1 min." :
@@ -732,7 +768,8 @@ public sealed partial class StudioWindow
                         recentLookup = run.RecheckAnswer(matchChoice);
                         if (recentLookup != null) appExpiry.Start();
                         return $"Learned · {matchChoice.Answer} record → other cell. No answer text saved. " +
-                            (recentLookup == null ? "Try a new Trace request." : "Change the source and use Check again.");
+                            (recentLookup == null ? "Try a new Trace request." : recentLookup.SavedGuide != null ?
+                                "Continue to guide for a new preview." : "Change the source and use Check again.");
                     }
                     if (run.Learned && run.DocumentPlan.Teaching)
                     {

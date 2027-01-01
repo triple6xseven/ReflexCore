@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**Use a result as the next input.** [Look up answer](REFLEXREPLAY.md#use-an-answer-in-a-guide) composes the demonstrated journal lookup and answer order with a fixed, exact two-cell match in one more editor. A tie suspends the guide step until the user teaches an order. The return path keeps the chosen control and tab identities. Each new preview reads the chain again. A one-use selection can affect only the final editor. Guide content, window identities and approvals never become lessons.
+
 **Reuse both documents.** [New source](REFLEXREPLAY.md#keep-the-documents-and-change-the-input) replaces just the live input of a completed lookup. The next preview starts with the same journal and destination control identities, lesson revision and remaining time. It reads a newly chosen source. The old value, selection and approval do not transfer. The app list uses window metadata. The existing readers verify the selected app and controls.
 
 **Refining an answer.** A unique row fits both possible orders. On a subsequent tie, a teaching preview has no selectable answer range. The existing two observations and drag check can narrow `Only` to `First` or `Last`. This advances the lesson revision, invalidates the old preview and preserves the field, its example count and the surviving lookup rules. It cannot change an explicit order to the opposite one.

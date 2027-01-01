@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Look up answer](docs/REFLEXREPLAY.md#use-an-answer-in-a-guide)** in the Replay draft can carry a learned result into a third editor. For example, find a shipment status and highlight its meaning. Teach which history record to use without picking all the windows again.
+
 - Replay now distinguishes three or more windows of the same process by position when there is a clear order. Hints stay consistent as you choose the source and journal.
 
 - **[New source](docs/REFLEXREPLAY.md#keep-the-documents-and-change-the-input)** lets you keep the same journal and history open while switching between a selected file, Calculator and a text selection. Each new lookup has its own preview.

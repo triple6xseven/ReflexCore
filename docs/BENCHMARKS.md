@@ -1,5 +1,19 @@
 # Windows acceptance measurements
 
+## Following a learned answer into a fourth window
+
+A desktop agent demonstrated a batch code and one shipment status in an isolated Windows Replay session. The guide was a third Notepad window. After one additional drag to resolve a first-versus-last tie, the agent continued without reselecting any document. Each row represents a separate preview and approval.
+
+| Live input | History records for the exact key | Selected explanation, independently read from Notepad |
+| --- | ---: | --- |
+| Explorer, 144 | 1 | Handed to carrier |
+| Calculator, 15 | 2 | At destination |
+| Calculator, 72 | 3, with the last answer on the other side | Collected by recipient |
+
+Switching the input file between preview and approval left the prior 22-character selection in place. All 13 generated files retained their hashes. An earlier build dropped the document choices on the tie. It also rejected an intervening history tab change. The [exercise](../tests/replay_apps/README.md#interpret-the-answer-in-a-guide) checks a supervised workflow on chosen samples. Only the lookup rule and answer order came from demonstrations. The guide match is deterministic.
+
+A separate clean session used a different journal and a bilingual guide. After two demonstrations on 36, Replay selected the exact 16-character English explanation for a Russian status. At 18 it selected the 18-character explanation on the opposite side without another example. Both were checked in Notepad. Switching the final tab before approving a third preview blocked the selection. This is phrase matching against supplied translations.
+
 ## Changing the input without choosing the editors again
 
 On Windows, a desktop agent chose a selected Explorer item, two Notepad windows and the reference and answer examples. **New source** changed the input to Calculator at 15. The unique example left two possible answers. The previous selection held until the agent demonstrated the last record. With fresh approvals Replay selected the expected text for Explorer (last of three, 9 characters), Calculator (last of two, 9) and a selection in a third Notepad window (one, 7). The three results matched independent checks of the selected text. Switching the journal to an empty tab blocked a new lookup. The picker closed at expiry. The 13 generated files retained their hashes.

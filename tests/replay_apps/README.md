@@ -84,6 +84,21 @@ picked up | RX-44
 8190 | skip
 ```
 
+### Interpret the answer in a guide
+
+Use the journal including the 15 row and the shipment log from [Refine a single answer](#refine-a-single-answer). Open this guide in a third Notepad window.
+
+```text
+shipped | Handed to carrier
+picked up | Collected by recipient
+delivered | At destination
+```
+
+1. Demonstrate the 144 lookup from Explorer and its only answer. Choose **Look up answer…**, pick the guide and approve **Show explanation**. Verify that only `Handed to carrier` is selected.
+2. With 15 in Calculator, choose **New source… → Calculator**. Expect **Review history**, with no change in the guide. Click it, then **Teach order**. After **Ready** drag over `delivered`. Choose **Continue to guide**. No document picker should appear. Verify `At destination` after approval.
+3. Enter 72 in Calculator. Use **Check again**. After approval, verify `Collected by recipient`. The history should still have `delivered` selected. A new preview must read its own answer independently of this selection.
+4. For a negative case, return to the 144 file via **New source…**. Change the Explorer selection to 72 before clicking **Show explanation**. Expect a fresh check and no selection sent. Changing the history tab must invalidate the route. Two definitions for the same status must never inherit the last-record preference.
+
 ### Trace a reference
 
 1. Keep last match and whole word. In a separate example line `Batch 5217`, show **Teach key** by dragging over the four digits. Check that the summary says **Batch**.

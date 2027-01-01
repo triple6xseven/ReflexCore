@@ -32,7 +32,7 @@ internal sealed partial class ReplayTextPlan
 
     internal bool OffersAnswer(string text, string key, int count, int offset)
     {
-        if (!Request.Trace || count == 0 || Answer != ReplayAnswer.None && !NeedsOrder(count)) return false;
+        if (History != null || !Request.Trace || count == 0 || Answer != ReplayAnswer.None && !NeedsOrder(count)) return false;
         if (OtherCell(text, offset, key).Length != 0) return true;
         // The user can teach either end, even if the preferred hit is just a code.
         return count > 1 && OtherCell(text, Search(text, key, !DestinationLast, true).Offset, key).Length != 0;
@@ -40,7 +40,7 @@ internal sealed partial class ReplayTextPlan
 
     internal ReplayAnswer AnswerOf(string text, string key, int start, int length)
     {
-        if (!Request.Trace || length is < 1 or > 96) return ReplayAnswer.None;
+        if (History != null || !Request.Trace || length is < 1 or > 96) return ReplayAnswer.None;
         var first = Search(text, key, false, true);
         if (first.Count == 0 || Answer != ReplayAnswer.None && !NeedsOrder(first.Count)) return ReplayAnswer.None;
         if (OtherCell(text, first.Offset, key) == (start, length))
@@ -59,5 +59,31 @@ internal sealed partial class ReplayTextPlan
         if (answer.Length == 0)
             throw new ReplayAppSurface.Document.Problem("Expected a key and one answer on the same line. Nothing selected.");
         return answer;
+    }
+
+    // The ordering lesson belongs to the history. Applying it again to a
+    // dictionary could silently choose between two conflicting definitions.
+    internal (int Start, int Length, int Line) Definition(string text, string answer)
+    {
+        if (History == null || !ReplayTextRequest.Literal(answer)) throw new InvalidOperationException();
+        (int Start, int Length, int Line) result = default;
+        bool Edge(char c) => c is '\r' or '\n' || Array.IndexOf(separators, c) >= 0;
+        for (int i = 0; i <= text.Length - answer.Length;)
+        {
+            int at = text.IndexOf(answer, i, StringComparison.Ordinal);
+            if (at < 0) break;
+            i = at + 1;
+            int left = at, right = at + answer.Length;
+            while (left > 0 && text[left - 1] == ' ') left--;
+            while (right < text.Length && text[right] == ' ') right++;
+            if (left > 0 && !Edge(text[left - 1]) || right < text.Length && !Edge(text[right])) continue;
+            var other = OtherCell(text, at, answer);
+            if (other.Length == 0) throw new ReplayAppSurface.Document.Problem(
+                "The guide needs one answer and one explanation per row. Nothing selected.");
+            if (result.Length != 0) throw new ReplayAppSurface.Document.Problem(
+                "This answer has multiple guide entries. Nothing selected.");
+            result = (other.Start, other.Length, LineAt(text, at));
+        }
+        return result;
     }
 }

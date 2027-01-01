@@ -19,7 +19,7 @@ internal sealed partial class ReplayAppSurface
     {
         const int Limit = 128 * 1024;
         readonly int[] root;
-        readonly SearchSite destination;
+        readonly SearchSite destination, savedGuide;
         readonly uint dpi;
         readonly Rectangle client;
         readonly Rect bounds;
@@ -36,18 +36,24 @@ internal sealed partial class ReplayAppSurface
         internal bool NeedsOrder => Plan.NeedsOrder(count);
         internal bool CanShow => count > 0 && !Plan.CountOnly && !NeedsOrder && !(Selected && Visible);
         internal readonly bool CanTeachAnswer;
-        internal string RevealLabel => Plan.Answer == ReplayAnswer.None ? "Show match" : "Show answer";
-        internal string Summary => NeedsOrder ? $"{count} records · which answer?" :
+        internal string RevealLabel => Plan.History != null ? "Show explanation" :
+            Plan.Answer == ReplayAnswer.None ? "Show match" : "Show answer";
+        internal string Summary => input.OrderPending ? "Which history record?" : Plan.History != null ?
+            (count == 0 ? "No guide entry" : $"Explanation · line {line}") :
+            NeedsOrder ? $"{count} records · which answer?" :
             count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
             (Plan.Answer == ReplayAnswer.None ? "" : "Answer · ") +
             $"{(Plan.DestinationLast ? "Last" : "First")} of {count} · line {line}";
         internal string Route => input.Route(Plan);
-        internal RepeatSearch Repeat() => Plan.Request.Source == null ? null : new RepeatSearch(Plan, input, destination, Summary);
+        internal RepeatSearch Repeat(System.Diagnostics.Stopwatch started = null) => Plan.Request.Source == null ? null :
+            new RepeatSearch(Plan, input, destination, Summary, count > 0 && !NeedsOrder, started, savedGuide);
         internal RepeatSearch Follow(VisionWindowSource journal, ReplayMatchChoice saved) =>
             input.Source == null ? null : new RepeatSearch(Plan.Follow(journal, saved), input.Source, destination);
         internal RepeatSearch RecheckAnswer(ReplayMatchChoice saved) =>
-            input.Source == null ? null : new RepeatSearch(Plan.WithChoice(saved), input, destination, "Answer learned");
-        internal string PreviewText => NeedsOrder ?
+            input.Source == null ? null : new RepeatSearch(Plan.WithChoice(saved), input, destination, "Answer learned", true,
+                savedGuide: savedGuide);
+        internal string PreviewText => input.OrderPending ?
+            "Several records. Choose Review history to teach the order and return to this guide. Nothing selected." : NeedsOrder ?
             "Your example had one record. Choose Teach order to show the answer beside the first or last key. Nothing selected." :
             (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {Plan.Description}. " +
             (CanShow ? $"{RevealLabel} selects text without editing." : !Plan.CountOnly && count != 0 ? "Already selected." : "Read only.");
@@ -114,17 +120,25 @@ internal sealed partial class ReplayAppSurface
         }
 
         Document(ReplayTextPlan plan, SearchInput input, int[] rootId, SearchSite site, Rectangle client, uint dpi, Rect bounds,
-                 string value, TextPattern provider, TextPatternRange full, bool teachingAnswer)
+                 string value, TextPattern provider, TextPatternRange full, bool teachingAnswer, SearchSite savedGuide)
         {
             Plan = plan;
             this.input = input;
             root = rootId;
             destination = site;
+            this.savedGuide = savedGuide;
             this.client = client;
             this.dpi = dpi;
             this.bounds = bounds;
             digest = Fingerprint(value);
-            if (!plan.Teaching)
+            if (input.OrderPending) return;
+            if (plan.History != null)
+            {
+                (offset, length, line) = plan.Definition(value, input.Value);
+                if (length == 0) return;
+                count = 1;
+            }
+            else if (!plan.Teaching)
             {
                 (count, offset, line) = plan.Request.Trace ? plan.LocateReference(value, input.Value) :
                     plan.LocateValue(value, input.Value);
@@ -231,7 +245,7 @@ internal sealed partial class ReplayAppSurface
             if (repeat != null && (!repeat.CanRead(source) || repeat.Plan != plan || expected != null))
                 throw new Problem("The previous search expired. Choose the windows again.");
             var input = SearchInput.Read(plan, source, stop, repeat?.Source ?? expected?.input.Source,
-                repeat?.Index ?? expected?.input.Index);
+                repeat?.Index ?? expected?.input.Index, repeat?.History ?? expected?.input.History);
             if (expected != null && !expected.input.SameOrigin(input))
                 throw new Problem("The source window, control or tab changed. Choose it again.");
             stop.ThrowIfCancellationRequested();
@@ -241,9 +255,9 @@ internal sealed partial class ReplayAppSurface
             var bounds = edit.Current.BoundingRectangle;
             stop.ThrowIfCancellationRequested();
             var full = provider.DocumentRange;
-            var value = ReadText(full);
+            var value = input.OrderPending ? "" : ReadText(full);
             var current = new Document(plan, input, Identity(root), site, client, dpi, bounds, value, provider, full,
-                answerExample != null);
+                answerExample != null, repeat?.SavedGuide ?? expected?.savedGuide);
             if (answerExample != null && !answerExample.Same(current))
                 throw new Problem("The source, journal or result changed. Nothing learned.");
             if (approved == null) return current;
@@ -257,11 +271,13 @@ internal sealed partial class ReplayAppSurface
             bool Ready() => !stop.IsCancellationRequested && mark != 0 && !ControlWindow.Escape &&
                 ControlWindow.InputMark() == mark && ReplayTarget.AppFocus(source, ReplayTarget.Front) &&
                 ReplayTarget.SurfaceAt(source.Window, source.Pid, point) != 0;
-            if (!Ready() || edit.Current.IsPassword || edit.Current.IsOffscreen || edit.Current.BoundingRectangle != bounds ||
+            // The upstream windows may take longer to read than the target.
+            // Validate the final tab and range after that work, just before selection.
+            if (!Ready() || !input.Same(SearchInput.Read(plan, source, stop, input.Source, input.Index, input.History)) ||
+                !Ready() || edit.Current.IsPassword || edit.Current.IsOffscreen || edit.Current.BoundingRectangle != bounds ||
                 Geometry(source, out uint now) != client || dpi != now || !site.OnTab(root) ||
                 ReadText(provider.DocumentRange) != value ||
-                !IsMatch(provider.DocumentRange, range, value, current.offset, current.length) ||
-                !input.Same(SearchInput.Read(plan, source, stop, input.Source, input.Index)) || !Ready()) return null;
+                !IsMatch(provider.DocumentRange, range, value, current.offset, current.length) || !Ready()) return null;
 
             // Both calls affect selection or view only. Never type, replace,
             // copy or paste. A changed input mark cancels the optional reveal.

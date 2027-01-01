@@ -512,6 +512,38 @@ try {
                 (Invoke-ReplayMember $plan ChangeInput @([Enum]::Parse($kind,'Literal'),$folder)) -or
                 (Invoke-ReplayMember $linkedPlan ChangeInput @($explorer,$folder)) -or
                 (Invoke-ReplayMember $fresh ChangeInput @($explorer,$folder))) { throw 'Invalid source switch.' }
+
+            # Only the history uses the taught first/last order. The guide
+            # requires a unique whole cell, even after changing input.
+            $history = New-ReplayIdentity 4
+            $guide = Invoke-ReplayMember $plan UseAnswer @($history)
+            $guide = Invoke-ReplayMember $guide ChangeInput @($explorer,$folder)
+            if ($guide.GetType().GetField('History',$flags).GetValue($guide) -ne $history -or
+                (Invoke-ReplayMember $guide UseAnswer @((New-ReplayIdentity 5))) -or
+                (Invoke-ReplayMember $guide ChangeInput @($explorer,(New-ReplayIdentity 4))) -or
+                (Invoke-ReplayMember $plan UseAnswer @((New-ReplayIdentity 1))) -or
+                (Invoke-ReplayMember $plan UseAnswer @($index)) -or (Invoke-ReplayMember $fresh UseAnswer @($history))) {
+                throw 'Lookup lost an editor or allowed a cycle.'
+            }
+            $review = Invoke-ReplayMember $guide ReviewHistory
+            if (!(Invoke-ReplayMember $review get_DestinationLast) -or
+                (Invoke-ReplayMember $review ReviewHistory) -or
+                (Invoke-ReplayMember $review LinkedRecord @($otherText,'036')).Item1 -cne 'A-5' -or
+                !(Invoke-ReplayMember $review UseAnswer @($history))) { throw 'Returning to history lost a lesson.' }
+            foreach ($pair in 'picked up | Collected'," Collected`tpicked up ",'Collected; picked up') {
+                $text = "not picked up | ignored`r`nPicked up | other`n$pair`rpicked up today | not exact"
+                $def = Invoke-ReplayMember $guide Definition @($text,'picked up')
+                if ($def.Item3 -ne 3 -or $text.Substring($def.Item1,$def.Item2) -cne 'Collected' -or
+                    (Invoke-ReplayMember $guide Definition @($text,'missing')).Item2 -ne 0) { throw 'Wrong guide entry.' }
+            }
+            foreach ($bad in "A|x`nB|x",'x|x','x | ','x|y|z',('x|' + ('a' * 97))) {
+                try { [void](Invoke-ReplayMember $guide Definition @($bad,'x')) }
+                catch {
+                    if ($_.Exception.GetBaseException().GetType().FullName -ceq 'ReflexCore.Studio.ReplayAppSurface+Document+Problem') { continue }
+                    throw
+                }
+                throw 'Ambiguous or malformed guide produced a selection.'
+            }
         }
         if ($picked.Version -ne 3 -or $picked.Rules -ne $rule -or (Invoke-ReplayMember $fresh ChoiceCurrent @($dir)) -or
             (Invoke-ReplayMember $learnedAnswer OffersAnswer @($shipment,'TX-9',2,0))) {

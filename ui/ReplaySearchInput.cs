@@ -12,7 +12,7 @@ namespace ReflexCore.Studio;
 
 internal sealed partial class ReplayAppSurface
 {
-    // A repeat keeps just the three UI identities and the learned plan.
+    // A repeat keeps just the UI identities and the learned plan.
     // No original term, document, range or approval can flow into a repeat.
     internal sealed class SearchSite
     {
@@ -34,6 +34,7 @@ internal sealed partial class ReplayAppSurface
                 throw new Document.Problem("A window, tab or control changed. Choose the windows again.");
         }
 
+        internal VisionWindowSource Window => window;
         internal bool In(VisionWindowSource target) => window.SameWindow(target);
         internal bool Same(SearchSite other) => other != null && In(other.window) && content.SameWindow(other.content) &&
             view == other.view && control.SequenceEqual(other.control) && tab.SequenceEqual(other.tab);
@@ -42,21 +43,28 @@ internal sealed partial class ReplayAppSurface
 
     internal sealed class RepeatSearch
     {
-        readonly Stopwatch age = Stopwatch.StartNew();
+        readonly Stopwatch age;
         internal readonly ReplayTextPlan Plan;
-        internal readonly SearchSite Source, Index, Destination;
+        internal readonly SearchSite Source, Index, History, Destination, SavedGuide;
         internal readonly string Summary, Route;
         internal bool PickingDestination => Destination == null;
         internal bool CanChangeInput => Source != null && Index != null && Destination != null && Plan.Request.Trace;
+        internal readonly bool CanUseAnswer, OrderPending;
 
-        internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary)
+        internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary,
+            bool found, Stopwatch started = null, SearchSite savedGuide = null)
         {
             if (plan.Request.Term != null || plan.Request.Source == null || plan.Teaching)
                 throw new ArgumentException("Only a live source can be checked again.");
             Plan = plan;
             Source = input.Source;
             Index = input.Index;
+            History = input.History;
             Destination = destination;
+            SavedGuide = savedGuide;
+            OrderPending = input.OrderPending;
+            CanUseAnswer = found && plan.CanUseAnswer;
+            age = started ?? Stopwatch.StartNew();
             Summary = summary;
             Route = input.Route(plan);
         }
@@ -67,6 +75,7 @@ internal sealed partial class ReplayAppSurface
         {
             if (!plan.Request.Trace || !plan.LearnedLink || !source.In(plan.Request.Source) ||
                 !index.In(plan.Request.Through)) throw new ArgumentException("Expected a live link.");
+            age = Stopwatch.StartNew();
             Plan = plan;
             Source = source;
             Index = index;
@@ -77,24 +86,39 @@ internal sealed partial class ReplayAppSurface
         internal bool Fits(VisionWindowSource target) => age.ElapsedMilliseconds < 60000 && (Destination ?? Index).In(target);
 
         internal bool CanRead(VisionWindowSource target) => !PickingDestination ? Fits(target) :
-            age.ElapsedMilliseconds < 60000 && target != null && !Source.In(target) && !Index.In(target);
+            age.ElapsedMilliseconds < 60000 && target != null && !Source.In(target) && !Index.In(target) &&
+            History?.In(target) != true;
 
-        // The new input has no previously observed control. The worker must
-        // resolve it afresh, with both document sites and the old deadline.
-        RepeatSearch(RepeatSearch previous, ReplayTextPlan plan)
+        // Keep the original deadline. Only the newly chosen window lacks a
+        // bound control and must be resolved afresh by the UIA worker.
+        RepeatSearch(RepeatSearch previous, ReplayTextPlan plan, SearchSite source, SearchSite history,
+            SearchSite destination, SearchSite savedGuide = null)
         {
             age = previous.age;
             Plan = plan;
+            Source = source;
             Index = previous.Index;
-            Destination = previous.Destination;
+            History = history;
+            Destination = destination;
+            SavedGuide = savedGuide;
+        }
+
+        internal RepeatSearch ReviewHistory(VisionWindowSource target) =>
+            OrderPending && Fits(target) ? new RepeatSearch(this, Plan.ReviewHistory(), Source, null, History, Destination) : null;
+
+        internal RepeatSearch UseAnswer(VisionWindowSource target)
+        {
+            if (!CanUseAnswer || !Fits(target)) return null;
+            var plan = Plan.UseAnswer(target);
+            return plan == null ? null : new RepeatSearch(this, plan, Source, Destination, SavedGuide);
         }
 
         internal RepeatSearch ChangeInput(ReplayTextRequest.Input kind, VisionWindowSource picked,
             VisionWindowSource target)
         {
-            if (!CanChangeInput || !Fits(target) || Destination.In(picked)) return null;
+            if (!CanChangeInput || !Fits(target) || Destination.In(picked) || SavedGuide?.In(picked) == true) return null;
             var plan = Plan.ChangeInput(kind, picked);
-            return plan == null ? null : new RepeatSearch(this, plan);
+            return plan == null ? null : new RepeatSearch(this, plan, null, History, Destination, SavedGuide);
         }
     }
 
@@ -103,10 +127,11 @@ internal sealed partial class ReplayAppSurface
     internal sealed partial class SearchInput
     {
         internal readonly string Value;
-        internal readonly SearchSite Source, Index;
+        internal readonly SearchSite Source, Index, History;
         readonly SearchInput origin;
-        readonly byte[] fingerprint;
-        readonly int matches, line;
+        readonly byte[] fingerprint, historyFingerprint;
+        readonly int matches, line, historyLine;
+        internal bool OrderPending => History != null && Value == null;
 
         SearchInput(string value, SearchSite source = null) { Value = value; Source = source; }
 
@@ -120,6 +145,14 @@ internal sealed partial class ReplayAppSurface
             this.line = line;
         }
 
+        SearchInput(SearchInput record, SearchSite history, string text, string answer, int atLine)
+            : this(answer, record.Index, record.fingerprint, record.origin, record.matches, record.line)
+        {
+            History = history;
+            historyFingerprint = Document.Fingerprint(text);
+            historyLine = atLine;
+        }
+
         internal string Route(ReplayTextPlan plan)
         {
             int n = (origin ?? this).Value.Length;
@@ -131,6 +164,9 @@ internal sealed partial class ReplayAppSurface
                 _ => origin == null ? "Document" : "Query"
             };
             if (origin == null) return Source == null ? start : start + " → Editor";
+            if (OrderPending) return $"{start} → {plan.Choice.Field} · line {line} → choose a history record";
+            if (History != null)
+                return $"{start} → {plan.Choice.Field} · line {line} → answer · line {historyLine} → guide";
             if (plan.LearnedLink) return $"{start} → learned lookup · line {line} → exact {plan.Choice.Field} key";
             return $"{start} → {(plan.Last ? "last" : "first")} of {matches} · line {line} → exact {plan.Choice.Field} key";
         }
@@ -142,10 +178,12 @@ internal sealed partial class ReplayAppSurface
             other.item != null && item.SequenceEqual(other.item) && fingerprint.SequenceEqual(other.fingerprint));
         internal bool SameOrigin(SearchInput other) => other != null &&
             (Source == null ? other.Source == null : Source.Same(other.Source)) &&
-            (Index == null ? other.Index == null : Index.Same(other.Index) && fingerprint.SequenceEqual(other.fingerprint));
+            (Index == null ? other.Index == null : Index.Same(other.Index) && fingerprint.SequenceEqual(other.fingerprint)) &&
+            (History == null ? other.History == null : History.Same(other.History) &&
+                historyFingerprint.SequenceEqual(other.historyFingerprint));
 
         internal static SearchInput Read(ReplayTextPlan plan, VisionWindowSource destination, CancellationToken stop,
-            SearchSite sourceSite, SearchSite indexSite)
+            SearchSite sourceSite, SearchSite indexSite, SearchSite historySite)
         {
             var request = plan.Request;
             if (!request.Trace) return ReadSource(request, destination, sourceSite);
@@ -155,6 +193,26 @@ internal sealed partial class ReplayAppSurface
             if (index == null || index.SameWindow(destination) || index.SameWindow(request.Source))
                 throw new Document.Problem("Choose a separate lookup document and destination.");
             var origin = ReadSource(request, destination, sourceSite);
+            var record = ReadRecord(plan, origin, index, field, indexSite, stop);
+            var history = plan.History;
+            if (history == null) return record;
+            if (history.SameWindow(destination))
+                throw new Document.Problem("Choose a separate editor for the guide.");
+            stop.ThrowIfCancellationRequested();
+            var (root, edit, provider) = Document.Editor(history, Geometry(history, out _));
+            var site = new SearchSite(history, edit, root, historySite);
+            var text = Document.ReadText(provider.DocumentRange);
+            var (count, at, line) = plan.LocateReference(text, record.Value);
+            if (count == 0) throw new Document.Problem("No matching record in the history. Nothing selected.");
+            // No value may reach the guide until the user teaches an order.
+            if (plan.NeedsOrder(count)) return new SearchInput(record, site, text, null, 0);
+            var answer = plan.ResultRange(text, record.Value, count, at);
+            return new SearchInput(record, site, text, text.Substring(answer.Start, answer.Length), line);
+        }
+
+        static SearchInput ReadRecord(ReplayTextPlan plan, SearchInput origin, VisionWindowSource index,
+            ReplayField field, SearchSite indexSite, CancellationToken stop)
+        {
             stop.ThrowIfCancellationRequested();
             var client = Geometry(index, out _);
             var (root, edit, provider) = Document.Editor(index, client);

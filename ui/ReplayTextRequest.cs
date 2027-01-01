@@ -128,18 +128,29 @@ internal sealed partial class ReplayTextPlan
     readonly bool? matchCase, whole;
     readonly long[] evidence;
     internal readonly ReplayMatchChoice Choice;
+    // This window belongs to the current request, never to the saved lesson.
+    internal readonly VisionWindowSource History;
+    internal bool CanUseAnswer => Answer != ReplayAnswer.None && History == null &&
+        Request.Source != null && Request.Through != null;
     internal bool TeachingField => Request.TeachLink || Request.Destination == ReplayTextRequest.Target.TeachField;
     internal bool Teaching => TeachingField || Request.Destination == ReplayTextRequest.Target.Teach;
     internal bool CountOnly => Request.Destination == ReplayTextRequest.Target.Count;
     internal bool Last => Request.Destination == ReplayTextRequest.Target.Last ||
         (Request.Destination == ReplayTextRequest.Target.Preferred || Request.Trace) && Choice?.Last == true;
 
-    internal ReplayTextPlan(ReplayTextRequest request, bool? matchCase, bool? whole, long[] evidence, ReplayMatchChoice choice = null)
-    { Request = request; this.matchCase = matchCase; this.whole = whole; this.evidence = evidence; Choice = choice; }
+    internal ReplayTextPlan(ReplayTextRequest request, bool? matchCase, bool? whole, long[] evidence,
+        ReplayMatchChoice choice = null, VisionWindowSource history = null)
+    { Request = request; this.matchCase = matchCase; this.whole = whole; this.evidence = evidence; Choice = choice; History = history; }
 
-    internal ReplayTextPlan WithChoice(ReplayMatchChoice choice) => new(Request, matchCase, whole, evidence, choice);
+    internal ReplayTextPlan WithChoice(ReplayMatchChoice choice) => new(Request, matchCase, whole, evidence, choice, History);
     internal ReplayTextPlan Follow(VisionWindowSource journal, ReplayMatchChoice saved) =>
         new(Request.Follow(journal), matchCase, whole, evidence, saved);
+
+    internal ReplayTextPlan UseAnswer(VisionWindowSource history) =>
+        CanUseAnswer && history != null && !history.SameWindow(Request.Source) && !history.SameWindow(Request.Through) ?
+            new(Request, matchCase, whole, evidence, Choice, history) : null;
+
+    internal ReplayTextPlan ReviewHistory() => History == null ? null : new(Request, matchCase, whole, evidence, Choice);
 
     // Keep the learned lookup and its exact journal. Only the live input
     // changes. A literal or a demonstration must start a separate request.
@@ -147,9 +158,9 @@ internal sealed partial class ReplayTextPlan
     {
         if (!Request.Trace || Request.Source == null || Request.Through == null || picked == null ||
             picked.SameWindow(Request.Source) || picked.SameWindow(Request.Through) ||
-            kind == ReplayTextRequest.Input.Literal) return null;
+            picked.SameWindow(History) || kind == ReplayTextRequest.Input.Literal) return null;
         var request = ReplayTextRequest.LiveLink(kind, false).Bind(picked).Bind(Request.Through);
-        return new ReplayTextPlan(request, matchCase, whole, evidence, Choice);
+        return new ReplayTextPlan(request, matchCase, whole, evidence, Choice, History);
     }
 
     internal bool ChoiceCurrent(string folder) => !Request.UsesChoice || Choice != null &&
@@ -206,10 +217,15 @@ internal sealed partial class ReplayTextPlan
             if (count++ == 0 || last) offset = at;
             i = end;
         }
+        return (count, offset, LineAt(text, offset));
+    }
+
+    static int LineAt(string text, int offset)
+    {
         int line = offset < 0 ? 0 : 1;
         for (int i = 0; i < offset; i++)
             if (text[i] == '\r' || text[i] == '\n' && (i == 0 || text[i - 1] != '\r')) line++;
-        return (count, offset, line);
+        return line;
     }
 
     internal string Description
@@ -225,7 +241,8 @@ internal sealed partial class ReplayTextPlan
                 string rule = LearnedLink ? ReplayLink.Describe(EffectiveRules) :
                     $"{(Last ? "Last" : "First")} · Whole word {flag(whole)}";
                 string record = Answer == ReplayAnswer.None ? direction : $" · {Answer} record → answer";
-                return $"Lookup · {rule} · Case {flag(matchCase)}   →   Exact key{record}";
+                return $"Lookup · {rule} · Case {flag(matchCase)}   →   Exact key{record}" +
+                    (History == null ? "" : " → unique guide entry");
             }
             return $"{source} · Match case {flag(matchCase)} · Whole word {flag(whole)}{direction}";
         }

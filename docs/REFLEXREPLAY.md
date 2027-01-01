@@ -40,6 +40,14 @@ After you teach or reveal an answer, use **New source…** next to **Check again
 
 The menu is available for one minute. **Done**, a change of task or an expired request closes it. If you change a document tab, start a fresh request from **Tasks**. Your saved lesson is still available.
 
+### Use an answer in a guide
+
+Suppose your shipment history says `picked up`. A separate guide explains what that means for the customer. Once you have [taught the answer](#show-the-answer-beside-a-key), use **Look up answer…** on a live lookup. Choose the guide in another editor. You can do this before highlighting the status. Review the line numbers and choose **Show explanation** to select only the explanation.
+
+Use one pair per line, such as `picked up | Collected by recipient`. A tab or semicolon also works. The exact status can appear on either side. Capitalization matters. Replay needs one matching cell and one plain explanation of up to 96 characters. An ambiguous entry gives no selection.
+
+If a new input turns up several records after a single example, choose **Review history → Teach order**. Drag across the first or last answer, then choose **Continue to guide**. The order applies only to the history. **Check again** reads all four windows for a new preview. After one minute, choose the windows again. [Try the four-window exercise](../tests/replay_apps/README.md#interpret-the-answer-in-a-guide).
+
 ### Teach a link by showing one record
 
 Open Calculator and two text editors. In Tasks, enter **Teach calculator link** or **Покажу связь с калькулятором** and pick the journal. After **Ready**, drag over the reference code on the payment line you would use. For example, with 144 on the display and a line containing **144 | Batch TX-9**, select only **TX-9**. Choose **Follow link**, then the other editor. Review the proposed line and select **Show match**. Change the amount and use **Check again** to try another payment.

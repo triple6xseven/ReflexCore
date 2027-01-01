@@ -47,6 +47,9 @@ internal sealed class ReplayAppPreview
     internal bool Fits(ReplayAppLesson lesson, VisionWindowSource source) =>
         (Document != null || ReferenceEquals(lesson, Lesson)) && Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
 
+    internal ReplayAppSurface.RepeatSearch UseAnswer(VisionWindowSource source) =>
+        Fits(null, source) ? Document?.Repeat(age)?.UseAnswer(source) : null;
+
     internal bool Current(ReplayAppMemory memory)
     {
         if (Document != null) return Document.Plan.Current(memory);
