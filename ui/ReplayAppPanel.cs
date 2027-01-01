@@ -61,7 +61,11 @@ public sealed partial class StudioWindow
             DockPanel lessonPicker;
             readonly TextBlock windowHint = Detail("Select an app window…", 13);
             Button teachApp, teachPair, teachTabEdge, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
-            Button extendApp, cancelDocument;
+            Button extendApp, cancelDocument, teachMatch, forgetMatch;
+            DockPanel matchRow;
+            readonly TextBlock matchDetail = Detail("", 12);
+            ReplayMatchChoice matchChoice;
+            ReplayMatchStore matchStore;
             ReplayAppStart appStart;
             ReplayLocalFile<ReplayAppMemory> appStore, navigationStore;
             ReplayAppPreview appPreview;
@@ -121,7 +125,11 @@ public sealed partial class StudioWindow
                 rememberPosition.ToolTip = "Arrange this window first. Other windows keep their own size and monitor.";
                 teachTabEdge = desk.Button("Teach tab position", () => RunApp(ReplayAppMode.TeachTabEdge));
                 teachTabEdge.ToolTip = "Click the leftmost or rightmost tab. The other app can use different names and have more tabs.";
-                Space(appPane, Row(Detail("By position"), teachTabEdge, rememberPosition), 8);
+                teachMatch = desk.Button("Teach match", () => RunApp(ReplayAppMode.Teach, ReplayTextRequest.Demonstration));
+                teachMatch.ToolTip = "After Ready, drag over the first or last copy of a repeated word in the editor. Only the direction is saved.";
+                Space(appPane, Row(Detail("By position"), teachMatch, teachTabEdge, rememberPosition), 8);
+                forgetMatch = desk.Button("Forget match", ForgetMatch);
+                Space(appPane, matchRow = Row(matchDetail, forgetMatch), 4);
 
                 var card = new StackPanel { Margin = new Thickness(14) };
                 card.Children.Add(cardTitle);
@@ -214,6 +222,26 @@ public sealed partial class StudioWindow
 
             void OpenApps() => OpenAppList(false);
 
+            void LoadMatch()
+            {
+                matchStore = new ReplayMatchStore(desk.choiceFolder);
+                try { matchChoice = matchStore.Load(); }
+                catch (Exception) { matchChoice = null; }
+            }
+
+            void ForgetMatch()
+            {
+                if (!desk.CanSwitch || !appReady || matchChoice?.Last == null) return;
+                ClearAppPreview();
+                try
+                {
+                    matchChoice = matchStore.Change(matchChoice, null);
+                    appStatus.Text = "Forgot the match preference. Search options are unchanged.";
+                }
+                catch (Exception) { LoadMatch(); appStatus.Text = "Preference changed or unavailable. Refresh and try again."; }
+                RefreshApps();
+            }
+
             void CancelAppRequest()
             {
                 if (!suggestOnPick) return;
@@ -243,6 +271,7 @@ public sealed partial class StudioWindow
                     appWindow.SelectedItem = suggest ? null : open.FirstOrDefault(w => w.SameWindow(previous));
                     appStore = ReplayAppStore.For(desk.choiceFolder, false);
                     navigationStore = ReplayAppStore.For(desk.choiceFolder, true);
+                    LoadMatch();
                     SetSkills(appStore.Load().Lessons.Concat(navigationStore.Load().Lessons).ToArray(), SelectedSkill);
                     appReady = true;
                     appStatus.Text = open.Count == 0 ? "Open an app and refresh the list." :
@@ -292,6 +321,10 @@ public sealed partial class StudioWindow
                 windowHint.Visibility = SelectedApp == null ? Visibility.Visible : Visibility.Collapsed;
                 refreshApp.IsEnabled = idle;
                 teachApp.IsEnabled = teachPair.IsEnabled = teachTabEdge.IsEnabled = rememberPosition.IsEnabled = selected;
+                teachMatch.IsEnabled = selected && matchChoice != null;
+                forgetMatch.IsEnabled = idle && appReady && matchChoice?.Last != null;
+                matchRow.Visibility = matchChoice?.Last != null ? Visibility.Visible : Visibility.Collapsed;
+                matchDetail.Text = matchChoice?.Last != null ? $"{matchChoice.Description} · Try Show “RETRY” in Tasks." : "";
                 stopApp.IsEnabled = desk.UsingApp;
                 var skill = SelectedSkill;
                 appSkills.IsEnabled = forgetApp.IsEnabled = idle && appReady && skill != null;
@@ -318,7 +351,8 @@ public sealed partial class StudioWindow
                     appPreview?.Plan?.FollowUp != null ? "Apply both" :
                     appPreview?.Restore == null ? "Apply once" : "Undo move";
                 appCounts.Text = document != null ? document.Plan.Description :
-                    skill == null ? "No lessons yet. Teach one action to start." :
+                    skill == null ? matchChoice?.Last != null ? "Add Match case or Whole word with Teach one action." :
+                        "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +
                     (skill.SuggestedVerifications == 0 ? "" : $"  ·  {skill.SuggestedVerifications} from suggestions");
             }
@@ -390,8 +424,10 @@ public sealed partial class StudioWindow
                             textPlan = text.Compose(memory);
                             if (textPlan == null)
                             { appStatus.Text = "Your search lessons disagree. Review Match case and Whole word before searching."; RefreshApps(); return; }
+                            if (text.UsesChoice) textPlan = textPlan.WithChoice(matchStore.Load());
                         }
-                        else if (!preview.Fits(skill, SelectedApp) || !preview.Current(memory))
+                        else if (!preview.Fits(skill, SelectedApp) || !preview.Current(memory) ||
+                            !preview.Document.Plan.ChoiceCurrent(desk.choiceFolder))
                         { appStatus.Text = "The search preview or its lessons changed. Request it again."; RefreshApps(); return; }
                     }
                     catch (Exception) { appStatus.Text = "Could not read the search lessons."; RefreshApps(); return; }
@@ -426,6 +462,16 @@ public sealed partial class StudioWindow
             {
                 if (run.ReadingDocument)
                 {
+                    if (run.Learned && run.DocumentPlan.Teaching)
+                    {
+                        try
+                        {
+                            if (!run.DocumentPlan.Current(appStore.Load())) return "Search options changed. No preference saved.";
+                            matchChoice = matchStore.Change(run.DocumentPlan.Choice, run.Desired);
+                            return $"Learned · {matchChoice.Description}. Try Show “RETRY” in Tasks. No text saved.";
+                        }
+                        catch (Exception) { LoadMatch(); return "Could not save this match preference. Try again."; }
+                    }
                     OfferAppPreview(run.Preview);
                     return run.Status;
                 }

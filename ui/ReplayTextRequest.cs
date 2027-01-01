@@ -5,14 +5,20 @@ using System.Linq;
 namespace ReflexCore.Studio;
 
 // A quoted, literal search is a one-off request. Neither it nor the document
-// belongs in the lesson store. Only the two search preferences transfer.
+// belongs in the lesson store. Only filters and match direction transfer.
 internal sealed class ReplayTextRequest
 {
-    internal enum Target { Count, First, Last }
+    internal enum Target { Count, First, Last, Preferred, Teach }
     internal readonly Target Destination;
     internal readonly string Term;
 
     ReplayTextRequest(Target destination, string term) { Destination = destination; Term = term; }
+    internal static ReplayTextRequest Demonstration => new(Target.Teach, null);
+    internal bool UsesChoice => Destination is Target.Teach or Target.Preferred;
+
+    internal static bool Literal(string term) => term?.Length is >= 1 and <= 96 && term.Trim() == term &&
+        !term.Any(c => c is '"' or '«' or '»' or '“' or '”' || char.IsControl(c) || char.IsSurrogate(c) ||
+            char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     internal static ReplayTextRequest Parse(string text)
     {
@@ -24,16 +30,14 @@ internal sealed class ReplayTextRequest
         Target? goal = text.Substring(0, open - 1).ToLowerInvariant() switch
         {
             "count" or "count matches" or "посчитай" or "сколько раз" => Target.Count,
+            "show" or "find" or "покажи" or "найди" => Target.Preferred,
             "show first" or "find first" or "покажи первое" or "найди первое" => Target.First,
             "show last" or "find last" or "покажи последнее" or "найди последнее" => Target.Last,
             _ => null
         };
         if (goal == null) return null;
         var term = text.Substring(open + 1, text.Length - open - 2);
-        if (term.Trim() != term || term.Any(c => c is '"' or '«' or '»' or '“' or '”' ||
-            char.IsControl(c) || char.IsSurrogate(c) || char.GetUnicodeCategory(c) is
-                UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)) return null;
-        return new ReplayTextRequest(goal.Value, term);
+        return Literal(term) ? new ReplayTextRequest(goal.Value, term) : null;
     }
 
     internal ReplayTextPlan Compose(ReplayAppMemory memory)
@@ -67,11 +71,18 @@ internal sealed class ReplayTextPlan
     internal readonly ReplayTextRequest Request;
     readonly bool? matchCase, whole;
     readonly long[] evidence;
+    internal readonly ReplayMatchChoice Choice;
+    internal bool Teaching => Request.Destination == ReplayTextRequest.Target.Teach;
     internal bool CountOnly => Request.Destination == ReplayTextRequest.Target.Count;
-    internal bool Last => Request.Destination == ReplayTextRequest.Target.Last;
+    internal bool Last => Request.Destination == ReplayTextRequest.Target.Last ||
+        Request.Destination == ReplayTextRequest.Target.Preferred && Choice?.Last == true;
 
-    internal ReplayTextPlan(ReplayTextRequest request, bool? matchCase, bool? whole, long[] evidence)
-    { Request = request; this.matchCase = matchCase; this.whole = whole; this.evidence = evidence; }
+    internal ReplayTextPlan(ReplayTextRequest request, bool? matchCase, bool? whole, long[] evidence, ReplayMatchChoice choice = null)
+    { Request = request; this.matchCase = matchCase; this.whole = whole; this.evidence = evidence; Choice = choice; }
+
+    internal ReplayTextPlan WithChoice(ReplayMatchChoice choice) => new(Request, matchCase, whole, evidence, choice);
+    internal bool ChoiceCurrent(string folder) => !Request.UsesChoice || Choice != null &&
+        Choice.Same(new ReplayMatchStore(folder).Load());
 
     internal bool Current(ReplayAppMemory memory)
     {
@@ -85,9 +96,23 @@ internal sealed class ReplayTextPlan
 
     // Count non-overlapping literal matches. A rejected fragment must not
     // consume the start of a later whole word.
-    internal (int Count, int Offset, int Line) Locate(string text)
+    internal (int Count, int Offset, int Line) Locate(string text) => Search(text, Request.Term, Last);
+
+    // Infer only an unambiguous edge. The demonstrated word never becomes
+    // the next query, and a single occurrence cannot teach a preference.
+    internal bool? DirectionOf(string text, int start, int length)
     {
-        var term = Request.Term;
+        if (start < 0 || length is < 1 or > 96 || start > text.Length - length) return null;
+        var term = text.Substring(start, length);
+        if (!ReplayTextRequest.Literal(term)) return null;
+        var first = Search(text, term, false);
+        if (first.Count < 2) return null;
+        if (first.Offset == start) return false;
+        return Search(text, term, true).Offset == start ? true : null;
+    }
+
+    (int Count, int Offset, int Line) Search(string text, string term, bool last)
+    {
         int count = 0, offset = -1;
         var comparison = matchCase == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         for (int i = 0; i <= text.Length - term.Length;)
@@ -97,7 +122,7 @@ internal sealed class ReplayTextPlan
             int end = at + term.Length;
             if (whole == true && (at > 0 && Word(text[at - 1]) || end < text.Length && Word(text[end])))
             { i = at + 1; continue; }
-            if (count++ == 0 || Last) offset = at;
+            if (count++ == 0 || last) offset = at;
             i = end;
         }
         int line = offset < 0 ? 0 : 1;
@@ -112,7 +137,9 @@ internal sealed class ReplayTextPlan
         {
             string flag(bool? value) => value == null ? "off (default)" : value.Value ? "on" : "off";
             string source = evidence.Length == 0 ? "Literal search" : "From your lessons";
-            return $"{source} · Match case {flag(matchCase)} · Whole word {flag(whole)}";
+            string direction = Request.Destination != ReplayTextRequest.Target.Preferred ? "" :
+                Choice?.Last == null ? " · First by default" : Last ? " · Learned last" : " · Learned first";
+            return $"{source} · Match case {flag(matchCase)} · Whole word {flag(whole)}{direction}";
         }
     }
 }

@@ -106,10 +106,19 @@ internal sealed partial class ReplayTarget : IDisposable
         return hash == 0 ? 1 : hash;
     }
 
-    internal ReplayStep Sample(ReplayOp op, int at, int wheel, bool appGesture = false, VisionWindowSource tabContent = null)
+    [DllImport("user32.dll")] static extern uint GetMessagePos();
+
+    internal ReplayStep Sample(ReplayOp op, int at, int wheel, bool appGesture = false, VisionWindowSource tabContent = null,
+        bool queuedPoint = false)
     {
         using var dpi = new Physical();
-        if (!(appGesture ? AppFocus(source, Front) : Foreground) || !Measure(true) || !GetCursorPos(out var p)) return null;
+        // A short drag can finish before the UI thread samples its press.
+        // For this lesson use each input message's original screen point.
+        var packed = queuedPoint ? GetMessagePos() : 0;
+        if (!(appGesture ? AppFocus(source, Front) : Foreground) || !Measure(true)) return null;
+        Point p;
+        if (queuedPoint) p = new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
+        else if (!GetCursorPos(out p)) return null;
         int x = p.X - origin.X, y = p.Y - origin.Y;
         if ((uint)x >= Width || (uint)y >= Height) return null;
         int control = appGesture ? SurfaceAt(Window, process.Id, p, tabContent) : Surface(p);

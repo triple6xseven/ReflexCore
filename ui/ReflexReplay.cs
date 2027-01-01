@@ -447,7 +447,7 @@ public sealed partial class StudioWindow
                 {
                     var op = buttons == 0x400 ? ReplayOp.Wheel : buttons == 2 ? ReplayOp.Release : ReplayOp.Press;
                     var gesture = target.Sample(op, (int)clock.ElapsedMilliseconds, wheel, appGesture: true,
-                        tabContent: appRun.TabContent);
+                        tabContent: appRun.TabContent, queuedPoint: appRun.ReadingDocument);
                     if (appRun.Demonstrate(gesture, buttons))
                         Finish(appRun.Status);
                 }

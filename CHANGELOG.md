@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Teach Replay which match to show](docs/REFLEXREPLAY.md#teach-which-match-to-show)**. Demonstrate a first or last selection in one document and reuse the preference with another query. Override it once, correct it by example or forget it on this PC.
+
 - **[Find a match in an open editor](docs/REFLEXREPLAY.md#search-an-open-document)** in the Replay draft. A single request combines independently taught search settings. Check the match count and line before letting Replay select and reveal the result. It checks the selection and text again.
 
 - **[Ask Replay for an app skill](tests/replay_apps/README.md#ask-for-a-suggestion)** from Overview or Tasks. Type **Suggest an app skill**, choose a window and review the proposed change. Closing the picker without a selection cancels the request. Applying still takes a separate click.

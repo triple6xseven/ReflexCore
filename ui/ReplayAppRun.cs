@@ -138,8 +138,10 @@ internal sealed class ReplayAppRun : IDisposable
         ReplayAppPlan.ResultCheck.For(permission?.Plan) : null;
     readonly ReplayAppPlan.ResultCheck recheck;
     readonly ReplayTextPlan textPlan;
-    ReplayAppSurface.Document firstDocument;
+    ReplayAppSurface.Document firstDocument, beforeSelection;
+    ReplayStep selectionEnd;
     internal bool ReadingDocument => textPlan != null;
+    internal ReplayTextPlan DocumentPlan => textPlan;
 
     static int providerBusy;
     internal static bool DispatchPending => Volatile.Read(ref providerBusy) == 2;
@@ -267,6 +269,7 @@ internal sealed class ReplayAppRun : IDisposable
     {
         if (!Teaching) return End("User input. Stopped.");
         if (buttons == 0) return false;
+        if (ReadingDocument) return DragSelection(step, buttons);
         if (before == null) return End("Wait for Ready before demonstrating.");
         if (buttons is not (1 or 2 or 3 or 0x400))
             return End("Show one plain click or scroll in one direction.");
@@ -375,7 +378,7 @@ internal sealed class ReplayAppRun : IDisposable
                 {
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                     deadline.CancelAfter(3200);
-                    if (!permission.Fits(Lesson, Source) ||
+                    if (!permission.Fits(Lesson, Source) || ReadingDocument && !textPlan.ChoiceCurrent(folder) ||
                         !permission.Current(ReplayAppStore.For(folder, Lesson?.IsNavigation == true).Load())) return null;
                     Interlocked.Exchange(ref attempted, 1);
                     if (ReadingDocument)
@@ -465,6 +468,24 @@ internal sealed class ReplayAppRun : IDisposable
         return true;
     }
 
+    bool DragSelection(ReplayStep step, int buttons)
+    {
+        if (beforeSelection == null) return End("Wait for Ready before selecting text.");
+        if (selectionEnd != null || !beforeSelection.Inside(step)) return End("Drag once inside the editor.");
+        if (buttons == 1 && down == null)
+        {
+            down = step;
+            return false;
+        }
+        if (buttons != 2 || down == null || down.Surface != step.Surface || step.Ms - down.Ms > 10000)
+            return End("Drag over a single word, then release the left mouse button.");
+        selectionEnd = step;
+        progressAt = lastGesture = step.Ms;
+        nextRead = step.Ms + 180;
+        Status = "Checking the selection and other matches…";
+        return false;
+    }
+
     bool CheckDocument(ReplayAppSurface.Document document, int now)
     {
         if (sent && !permission.Document.Same(document) || firstDocument != null &&
@@ -481,6 +502,26 @@ internal sealed class ReplayAppRun : IDisposable
             firstDocument = document;
             nextRead = now + (sent ? 450 : 180);
             return false;
+        }
+        if (textPlan.Teaching)
+        {
+            if (beforeSelection == null)
+            {
+                beforeSelection = document;
+                firstDocument = null;
+                progressAt = now;
+                Status = "Ready · Drag over the first or last occurrence of a repeated word.";
+                return false;
+            }
+            if (!beforeSelection.Same(document)) return End("The editor or text changed. No preference saved.");
+            if (beforeSelection.SameSelection(document)) return End("Show a different selection. No preference saved.");
+            if (document.Direction == null || firstDocument.Direction != document.Direction)
+                return End("Choose the first or last match of a repeated word. Single or middle matches teach nothing.");
+            if (!firstDocument.Demonstrated(down, selectionEnd) || !document.Demonstrated(down, selectionEnd))
+                return End("The drag did not line up with one highlighted word. Try a slower drag on a single line.");
+            Desired = document.Direction.Value;
+            Learned = true;
+            return true;
         }
         if (sent)
         {
@@ -499,7 +540,7 @@ internal sealed class ReplayAppRun : IDisposable
         if (!teaching && now > 30000) return End("Window check timed out. No retry.");
         if (started && mark != ControlWindow.InputMark())
             return End("Input changed. Result unknown. No retry.");
-        if (teaching && down != null && lastGesture < 0) return false;
+        if (teaching && (down != null || beforeSelection != null) && lastGesture < 0) return false;
         if (Mode == ReplayAppMode.Apply && !started)
         {
             if (permission?.Fits(Lesson, Source) != true) return End("Preview this window again.");

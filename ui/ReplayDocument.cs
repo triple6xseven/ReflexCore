@@ -18,7 +18,7 @@ internal sealed partial class ReplayAppSurface
     internal sealed class Document
     {
         const int Limit = 128 * 1024;
-        readonly int[] root, editor;
+        readonly int[] root, editor, tab;
         readonly uint dpi;
         readonly Rectangle client;
         readonly Rect bounds;
@@ -26,6 +26,8 @@ internal sealed partial class ReplayAppSurface
         readonly int count, offset, line, selectionStart = -1, selectionLength;
         internal readonly ReplayTextPlan Plan;
         internal readonly bool Selected, Visible;
+        internal readonly bool? Direction;
+        readonly Rect selectionBox;
         internal bool CanShow => count > 0 && !Plan.CountOnly && !(Selected && Visible);
         internal string Summary => count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
             $"{(Plan.Last ? "Last" : "First")} of {count} · line {line}";
@@ -94,18 +96,22 @@ internal sealed partial class ReplayAppSurface
             throw new Problem("Windows could not locate the exact text range. No selection sent.");
         }
 
-        Document(ReplayTextPlan plan, int[] rootId, int[] editorId, Rectangle client, uint dpi, Rect bounds,
+        Document(ReplayTextPlan plan, int[] rootId, int[] editorId, int[] selectedTab, Rectangle client, uint dpi, Rect bounds,
                  string value, TextPattern provider, TextPatternRange full)
         {
             Plan = plan;
             root = rootId;
             editor = editorId;
+            tab = selectedTab;
             this.client = client;
             this.dpi = dpi;
             this.bounds = bounds;
             digest = Fingerprint(value);
-            (count, offset, line) = plan.Locate(value);
-            if (count == 0 || plan.CountOnly) return;
+            if (!plan.Teaching)
+            {
+                (count, offset, line) = plan.Locate(value);
+                if (count == 0 || plan.CountOnly) return;
+            }
             if (provider.SupportedTextSelection == SupportedTextSelection.None)
                 throw new Problem("The editor does not support selecting a match. Try Count instead.");
             var selection = provider.GetSelection();
@@ -117,6 +123,17 @@ internal sealed partial class ReplayAppSurface
             if (selectionLength > value.Length - selectionStart ||
                 string.CompareOrdinal(value, selectionStart, selected, 0, selectionLength) != 0)
                 throw new Problem("The selection changed. Preview again.");
+            if (plan.Teaching)
+            {
+                Direction = plan.DirectionOf(value, selectionStart, selectionLength);
+                if (Direction.HasValue)
+                {
+                    var boxes = selection[0].GetBoundingRectangles().Where(r => !r.IsEmpty && r.Width > 0 &&
+                        r.Height > 0 && bounds.Contains(r)).Take(2).ToArray();
+                    if (boxes.Length == 1) selectionBox = boxes[0];
+                }
+                return;
+            }
             Selected = selectionStart == offset && selectionLength == plan.Request.Term.Length;
             Visible = Selected && selection[0].GetBoundingRectangles().Any(r => !r.IsEmpty && r.Width > 0 && r.Height > 0 &&
                 bounds.IntersectsWith(r));
@@ -124,10 +141,31 @@ internal sealed partial class ReplayAppSurface
 
         internal bool Same(Document other) => other != null && Plan == other.Plan && dpi == other.dpi &&
             client == other.client && bounds == other.bounds && root.SequenceEqual(other.root) &&
-            editor.SequenceEqual(other.editor) && digest.SequenceEqual(other.digest);
+            editor.SequenceEqual(other.editor) && tab.SequenceEqual(other.tab) && digest.SequenceEqual(other.digest);
 
         internal bool SameSelection(Document other) => other != null && selectionStart == other.selectionStart &&
             selectionLength == other.selectionLength;
+
+        internal bool Inside(ReplayStep step) => step != null && bounds.Contains(client.X + step.X, client.Y + step.Y);
+
+        internal bool Demonstrated(ReplayStep start, ReplayStep end)
+        {
+            if (!Direction.HasValue || selectionBox.Width <= 0 || !Inside(start) || !Inside(end)) return false;
+            double left = client.X + Math.Min(start.X, end.X), right = client.X + Math.Max(start.X, end.X);
+            double tolerance = Math.Min(16, 8 * dpi / 96d);
+            bool OnLine(int y) => client.Y + y >= selectionBox.Top - tolerance && client.Y + y <= selectionBox.Bottom + tolerance;
+            return right - left > 3 && OnLine(start.Y) && OnLine(end.Y) &&
+                Math.Abs(left - selectionBox.Left) <= tolerance && Math.Abs(right - selectionBox.Right) <= tolerance;
+        }
+
+        static int[] ActiveTab(AutomationElement root)
+        {
+            var tabs = root.FindAll(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
+                new PropertyCondition(SelectionItemPattern.IsSelectedProperty, true)));
+            if (tabs.Count > 1) throw new Problem("Choose an editor with one active tab.");
+            return tabs.Count == 0 ? Array.Empty<int>() : Identity(tabs[0]);
+        }
 
         internal static Document Read(VisionWindowSource source, ReplayTextPlan plan, CancellationToken stop,
                                       Document approved = null, uint mark = 0)
@@ -154,7 +192,7 @@ internal sealed partial class ReplayAppSurface
             var provider = (TextPattern)pattern;
             var full = provider.DocumentRange;
             var value = ReadText(full);
-            var current = new Document(plan, Identity(root), Identity(edit), client, dpi, bounds, value, provider, full);
+            var current = new Document(plan, Identity(root), Identity(edit), ActiveTab(root), client, dpi, bounds, value, provider, full);
             if (approved == null) return current;
             if (!approved.Same(current) || !approved.SameSelection(current) || !approved.CanShow || !current.CanShow) return null;
             var range = current.Resolve(full, value, stop);
@@ -163,7 +201,8 @@ internal sealed partial class ReplayAppSurface
                 ControlWindow.InputMark() == mark && ReplayTarget.AppFocus(source, ReplayTarget.Front) &&
                 ReplayTarget.SurfaceAt(source.Window, source.Pid, point) != 0;
             if (!Ready() || edit.Current.IsPassword || edit.Current.IsOffscreen || edit.Current.BoundingRectangle != bounds ||
-                Geometry(source, out uint now) != client || dpi != now || ReadText(provider.DocumentRange) != value ||
+                Geometry(source, out uint now) != client || dpi != now || !current.tab.SequenceEqual(ActiveTab(root)) ||
+                ReadText(provider.DocumentRange) != value ||
                 !IsMatch(provider.DocumentRange, range, value, current.offset, plan.Request.Term.Length) || !Ready()) return null;
 
             // Both calls affect selection or view only. Never type, replace,

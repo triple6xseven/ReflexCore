@@ -325,6 +325,26 @@ try {
         if ($null -ne (Compose-Search $request)) { throw 'Conflicting lessons silently combined.' }
         [void](Invoke-ReplayMember $lessons TeachPair @($case,$false,$word,$true,0))
         Check-Match (Compose-Search ($parse.Invoke($null, @('Count "[x]"')))) '[x] x [X]' 2 0 1
+        $auto = Compose-Search ($parse.Invoke($null, @('Show "RETRY"')))
+        $examples = 'fox fox fox'
+        if ($false -ne (Invoke-ReplayMember $auto DirectionOf @($examples,0,3)) -or
+            $true -ne (Invoke-ReplayMember $auto DirectionOf @($examples,8,3)) -or
+            $null -ne (Invoke-ReplayMember $auto DirectionOf @($examples,4,3)) -or
+            $null -ne (Invoke-ReplayMember $auto DirectionOf @($examples,1,2)) -or
+            $null -ne (Invoke-ReplayMember $auto DirectionOf @('unique',0,6))) { throw 'Ambiguous match lesson.' }
+        $pref = New-ReplayObject ReplayMatchStore @($dir)
+        $empty = Invoke-ReplayMember $pref Load
+        $lastChoice = Invoke-ReplayMember $pref Change @($empty,$true)
+        $reopen = New-ReplayObject ReplayMatchStore @($dir)
+        $lastPlan = Invoke-ReplayMember $auto WithChoice @((Invoke-ReplayMember $reopen Load))
+        Check-Match $lastPlan $text 3 ($text.LastIndexOf('Retry')) 4
+        if (!(Invoke-ReplayMember $lastPlan ChoiceCurrent @($dir))) { throw 'Direction did not survive reopen.' }
+        $newChoice = Invoke-ReplayMember $pref Change @($lastChoice,$false)
+        if ($newChoice.Examples -ne 1 -or (Invoke-ReplayMember $lastPlan ChoiceCurrent @($dir))) { throw 'Old direction survived.' }
+        Check-Match (Invoke-ReplayMember $auto WithChoice @($newChoice)) $text 3 0 1
+        Check-Match (Compose-Search $request) $text 3 ($text.LastIndexOf('Retry')) 4
+        $forgot = $pref.GetType().GetMethod('Change', $flags).Invoke($pref, @($newChoice.PSObject.BaseObject,$null))
+        if ($forgot.Examples -ne 0 -or $null -ne $forgot.Last) { throw 'Preference was not forgotten.' }
     }
 
     $probe = Join-Path $PSScriptRoot '../tests/replay_apps/Test-PreferenceTransfer.ps1'
@@ -336,7 +356,7 @@ finally {
     if ((Resolve-Path -LiteralPath $dir).ProviderPath -ieq (Join-Path $root $leaf) -and
         !((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         foreach ($name in 'replay-v1.bin','replay-v1.bin.previous','replay-apps-v1.bin','replay-apps-v1.bin.previous',
-                          'replay-navigation-v1.bin','replay-navigation-v1.bin.previous','sample.txt','export.txt') {
+                          'replay-navigation-v1.bin','replay-navigation-v1.bin.previous','replay-match-v1.bin','sample.txt','export.txt') {
             $item = Join-Path $dir $name
             if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
         }
