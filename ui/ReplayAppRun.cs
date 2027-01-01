@@ -70,8 +70,8 @@ internal sealed class ReplayAppPreview
         lesson?.Revision == Alongside.Lesson.Revision && lesson.SameGoal(Alongside.Lesson) &&
         Alongside.Fits(Alongside.Lesson, source);
 
-    internal ReplayAppSurface.RepeatSearch UseAnswer(VisionWindowSource source) =>
-        Fits(null, source) ? Document?.Repeat(age)?.UseAnswer(source) : null;
+    internal ReplayAppSurface.RepeatSearch NextDocument(VisionWindowSource source) =>
+        Fits(null, source) ? Document?.Repeat(age)?.NextDocument(source) : null;
 
     internal bool Current(ReplayAppMemory memory)
     {
@@ -694,7 +694,12 @@ internal sealed class ReplayAppRun : IDisposable
         {
             var failure = work.Exception?.GetBaseException();
             if ((ReadingDocument || Mode == ReplayAppMode.ReadCalculation) &&
-                failure is ReplayAppSurface.Document.Problem problem) return End(problem.Message);
+                failure is ReplayAppSurface.Document.Problem problem)
+            {
+                if (problem.CanCorrectInput && Mode == ReplayAppMode.Preview && !Attempted && now - began <= 3500)
+                    NextSearch = repeat?.CorrectInput(Source);
+                return End(problem.Message + (NextSearch == null ? "" : " Then use Check again."));
+            }
             if (Placement && !Attempted && failure is ReplayAppPosition.Problem issue) return End(issue.Message);
             if (Attempted)
                 return End(now - began > 3500 ? "The app timed out." :

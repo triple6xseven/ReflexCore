@@ -36,6 +36,7 @@ internal sealed partial class ReplayAppSurface
         internal bool NeedsOrder => Plan.NeedsOrder(count);
         internal bool CanShow => count > 0 && !Plan.CountOnly && !NeedsOrder && !(Selected && Visible);
         internal readonly bool CanTeachAnswer;
+        internal readonly int LinkLine;
         internal string RevealLabel => Plan.History != null ? "Show explanation" :
             Plan.Answer == ReplayAnswer.None ? "Show match" : "Show answer";
         internal string Summary => input.OrderPending ? "Which history record?" : Plan.History != null ?
@@ -46,7 +47,7 @@ internal sealed partial class ReplayAppSurface
             $"{(Plan.DestinationLast ? "Last" : "First")} of {count} · line {line}";
         internal string Route => input.Route(Plan);
         internal RepeatSearch Repeat(System.Diagnostics.Stopwatch started = null) => Plan.Request.Source == null ? null :
-            new RepeatSearch(Plan, input, destination, Summary, count > 0 && !NeedsOrder, started, savedGuide);
+            new RepeatSearch(Plan, input, destination, Summary, count > 0 && !NeedsOrder, started, savedGuide, LinkLine);
         internal RepeatSearch Follow(VisionWindowSource journal, ReplayMatchChoice saved) =>
             input.Source == null ? null : new RepeatSearch(Plan.Follow(journal, saved), input.Source, destination);
         internal RepeatSearch RecheckAnswer(ReplayMatchChoice saved) =>
@@ -60,7 +61,8 @@ internal sealed partial class ReplayAppSurface
 
         internal sealed class Problem : InvalidOperationException
         {
-            internal Problem(string hint) : base(hint) { }
+            internal readonly bool CanCorrectInput;
+            internal Problem(string hint, bool canCorrectInput = false) : base(hint) => CanCorrectInput = canCorrectInput;
         }
 
         static bool TextEditor(string name) =>
@@ -143,6 +145,7 @@ internal sealed partial class ReplayAppSurface
                 (count, offset, line) = plan.Request.Trace ? plan.LocateReference(value, input.Value) :
                     plan.LocateValue(value, input.Value);
                 if (count == 0 || plan.CountOnly) return;
+                LinkLine = plan.CalculationLinkLine(value, input.Value);
                 bool offered = plan.OffersAnswer(value, input.Value, count, offset);
                 CanTeachAnswer = !teachingAnswer && offered;
                 // A tie can only produce a demonstration. Keep the document

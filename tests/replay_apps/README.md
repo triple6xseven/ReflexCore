@@ -11,6 +11,40 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Follow a pack count
+
+Use three separate Notepad windows. Put the following lines in the journal, history and guide respectively. Use plain text. Prepare four empty files in a folder with the names below.
+
+```text
+amount 36 | Batch B-00
+Batch 501 | amount 19
+Batch B-43 | amount 36
+Batch Z-2 | amount 360
+amount 18 | Batch Q-75
+Batch QQ-0 | amount 180
+```
+
+```text
+new | B-43
+queued | Q-75
+skip | B-430
+отправлено сегодня | B-43
+ignored | B-43-1
+передан на склад | Q-75
+```
+
+```text
+new | Accepted
+отправлено сегодня | Dispatched today
+Warehouse received | передан на склад
+```
+
+1. In a fresh exercise, demonstrate **12 ÷ 2 = 6** as in [Transfer a Calculator operation](#transfer-a-calculator-operation). Save **÷ 2**.
+2. Select **Payment 36.txt** in Explorer. Use **Tasks → File Explorer**, choose the folder and journal, wait for **Ready**, then drag over **B-43** on line 3. Let Replay finish without changing focus. **Follow link** to the history. Use **Teach answer** and drag over **отправлено сегодня** on line 4 after **Ready**.
+3. Select **Invoice 72.txt**. Choose **Tasks → File number**, Explorer and the journal. Check the difference between the first numeric match on line 1 and **Follow Batch · line 3…**. Follow the latter into history, use **Look up answer…** with the guide, then **Show explanation**. Independently check for **Dispatched today**.
+4. Select **Payment 18 ref 36.txt** and click **Check again**. Expect no selection and no previous result action. Within the original minute, select **Payment 36.txt** and check again. Approve only the explanation. Expect **Warehouse received**.
+5. Try **Invoice 144.txt**. The journal has no 72. Check again with **Invoice 72.txt**, then switch to **Payment 36.txt** before approving. Expect a new preview and no selection sent.
+
 ## Transfer a Calculator operation
 
 Run **-ManualWindows** with a fresh scratch directory. Open two different Notepad windows. Use one as input with separate lines for **18**, **19** and **36**. In the other put **144** and **72** on successive lines. Select one file named **Packs 18.txt** in File Explorer. The file contents do not matter.

@@ -26,6 +26,17 @@ The picker can distinguish several windows of one process by position. For three
 
 If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
 
+### Follow a calculated amount
+
+Suppose two items make a pack. A file name gives the item count, a journal lists packs by batch and another document tracks shipments. Replay can use the number of packs to follow the batch into the shipment history.
+
+1. [Show the calculation](#reuse-a-calculation) with **12 ÷ 2 = 6**. Separately, teach Replay to take the batch from a matching journal row and the status from the last shipment record. [Example documents and gestures](../tests/replay_apps/README.md#follow-a-pack-count).
+2. Select **Invoice 72.txt** in Explorer. In Replay choose **Tasks → File number**, then the folder window and the journal. **Selected number** also works with a selection in another editor.
+3. If both journal rows contain **36**, an ordinary search may point to the first. **Follow Batch · line 3…** identifies the row from your lesson. Click it and choose the shipment history. The shortcut appears only when the remaining rules agree on the reference.
+4. Choose **Look up answer…** and the guide. Check the line numbers and choose **Show explanation**. Only this last step selects text. **Check again** reads the chain from the current input.
+
+If a repeat finds two numbers in a name or no matching journal record, change the input and click **Check again**. Replay keeps the original one-minute deadline. A changed tab requires a new window choice. Changing the value after preview requires a fresh review.
+
 ### Reuse a calculation
 
 For example, you know a pack contains four parts. You want to find the total in an open dispatch list when the number of packs changes.

@@ -573,6 +573,43 @@ try {
             # Only the history uses the taught first/last order. The guide
             # requires a unique whole cell, even after changing input.
             $history = New-ReplayIdentity 4
+            # Combine independent lessons. The numeric boundary applies only
+            # to the journal. Alphanumeric keys keep exact reference rules.
+            & {
+                $ops = Invoke-ReplayMember (New-ReplayObject ReplayCalculationStore @($dir)) Load
+                $make = $studio.GetType('ReflexCore.Studio.ReplayTextRequest',$true).GetMethod('Calculate',$flags)
+                $ask = $make.Invoke($null,@([Enum]::Parse($kind,'Selection'),$ops.PSObject.BaseObject))
+                $amount = Invoke-ReplayMember $ops Apply @('36')
+                $search = Compose-Search (Invoke-ReplayMember $ask Bind @($src))
+                $ready = Invoke-ReplayMember $search WithChoice @($picked)
+                $uncertain = Invoke-ReplayMember $search WithChoice @($one)
+                $journal = "Batch J-4 | amount 144`n144 | Batch TX-9`nBatch J-8 | amount 1440`n144.5 | Batch TX-5"
+                if ((Invoke-ReplayMember $ready LocateValue @($journal,$amount)).Item1 -ne 2) { throw 'Expected two standalone amounts.' }
+                if ((Invoke-ReplayMember $ready CalculationLinkLine @($journal,$amount)) -ne 2 -or
+                    (Invoke-ReplayMember $ready CalculationLinkLine @('144 | Batch A-1 | Batch A-2',$amount)) -or
+                    (Invoke-ReplayMember $ready CalculationLinkLine @('144.5 | Batch A-1',$amount))) {
+                    throw 'Incorrect projection offer.'
+                }
+                if ((Invoke-ReplayMember $uncertain CalculationLinkLine @($journal,$amount)) -or
+                    (Invoke-ReplayMember $ready TraceCalculation @($src)) -or
+                    (Invoke-ReplayMember $search TraceCalculation @($index))) { throw 'Invalid projection context.' }
+                $trace = Invoke-ReplayMember $ready TraceCalculation @($index)
+                $record = Invoke-ReplayMember $trace LinkedRecord @($journal,$amount)
+                $rows = "TX-9 | before`nTX-9-1 | skip`nafter | TX-9"
+                $key = Invoke-ReplayMember $trace LocateReference @($rows,$record.Item1)
+                $span = Invoke-ReplayMember $trace ResultRange @($rows,$record.Item1,$key.Item1,$key.Item2)
+                $four = Invoke-ReplayMember $trace UseAnswer @($history)
+                $other = Invoke-ReplayMember $four ChangeInput @($explorer,$folder)
+                $switched = $other.GetType().GetField('Request',$flags).GetValue($other)
+                if ($record.Item1 -cne 'TX-9' -or $key.Item1 -ne 2 -or $key.Item3 -ne 3 -or
+                    $rows.Substring($span.Item1,$span.Item2) -cne 'after' -or
+                    (Invoke-ReplayMember $trace TraceCalculation @($history)) -or
+                    (Invoke-ReplayMember $four ChangeInput @([Enum]::Parse($kind,'Calculator'),$folder)) -or
+                    $switched.GetType().GetField('Calculation',$flags).GetValue($switched) -ne $ops -or
+                    $switched.GetType().GetField('Through',$flags).GetValue($switched) -ne $index -or
+                    $other.GetType().GetField('History',$flags).GetValue($other) -ne $history -or
+                    !(Invoke-ReplayMember $other ChoiceCurrent @($dir))) { throw 'Composed route lost a lesson or document.' }
+            }
             $guide = Invoke-ReplayMember $plan UseAnswer @($history)
             $guide = Invoke-ReplayMember $guide ChangeInput @($explorer,$folder)
             if ($guide.GetType().GetField('History',$flags).GetValue($guide) -ne $history -or

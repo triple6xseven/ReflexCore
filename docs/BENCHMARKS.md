@@ -1,5 +1,18 @@
 # Windows acceptance measurements
 
+## Calculation to shipment status
+
+In one [assisted Windows exercise](../tests/replay_apps/README.md#follow-a-pack-count), Calculator showed **12 ÷ 2 = 6**. The operator demonstrated a batch reference and a last-record status in separate Notepad windows. An Explorer selection then drove three documents. Independent inspection of the guide selection confirmed both results.
+
+| Input | Calculated | Journal / history / guide lines | Selected text |
+|---|---:|---|---|
+| Invoice 72.txt | 36 | 3 / 4 / 2 | Dispatched today |
+| Payment 36.txt | 18 | 5 / 6 / 3 | Warehouse received |
+
+Between these inputs, a two-number name produced no new selection. The initial implementation dropped the route. The revised build kept the window choices and **Check again** used the corrected input. A missing journal match also allowed correction. Changing the file between preview and approval produced a fresh preview without selecting anything. All 14 exercise files retained their original hashes.
+
+The operator selected windows, demonstrated the rules and approved the final selections. One teaching attempt lost focus and was repeated. A separate regression fixture initially placed two numbers next to each other with only a space, which the integer matcher treats as possible digit grouping. The corrected fixture separates the fields explicitly. These observations cover one machine and a small set of structured examples.
+
 ## Reusing a calculation across windows
 
 In the [manual Windows exercise](../tests/replay_apps/README.md#transfer-a-calculator-operation), one **7 × 4 = 28** demonstration was followed by four approved selections. An Explorer label supplied **18**, Notepad supplied **36**, and switching back to Explorer supplied **18** again. A new task used **36** from Notepad. Independent inspection of the selected text in a separate Notepad window returned **72**, **144**, **72**, **144** in that order. Both the short editor list and **Other apps…** were used. All 14 exercise files retained their original hashes.

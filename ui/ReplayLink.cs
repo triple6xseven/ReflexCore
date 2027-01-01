@@ -69,25 +69,41 @@ internal sealed partial class ReplayTextPlan
         return (remaining & AllowedRules) == 0 ? "This conflicts with your Whole word option. Nothing saved." : null;
     }
 
-    // Require agreement on the actual field span. Identical codes on two
-    // different lines are still two different decisions about the source.
-    internal (string Key, int Line) LinkedRecord(string text, string term)
+    // An ordinary calculation remains usable when this editor isn't a
+    // journal. Only offer a link when one learned field span is unambiguous.
+    internal int CalculationLinkLine(string text, string term)
     {
-        if (!Request.Trace || !LearnedLink || !ReplayTextRequest.Literal(term)) throw new InvalidOperationException();
-        if (EffectiveRules == ReplayLinkRule.None)
-            throw new ReplayAppSurface.Document.Problem("The link and Whole word lessons disagree. Review your lessons.");
+        if (Request.Calculation == null || Request.Trace || !LearnedLink || EffectiveRules == ReplayLinkRule.None) return 0;
+        var projected = ProjectRecord(text, term);
+        return projected.Key == null ? 0 : projected.Line;
+    }
+
+    // Identical codes on two different rows are still two different
+    // decisions. Keep disagreement distinct from a missing key or no hit.
+    (string Key, int Line) ProjectRecord(string text, string term)
+    {
         (int Offset, string Key, int Line)? chosen = null;
         foreach (var rule in alternatives)
         {
             if ((EffectiveRules & rule) == 0) continue;
             var record = Project(text, term, Choice.Field, rule);
-            if (chosen.HasValue && chosen.Value != record)
-                throw new ReplayAppSurface.Document.Problem("Examples disagree here. Show another matching line with Teach link.");
+            if (chosen.HasValue && chosen.Value != record) return (null, -1);
             chosen = record;
         }
-        var hit = chosen.Value;
+        return (chosen.Value.Key, chosen.Value.Line);
+    }
+
+    internal (string Key, int Line) LinkedRecord(string text, string term)
+    {
+        if (!Request.Trace || !LearnedLink || !ReplayTextRequest.Literal(term)) throw new InvalidOperationException();
+        if (EffectiveRules == ReplayLinkRule.None)
+            throw new ReplayAppSurface.Document.Problem("The link and Whole word lessons disagree. Review your lessons.");
+        var hit = ProjectRecord(text, term);
+        if (hit.Line < 0)
+            throw new ReplayAppSurface.Document.Problem("Examples disagree here. Show another matching line with Teach link.");
         if (hit.Key == null) throw new ReplayAppSurface.Document.Problem(hit.Line == 0 ?
-            "No matches in the lookup document." : $"No single usable {Choice.Field} reference on line {hit.Line}.");
+            "No matches in the lookup document." : $"No single usable {Choice.Field} reference on line {hit.Line}.",
+            canCorrectInput: hit.Line == 0);
         return (hit.Key, hit.Line);
     }
 }

@@ -51,9 +51,10 @@ internal sealed partial class ReplayAppSurface
         internal bool CanChangeInput => Source != null && Destination != null &&
             (Plan.Request.Calculation != null || Index != null && Plan.Request.Trace);
         internal readonly bool CanUseAnswer, OrderPending, CanCompare;
+        internal readonly int LinkLine;
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary,
-            bool found, Stopwatch started = null, SearchSite savedGuide = null)
+            bool found, Stopwatch started = null, SearchSite savedGuide = null, int linkLine = 0)
         {
             if (plan.Request.Term != null || plan.Request.Source == null || plan.Teaching)
                 throw new ArgumentException("Only a live source can be checked again.");
@@ -65,6 +66,7 @@ internal sealed partial class ReplayAppSurface
             SavedGuide = savedGuide;
             OrderPending = input.OrderPending;
             CanUseAnswer = found && plan.CanUseAnswer;
+            LinkLine = found ? linkLine : 0;
             CanCompare = found && !plan.CountOnly && Source != null && Destination != null;
             age = started ?? Stopwatch.StartNew();
             Summary = summary;
@@ -73,11 +75,11 @@ internal sealed partial class ReplayAppSurface
 
         // A live demonstration can lead directly to a destination picker.
         // Re-read the current source and journal, without keeping the example.
-        internal RepeatSearch(ReplayTextPlan plan, SearchSite source, SearchSite index)
+        internal RepeatSearch(ReplayTextPlan plan, SearchSite source, SearchSite index, Stopwatch started = null)
         {
             if (!plan.Request.Trace || !plan.LearnedLink || !source.In(plan.Request.Source) ||
                 !index.In(plan.Request.Through)) throw new ArgumentException("Expected a live link.");
-            age = Stopwatch.StartNew();
+            age = started ?? Stopwatch.StartNew();
             Plan = plan;
             Source = source;
             Index = index;
@@ -105,12 +107,28 @@ internal sealed partial class ReplayAppSurface
             SavedGuide = savedGuide;
         }
 
+        // Keep only the already bound sites. Never carry the previous line,
+        // placement or follow-up actions through an invalid input.
+        RepeatSearch(RepeatSearch previous)
+            : this(previous, previous.Plan, previous.Source, previous.History, previous.Destination, previous.SavedGuide)
+        {
+            Summary = "Check the input";
+            Route = Plan.Request.SourceName + (Plan.Request.Calculation is ReplayCalculation op ? " → " + op.Label : "") +
+                (History != null ? " → journal → history → guide" : Index != null ? " → journal → editor" : " → editor");
+        }
+
+        internal RepeatSearch CorrectInput(VisionWindowSource target) =>
+            Source != null && !PickingDestination && Fits(target) ? new RepeatSearch(this) : null;
+
         internal RepeatSearch ReviewHistory(VisionWindowSource target) =>
             OrderPending && Fits(target) ? new RepeatSearch(this, Plan.ReviewHistory(), Source, null, History, Destination) : null;
 
-        internal RepeatSearch UseAnswer(VisionWindowSource target)
+        internal RepeatSearch NextDocument(VisionWindowSource target)
         {
-            if (!CanUseAnswer || !Fits(target)) return null;
+            if (!Fits(target)) return null;
+            if (LinkLine > 0 && Plan.TraceCalculation(target) is ReplayTextPlan trace)
+                return new RepeatSearch(trace, Source, Destination, age);
+            if (!CanUseAnswer) return null;
             var plan = Plan.UseAnswer(target);
             return plan == null ? null : new RepeatSearch(this, plan, Source, Destination, SavedGuide);
         }
@@ -138,14 +156,17 @@ internal sealed partial class ReplayAppSurface
         SearchInput(string value, SearchSite source = null) { Value = value; Source = source; }
 
         SearchInput(ReplayCalculation rule, SearchInput number) : this(rule.Apply(number.Value) ??
-            throw new Document.Problem("Use 1–9 digits with no leading zero and an exact nonnegative result of up to 9 digits."),
+            throw new Document.Problem("Use 1–9 digits with no leading zero and an exact nonnegative result of up to 9 digits.",
+                canCorrectInput: true),
             number.Source) => origin = number;
 
         SearchInput(string key, SearchSite index, byte[] digest,
             SearchInput origin, int matches, int line) : this(key, origin.Source)
         {
             Index = index;
-            this.origin = origin;
+            // Preserve the actual file item and label fingerprint through
+            // calculation, lookup and projection, even for equal results.
+            this.origin = origin.origin ?? origin;
             fingerprint = digest;
             this.matches = matches;
             this.line = line;
@@ -170,7 +191,10 @@ internal sealed partial class ReplayAppSurface
                 _ => origin == null ? "Document" : "Query"
             };
             if (plan.Request.Calculation != null)
-                return $"{start} → {plan.Request.Calculation.Label} → {ReplayTake.Count(Value.Length, "digit")} → Editor";
+            {
+                start += " → " + plan.Request.Calculation.Label;
+                if (!plan.Request.Trace) return $"{start} → {ReplayTake.Count(Value.Length, "digit")} → Editor";
+            }
             if (origin == null) return Source == null ? start : start + " → Editor";
             if (OrderPending) return $"{start} → {plan.Choice.Field} · line {line} → choose a history record";
             if (History != null)
@@ -194,16 +218,18 @@ internal sealed partial class ReplayAppSurface
             SearchSite sourceSite, SearchSite indexSite, SearchSite historySite)
         {
             var request = plan.Request;
-            if (request.Calculation != null)
-                return new SearchInput(request.Calculation, ReadSource(request, destination, sourceSite));
-            if (!request.Trace) return ReadSource(request, destination, sourceSite);
+            SearchInput ReadOrigin()
+            {
+                var origin = ReadSource(request, destination, sourceSite);
+                return request.Calculation == null ? origin : new SearchInput(request.Calculation, origin);
+            }
+            if (!request.Trace) return ReadOrigin();
             var index = request.Through;
             var field = plan.Choice?.Field ?? ReplayField.None;
             if (field == ReplayField.None) throw new Document.Problem("Use Teach key to show a reference number first.");
             if (index == null || index.SameWindow(destination) || index.SameWindow(request.Source))
                 throw new Document.Problem("Choose a separate lookup document and destination.");
-            var origin = ReadSource(request, destination, sourceSite);
-            var record = ReadRecord(plan, origin, index, field, indexSite, stop);
+            var record = ReadRecord(plan, ReadOrigin(), index, field, indexSite, stop);
             var history = plan.History;
             if (history == null) return record;
             if (history.SameWindow(destination))
@@ -213,7 +239,7 @@ internal sealed partial class ReplayAppSurface
             var site = new SearchSite(history, edit, root, historySite);
             var text = Document.ReadText(provider.DocumentRange);
             var (count, at, line) = plan.LocateReference(text, record.Value);
-            if (count == 0) throw new Document.Problem("No matching record in the history. Nothing selected.");
+            if (count == 0) throw new Document.Problem("No matching record in the history. Nothing selected.", canCorrectInput: true);
             // No value may reach the guide until the user teaches an order.
             if (plan.NeedsOrder(count)) return new SearchInput(record, site, text, null, 0);
             var answer = plan.ResultRange(text, record.Value, count, at);
@@ -234,7 +260,7 @@ internal sealed partial class ReplayAppSurface
                 return new SearchInput(record.Key, site, Document.Fingerprint(text), origin, 0, record.Line);
             }
             var (count, at, line) = plan.LocateValue(text, origin.Value);
-            if (count == 0) throw new Document.Problem("No matches in the lookup document. Nothing selected.");
+            if (count == 0) throw new Document.Problem("No matches in the lookup document. Nothing selected.", canCorrectInput: true);
             string key = ReplayReference.Resolve(text, at, origin.Value.Length, field);
             if (key == null)
                 throw new Document.Problem($"No single usable {field} reference on line {line}. Nothing selected.");
@@ -257,10 +283,10 @@ internal sealed partial class ReplayAppSurface
                 var selection = provider.GetSelection();
                 if (selection.Length != 1 || !selection[0].GetBoundingRectangles().Any(r =>
                     !r.IsEmpty && r.Width > 0 && r.Height > 0 && edit.Current.BoundingRectangle.IntersectsWith(r)))
-                    throw new Document.Problem("Select text in the source editor and keep it in view.");
+                    throw new Document.Problem("Select text in the source editor and keep it in view.", canCorrectInput: true);
                 string term = selection[0].GetText(97);
                 if (!ReplayTextRequest.Literal(term))
-                    throw new Document.Problem("Select a single phrase of 1–96 characters, without quotes or outer spaces.");
+                    throw new Document.Problem("Select a single phrase of 1–96 characters, without quotes or outer spaces.", canCorrectInput: true);
                 return new SearchInput(term, site);
             }
 
@@ -278,7 +304,8 @@ internal sealed partial class ReplayAppSurface
             var screen = new SearchSite(app, result, null, expected, source);
             string number = DisplayNumber(result.Current.Name);
             if (number == null)
-                throw new Document.Problem("Use a nonnegative integer on the English or Russian Calculator display. No separators.");
+                throw new Document.Problem("Use a nonnegative integer on the English or Russian Calculator display. No separators.",
+                    canCorrectInput: true);
             return (app, window, screen, number);
         }
 

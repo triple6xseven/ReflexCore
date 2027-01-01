@@ -1,5 +1,9 @@
 # Upstream engineering decisions
 
+## Read a field from the chosen record
+
+[Microsoft Power Fx](https://github.com/microsoft/Power-Fx/blob/c7e5583373979ab7f7e292d76da6bb3e4a816a27/src/libraries/Microsoft.PowerFx.Interpreter/Functions/LibraryTable.cs#L24-L46) evaluates a lookup projection in the context of the matching row. Replay [resolves a field](../ui/ReplayLink.cs) on the row selected by the demonstrated lookup rules. The default preview may show a different occurrence of the amount. The follow-up button identifies the row that will supply the key. If the rules disagree, Replay omits the shortcut.
+
 ## Learn a step from a completed calculation
 
 The [Windows Calculator UI test framework](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/CalculatorUITestFramework/CalculatorResults.cs#L14-L42) identifies the expression and result as separate controls. [English](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/Calculator/Resources/en-US/Resources.resw#L942-L946) and [Russian](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/Calculator/Resources/ru-RU/Resources.resw#L545-L557) display labels can include localized prefixes. Replay binds the selected Windows app and reads both controls twice. It validates one binary integer operation and checks the answer before offering to save the rule. No Calculator source, keystroke log or screen image is needed.

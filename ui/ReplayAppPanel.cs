@@ -188,9 +188,9 @@ public sealed partial class StudioWindow
                 lookUpAnswer = desk.Button("Look up answer…", () =>
                 {
                     if (!desk.CanSwitch || !InApps) return;
-                    var guide = appPreview?.UseAnswer(SelectedApp) ?? recentLookup?.UseAnswer(SelectedApp);
-                    if (guide?.PickingDestination == true) OpenAppList(true, guide.Plan.Request, guide);
-                    else if (guide != null) PreviewBoundDocument(guide);
+                    var next = appPreview?.NextDocument(SelectedApp) ?? recentLookup?.NextDocument(SelectedApp);
+                    if (next?.PickingDestination == true) OpenAppList(true, next.Plan.Request, next);
+                    else if (next != null) PreviewBoundDocument(next);
                 });
                 Space(card, Row(appCounts, extendApp, lookUpAnswer), 5);
                 previewApp = desk.Button("Preview in app", () => RunApp(ReplayAppMode.Preview));
@@ -536,6 +536,8 @@ public sealed partial class StudioWindow
             string PickHint(ReplayTextRequest text)
             {
                 if (text == null) return "Choose one window for a suggestion. Nothing will run until you approve.";
+                if (text.Calculation != null && text.Trace)
+                    return $"Choose a history to follow the {matchChoice.Field} key after applying {text.Calculation.Label}.";
                 if (text.Calculation != null && !text.NeedsSource)
                     return $"Choose a different editor to find the result of {text.Calculation.Label}. No input sent.";
                 if (text.Calculation != null && text.From == ReplayTextRequest.Input.Selection)
@@ -739,13 +741,17 @@ public sealed partial class StudioWindow
                 repeatSearch.IsEnabled = selected && recentLookup?.Fits(SelectedApp) == true;
                 changeInput.Visibility = recentLookup?.CanChangeInput == true ? Visibility.Visible : Visibility.Collapsed;
                 changeInput.IsEnabled = repeatSearch.IsEnabled;
-                bool offerGuide = document?.Plan.CanUseAnswer == true && document.CanShow || recentLookup?.CanUseAnswer == true;
+                int linkLine = document?.LinkLine ?? recentLookup?.LinkLine ?? 0;
+                bool offerNext = linkLine > 0 || document?.Plan.CanUseAnswer == true && document.CanShow ||
+                    recentLookup?.CanUseAnswer == true;
                 bool returning = recentLookup?.SavedGuide != null;
-                lookUpAnswer.Content = returning ? "Continue to guide" : "Look up answer…";
-                lookUpAnswer.ToolTip = returning ? "Check the same guide with the new rule. Review the result before selecting it." :
+                lookUpAnswer.Content = linkLine > 0 ? $"Follow {(document?.Plan ?? recentLookup.Plan).Choice.Field} · line {linkLine}…" :
+                    returning ? "Continue to guide" : "Look up answer…";
+                lookUpAnswer.ToolTip = linkLine > 0 ? "Your link lesson found a reference beside this amount. Choose a history to follow it without selecting the amount." :
+                    returning ? "Check the same guide with the new rule. Review the result before selecting it." :
                     "Pick a guide with one explanation next to each answer. Only the final result will be offered for selection.";
-                lookUpAnswer.Visibility = offerGuide ? Visibility.Visible : Visibility.Collapsed;
-                lookUpAnswer.IsEnabled = offerGuide && (canReview || repeatSearch.IsEnabled);
+                lookUpAnswer.Visibility = offerNext ? Visibility.Visible : Visibility.Collapsed;
+                lookUpAnswer.IsEnabled = offerNext && (canReview || repeatSearch.IsEnabled);
                 applyApp.Visibility = arranging || recentLookup == null && !needsOrder ? Visibility.Visible : Visibility.Collapsed;
                 cardTitle.Text = document?.Summary ?? recentLookup?.Summary ?? "Learned actions";
                 actionHint.Text = together ? "Select only or select and move." :

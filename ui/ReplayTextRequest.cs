@@ -35,6 +35,17 @@ internal sealed class ReplayTextRequest
     };
     internal ReplayTextRequest Bind(VisionWindowSource picked) => NeedsSource ? new(Destination, Term, From, picked, calculation: Calculation) :
         NeedsIndex ? new(Destination, Term, From, Source, picked) : throw new InvalidOperationException();
+    internal ReplayTextRequest TraceCalculation(VisionWindowSource journal) =>
+        Calculation != null && !Trace && Source != null && journal != null && !Source.SameWindow(journal)
+            ? new(Target.Trace, null, From, Source, journal, Calculation) : null;
+    internal ReplayTextRequest ReplaceSource(Input kind, VisionWindowSource picked)
+    {
+        if (Source == null || picked == null || Source.SameWindow(picked) || picked.SameWindow(Through)) return null;
+        if (Trace ? Through == null : Calculation == null) return null;
+        if (kind is not (Input.Selection or Input.ExplorerNumber) &&
+            (kind != Input.Calculator || Calculation != null)) return null;
+        return new(Destination, null, kind, picked, Through, Calculation);
+    }
     internal ReplayTextRequest Follow(VisionWindowSource journal) =>
         TeachLink && Source != null && Term == null && journal != null && !Source.SameWindow(journal)
             ? new(Target.Trace, null, From, Source, journal) : throw new InvalidOperationException();
@@ -157,23 +168,16 @@ internal sealed partial class ReplayTextPlan
 
     internal ReplayTextPlan ReviewHistory() => History == null ? null : new(Request, matchCase, whole, evidence, Choice);
 
+    internal ReplayTextPlan TraceCalculation(VisionWindowSource journal) =>
+        LearnedLink && Request.TraceCalculation(journal) is ReplayTextRequest trace
+            ? new(trace, matchCase, whole, evidence, Choice) : null;
+
     // Keep the calculation or the lookup and its journal. The new input
     // needs a fresh read and a new preview.
     internal ReplayTextPlan ChangeInput(ReplayTextRequest.Input kind, VisionWindowSource picked)
     {
-        if (Request.Source == null || picked == null || picked.SameWindow(Request.Source) ||
-            picked.SameWindow(Request.Through) || picked.SameWindow(History)) return null;
-        ReplayTextRequest request;
-        if (Request.Calculation != null)
-        {
-            if (kind is not (ReplayTextRequest.Input.Selection or ReplayTextRequest.Input.ExplorerNumber)) return null;
-            request = ReplayTextRequest.Calculate(kind, Request.Calculation).Bind(picked);
-        }
-        else
-        {
-            if (!Request.Trace || Request.Through == null || kind == ReplayTextRequest.Input.Literal) return null;
-            request = ReplayTextRequest.LiveLink(kind, false).Bind(picked).Bind(Request.Through);
-        }
+        var request = Request.ReplaceSource(kind, picked);
+        if (request == null || picked.SameWindow(History)) return null;
         return new ReplayTextPlan(request, matchCase, whole, evidence, Choice, History);
     }
 
@@ -226,8 +230,8 @@ internal sealed partial class ReplayTextPlan
             int at = text.IndexOf(term, i, comparison);
             if (at < 0) break;
             int end = at + term.Length;
-            if (Request.Calculation != null ? !ReplayCalculation.Standalone(text, at, end) :
-                reference ? !ReplayReference.Bounded(text, at, end) :
+            if (reference ? !ReplayReference.Bounded(text, at, end) :
+                Request.Calculation != null ? !ReplayCalculation.Standalone(text, at, end) :
                 (word ?? whole) == true && (at > 0 && Word(text[at - 1]) || end < text.Length && Word(text[end])))
             { i = at + 1; continue; }
             if (count++ == 0 || last) offset = at;
@@ -252,7 +256,7 @@ internal sealed partial class ReplayTextPlan
             string source = evidence.Length == 0 ? "Literal search" : "From your lessons";
             string direction = Request.Destination != ReplayTextRequest.Target.Preferred && !Request.Trace ? "" :
                 Choice?.Last == null ? " · First by default" : Last ? " · Learned last" : " · Learned first";
-            if (Request.Calculation != null) return $"Learned {Request.Calculation.Label} · Standalone number{direction}";
+            if (Request.Calculation != null && !Request.Trace) return $"Learned {Request.Calculation.Label} · Standalone number{direction}";
             if (Request.Trace)
             {
                 string rule = LearnedLink ? ReplayLink.Describe(EffectiveRules) :
