@@ -373,6 +373,10 @@ With one change outstanding, use **Suggest** again to find the remaining lesson.
 
 The order comes from two independent choices in two visible states. It does not require the two demonstrations to have occurred in the same session. Replay never captures the intervening activity. Use **Teach two steps** if you need to specify a different order.
 
+To try a destination without a results list, start a fresh example and **keep the list visible** in FindWpf. Show Match case and then Whole word as two individual actions twice with the list halfway down, resetting the filters each time. The Windows dialog should still have no clear preference. Scroll to the top of the list in FindWpf and repeat both examples there twice. Ask for a suggestion in the Windows dialog. Check the order, then choose **Apply both** and click **Find Next**. The expected count is 1 of 8. The list positions are used only to compare choices. Replay does not scroll the destination.
+
+In one Windows run with clicks through Computer Use, the first two demonstrations of each action gave no clear preference in the dialog. After the other two, Replay proposed the ordered pair. The host counted 7 of 8 before and 1 of 8 after **Find Next**. Resetting FindWpf and accepting its suggestion returned 70 matches to 10. The exercise used generated documents and the standard Windows dialog. Replay learned from the observed choices. It did not receive those match counts during selection.
+
 ## Teach a preference and correct it
 
 Replace `-Manual` above with `-ManualChoices` in a fresh scratch folder. The English WinForms and Russian WPF examples both start at **70** matching lines. The Russian one adds a third option, **Поиск по кругу**. Leave it off. This exercise starts with empty memory each time.

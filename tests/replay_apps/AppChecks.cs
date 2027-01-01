@@ -848,6 +848,48 @@ internal sealed partial class ReplayLab
         Note("PASS two_separate_habits_one_approval");
         PressApp("forgetApp");
         PressApp("forgetApp");
+
+        // Vary Wrap search, leave both visible options and list state
+        // unchanged. There is no demonstration in the smaller destination.
+        foreach (var mode in new[] { "normal-plus", "normal-wrap" })
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                await Choose(true, mode);
+                await Teach("caseFlag", true, "Match case");
+                await Teach("wordFlag", true, "Whole word");
+                Require(State()["wrapOn"] == (mode == "normal-wrap" ? 1 : 0) &&
+                    State()["matches"] == 10, "source_sequence_state");
+            }
+            await Choose(false);
+            if (mode == "normal-plus")
+            {
+                await Suggest("No clear preference", false);
+                Require(State()["matches"] == 70, "projection_too_early");
+                Note("PASS sequence_one_context_no_transfer");
+            }
+        }
+        await Suggest("Suggested from similar windows", true);
+        Require(Caption.Contains(sequence) && Caption.Contains("with Wrap search on and off") &&
+            (string)apply.Content == "Apply both" && State()["matches"] == 70, "projection_offer");
+        await Apply(true);
+        state = State();
+        Require(state["matches"] == 10 && state["caseChanges"] == 1 && state["wordsChanges"] == 1,
+            "projection_target");
+        PressApp("refreshApp");
+        Require(picker.Items.Count == 2 && picker.Items.Cast<object>().All(item =>
+            (int)Property(item, "Demonstrations") == 4 && (int)Property(item, "Verified") == 1 &&
+            (int)Property(item, "SuggestedVerifications") == 1), "projection_credit");
+        Note("PASS sequence_without_wrap");
+        await Choose(true, "normal-wrap");
+        await Teach("wordFlag", true, "Whole word");
+        await Choose(false);
+        await Suggest("Suggested", true);
+        Require((string)apply.Content == "Apply once" && !Caption.Contains(sequence) &&
+            State()["matches"] == 70, "projection_dissent");
+        Note("PASS sequence_dissent_no_pair");
+        PressApp("forgetApp");
+        PressApp("forgetApp");
     }
 
     async Task ProfileCases(bool fewerControls = false)

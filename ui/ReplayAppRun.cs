@@ -399,7 +399,7 @@ internal sealed class ReplayAppRun : IDisposable
             ReplayAppAction.HistoryTab => " You chose this both on and off the History tab.",
             _ => ""
         };
-        if (plan.FollowUp != null) return End($"{prefix}{plan.Description}");
+        if (plan.FollowUp != null) return End($"{prefix}{plan.Description}{reason}");
         return End($"{prefix}{plan.Description}{reason} Apply once to confirm.");
     }
 

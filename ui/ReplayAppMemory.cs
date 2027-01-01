@@ -196,12 +196,44 @@ internal sealed class ReplayAppMemory
     internal bool IsExact(ReplayAppLesson lesson, int profile) =>
         Habits.Any(h => h.Profile == profile && h.Majority == lesson.Revision);
 
-    // Predict only the next visible toggle. Both decisions must have repeated
-    // in the exact views before and after the first change. No popularity,
-    // similarity, accepted suggestions or inferred pairs can supply a vote.
-    internal ReplayAppLesson FollowUp(ReplayAppLesson first, int profile, out int intermediate)
+    // Both choices must repeat in the same context. If one control is
+    // absent, require the entire sequence in two states of that control.
+    // A single dissenting vote at either step vetoes the projection.
+    long ProjectSequence(int before, int after, long first, out ReplayAppAction? omitted)
+    {
+        omitted = null;
+        if (Habits.Length < 4) return 0;
+        long second = 0;
+        foreach (var action in ProfileFields)
+        {
+            if (!ReplayAppLesson.Search(action) && action != ReplayAppAction.Scroll) continue;
+            int shift = 2 * MaskIndex(action);
+            if ((before & (3 << shift)) != 0) continue;
+            int supported = 0;
+            for (int state = 1; state <= (action == ReplayAppAction.Scroll ? 3 : 2); state++)
+            {
+                int extra = state << shift;
+                var start = Habits.FirstOrDefault(h => h.Profile == (before | extra));
+                var end = Habits.FirstOrDefault(h => h.Profile == (after | extra));
+                if (start != null && start.Votes.Any(v => v != first)) return 0;
+                if (end == null) continue;
+                if (second == 0) second = end.Votes[0];
+                if (end.Votes.Any(v => v != second)) return 0;
+                if (start?.Votes.Length >= 2 && end.Votes.Length >= 2) supported++;
+            }
+            if (supported >= 2) omitted = action;
+        }
+        return omitted.HasValue ? second : 0;
+    }
+
+    internal ReplayAppLesson FollowUp(ReplayAppLesson first, int profile, out int intermediate) =>
+        FollowUp(first, profile, out intermediate, out _);
+
+    internal ReplayAppLesson FollowUp(ReplayAppLesson first, int profile, out int intermediate,
+        out ReplayAppAction? omitted)
     {
         intermediate = 0;
+        omitted = null;
         if (first == null || !ReplayAppLesson.Search(first.Action) ||
             !ValidProfile(profile) || !Contains(first)) return null;
 
@@ -213,10 +245,17 @@ internal sealed class ReplayAppMemory
         static bool Pending(ReplayAppLesson option, int view) =>
             ((view >> (2 * MaskIndex(option.Action))) & 3) == (option.Desired ? 1 : 2);
 
-        if (!Pending(first, profile) || Repeated(profile) != first.Revision) return null;
+        if (!Pending(first, profile)) return null;
         // The two visible states are 01 and 10. Only flip the chosen field.
         int nextView = profile ^ (3 << (2 * MaskIndex(first.Action)));
-        long revision = Repeated(nextView);
+        long revision;
+        if (Habits.Any(h => h.Profile == profile || h.Profile == nextView))
+        {
+            if (Repeated(profile) != first.Revision) return null;
+            revision = Repeated(nextView);
+        }
+        else revision = ProjectSequence(profile, nextView, first.Revision, out omitted);
+        if (revision == 0) return null;
         var next = Entries.FirstOrDefault(e => e.Revision == revision);
         if (next == null || next.Action == first.Action || !ReplayAppLesson.Search(next.Action) ||
             !Pending(next, nextView)) return null;
@@ -325,6 +364,15 @@ internal sealed class ReplayAppMemory
             familiar = transfer != null;
             return transfer;
         }
+        if (exact == null && choices.Length > 1)
+            foreach (var (item, _) in choices)
+            {
+                var next = FollowUp(item, profile, out _, out var missing);
+                if (next == null || !missing.HasValue || !choices.Any(c => c.Current.Revision == next.Revision)) continue;
+                omitted = missing;
+                familiar = true;
+                return item;
+            }
         var best = Recommend(choices.Select(c => c.Current));
         return choices.FirstOrDefault(c => c.Current == best).Item;
     }
@@ -660,6 +708,30 @@ internal sealed class ReplayAppMemory
         m.Forget(correction);
         check(m.FollowUp(a, initial, out _) == null);
         m.Validate();
+
+        foreach (var missing in new[] { ReplayAppAction.WrapSearch, ReplayAppAction.Scroll })
+        {
+            int shift = 2 * MaskIndex(missing);
+            int low = 1 << shift, high = (missing == ReplayAppAction.Scroll ? 3 : 2) << shift;
+            var user = new ReplayAppMemory();
+            a = user.Teach(ReplayAppAction.MatchCase, true, initial | low);
+            b = user.Teach(ReplayAppAction.WholeWord, true, afterCase | low);
+            user.Confirm(a, initial | low);
+            user.Confirm(b, afterCase | low);
+            check(user.Choose(user.Lessons, initial, out _) == null);
+            user.Confirm(a, initial | high);
+            user.Confirm(a, initial | high);
+            user.Confirm(b, afterCase | high);
+            user.Confirm(b, afterCase | high, suggested: true);
+            check(user.FollowUp(a, initial, out _) == null);
+            user.Confirm(b, afterCase | high);
+            check(user.ChooseForPreview(user.Lessons, initial, out bool known, out var omitted)?.Revision == a.Revision &&
+                known && omitted == missing && user.FollowUp(a, initial, out view)?.Revision == b.Revision && view == afterCase);
+            check(user.FollowUp(a, initial | 64, out _) == null);
+            user.Confirm(b, initial | low);
+            check(user.FollowUp(a, initial, out _) == null);
+            user.Validate();
+        }
     }
 
     static void CheckHabits(Action<bool> check, Action<Action> reject)
