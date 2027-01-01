@@ -1,5 +1,9 @@
 # Upstream engineering decisions
 
+## Learn a step from a completed calculation
+
+The [Windows Calculator UI test framework](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/CalculatorUITestFramework/CalculatorResults.cs#L14-L42) identifies the expression and result as separate controls. [English](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/Calculator/Resources/en-US/Resources.resw#L942-L946) and [Russian](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/Calculator/Resources/ru-RU/Resources.resw#L545-L557) display labels can include localized prefixes. Replay binds the selected Windows app and reads both controls twice. It validates one binary integer operation and checks the answer before offering to save the rule. No Calculator source, keystroke log or screen image is needed.
+
 ## Keep a pair of windows apart
 
 [PowerToys Workspaces](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/Workspaces/WorkspacesWindowArranger/WindowArranger.cpp#L34-L59) accounts for monitor scaling and taskbar placement. [FancyWM](https://github.com/FancyWM/fancywm#layout-constraints) considers size constraints when arranging tiles. Replay has a smaller problem. One window stays fixed and both sizes are known. It checks four possible directions around the fixed frame and retains the closest feasible point to the taught location. The [window reader](../ui/ReplayAppPosition.cs) uses [visible frame bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect#remarks) to account for invisible resize margins.

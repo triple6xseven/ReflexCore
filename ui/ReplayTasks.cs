@@ -191,6 +191,7 @@ public sealed partial class StudioWindow
                     Link("Selected text", ReplayTextRequest.Input.Selection));
                 linkSources.Visibility = Visibility.Collapsed;
                 Space(inputs, linkSources, 6);
+                Space(inputs, calculationSources = CalculationRow(), 6);
                 AddChoiceControls(inputs);
                 fields.Visibility = Visibility.Collapsed;
                 source = Folder("source folder", from);
@@ -321,9 +322,12 @@ public sealed partial class StudioWindow
                 {
                     UpdateRule();
                     linkSources.Visibility = Visibility.Collapsed;
+                    calculationSources.Visibility = Visibility.Collapsed;
                     if (!desk.blocked && desk.choiceFolder != null)
                     {
                         LoadMatch();
+                        LoadCalculation();
+                        ShowCalculation();
                         if (matchChoice != null)
                         {
                             linkHint.Text = matchChoice.Field == ReplayField.None ? "Teach a lookup from" :

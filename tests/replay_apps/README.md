@@ -11,6 +11,15 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Transfer a Calculator operation
+
+Run **-ManualWindows** with a fresh scratch directory. Open two different Notepad windows. Use one as input with separate lines for **18**, **19** and **36**. In the other put **144** and **72** on successive lines. Select one file named **Packs 18.txt** in File Explorer. The file contents do not matter.
+
+1. Show only a number in Windows Calculator. **Apps → CalculatorApp → Read calculation** should ask for a completed calculation. Finish **7 × 4 =**, repeat the read and accept **Save × 4**.
+2. Use **Tasks → File number**. Pick Explorer, expand **Other apps…** and choose the result editor. Approve with **Show match**. Read the actual selected text and check **72** on line 2.
+3. Select **36** in the input editor. Use **New source…** to choose that selection. Expect a preview for line 1. Before approval, change the input to **19**. Approve the old preview. Expect no match and no change to the original selection. Restore **36**, use **Check again** and approve. Check **144** on line 1.
+4. Use **New source…** to return to Explorer. Check **72** after approval. Start a new **Selected number** task with **36** and use the short list for both editors. Check **144**. Use **Forget operation** and verify that the calculation row disappears and the normal task shortcuts remain.
+
 ## Search in Windows Notepad
 
 Use `-ManualWindows` in a fresh scratch folder. Open a spare plain text document in Notepad containing these ten lines.

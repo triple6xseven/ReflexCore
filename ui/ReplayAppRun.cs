@@ -19,12 +19,16 @@ internal sealed class ReplayAppPreview
     internal readonly ReplayAppPosition Position, Restore;
     internal readonly ReplayAppSurface.Document Document;
     internal readonly ReplayAppPreview Alongside;
+    internal readonly ReplayCalculation Calculation;
     internal readonly int Profile;
     internal readonly bool Suggested;
 
     internal ReplayAppPreview(VisionWindowSource source, ReplayAppSurface.Document document,
         ReplayAppPreview alongside = null)
     { Source = source; Document = document; Alongside = alongside; }
+
+    internal ReplayAppPreview(VisionWindowSource source, ReplayCalculation rule)
+    { Source = source; Calculation = rule; }
 
     internal string PlacementHint
     {
@@ -59,7 +63,8 @@ internal sealed class ReplayAppPreview
     }
 
     internal bool Fits(ReplayAppLesson lesson, VisionWindowSource source) =>
-        (Document != null || ReferenceEquals(lesson, Lesson)) && Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
+        (Document != null || Calculation != null || ReferenceEquals(lesson, Lesson)) &&
+        Source.SameWindow(source) && age.ElapsedMilliseconds < 60000;
 
     internal bool CanPlace(ReplayAppLesson lesson, VisionWindowSource source) => Alongside != null &&
         lesson?.Revision == Alongside.Lesson.Revision && lesson.SameGoal(Alongside.Lesson) &&
@@ -70,6 +75,7 @@ internal sealed class ReplayAppPreview
 
     internal bool Current(ReplayAppMemory memory)
     {
+        if (Calculation != null) return false; // Saved separately, never a dispatch permission.
         if (Document != null) return Document.Plan.Current(memory);
         if (!memory.Contains(Lesson) || Plan?.Route != null && !memory.Contains(Plan.Route)) return false;
         if (Plan?.FollowUp == null) return true;
@@ -84,7 +90,7 @@ internal sealed class ReplayAppPreview
         Plan.FollowUp != null && step == Plan.Second ? Plan.IntermediateProfile : Profile;
 }
 
-internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend, TeachAnswer }
+internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend, TeachAnswer, ReadCalculation }
 
 // Only a single demonstrated or verified first action can start a pair.
 // The second gesture needs a new opt-in. The first is never dispatched again.
@@ -115,7 +121,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal readonly VisionWindowSource Source;
     internal ReplayAppPreview Preview { get; private set; }
     internal ReplayAppStart UnchangedStart { get; private set; }
-    internal bool Passive => Mode is ReplayAppMode.Preview or ReplayAppMode.Position or ReplayAppMode.Suggest;
+    internal bool Passive => Mode is ReplayAppMode.Preview or ReplayAppMode.Position or ReplayAppMode.Suggest or ReplayAppMode.ReadCalculation;
     internal bool Teaching => Mode is ReplayAppMode.Teach or ReplayAppMode.TeachPair or ReplayAppMode.TeachTabEdge
         or ReplayAppMode.Extend or ReplayAppMode.TeachAnswer;
     readonly ReplayAppStart prior;
@@ -185,11 +191,13 @@ internal sealed class ReplayAppRun : IDisposable
     readonly ReplayAppPreview alongside;
     readonly ReplayAppLesson positionLesson;
     ReplayAppPosition firstPair;
+    ReplayAppSurface.SearchInput.CalculationExample firstCalculation;
     sealed class Reading
     {
         internal ReplayAppSurface[] Controls;
         internal ReplayAppPosition Placement;
         internal ReplayAppSurface.Document Document;
+        internal ReplayAppSurface.SearchInput.CalculationExample Calculation;
         internal bool WrongControl;
     }
     Task<Reading> work;
@@ -240,7 +248,8 @@ internal sealed class ReplayAppRun : IDisposable
         }
         this.repeat = mode == ReplayAppMode.Preview ? repeat : null;
         this.folder = folder;
-        Status = ReadingDocument ? textPlan.Request.Source == null ? "Checking the text in the selected editor…" :
+        Status = Mode == ReplayAppMode.ReadCalculation ? "Checking the expression against the Calculator result…" :
+            ReadingDocument ? textPlan.Request.Source == null ? "Checking the text in the selected editor…" :
             "Checking the source and searching the chosen editor…" :
             this.recheck != null ? "Checking current settings. No input will be sent." :
             KeepClear != null ? "Checking the size and position of both windows…" :
@@ -447,6 +456,8 @@ internal sealed class ReplayAppRun : IDisposable
             try
             {
                 token.ThrowIfCancellationRequested();
+                if (Mode == ReplayAppMode.ReadCalculation)
+                    return new Reading { Calculation = new ReplayAppSurface.SearchInput.CalculationExample(Source) };
                 if (apply)
                 {
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -682,7 +693,8 @@ internal sealed class ReplayAppRun : IDisposable
         if (now - began > 3500 || work.Status != TaskStatus.RanToCompletion)
         {
             var failure = work.Exception?.GetBaseException();
-            if (ReadingDocument && failure is ReplayAppSurface.Document.Problem problem) return End(problem.Message);
+            if ((ReadingDocument || Mode == ReplayAppMode.ReadCalculation) &&
+                failure is ReplayAppSurface.Document.Problem problem) return End(problem.Message);
             if (Placement && !Attempted && failure is ReplayAppPosition.Problem issue) return End(issue.Message);
             if (Attempted)
                 return End(now - began > 3500 ? "The app timed out." :
@@ -693,6 +705,18 @@ internal sealed class ReplayAppRun : IDisposable
         }
         var reading = work.Result;
         work = null;
+        if (reading?.Calculation != null)
+        {
+            if (firstCalculation == null)
+            {
+                firstCalculation = reading.Calculation;
+                nextRead = now + 200;
+                return false;
+            }
+            if (!firstCalculation.Same(reading.Calculation)) return End("The calculation changed. Read it again.");
+            Preview = new ReplayAppPreview(Source, firstCalculation.Rule);
+            return End($"Result checked. Save {Preview.Calculation.Label} to reuse it on another number. The example stays out of memory.");
+        }
         if (reading?.Document != null)
         {
             if (PlacingResult)

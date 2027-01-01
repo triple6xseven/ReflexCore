@@ -78,6 +78,8 @@ public sealed partial class StudioWindow
             readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromSeconds(1) };
             bool appReady, changingApp, suggestOnPick;
             ReplayTextRequest textOnPick;
+            VisionWindowSource[] editorChoices;
+            const string MoreEditors = "Other apps…";
             internal bool InApps => appPane.Visibility == Visibility.Visible;
             VisionWindowSource SelectedApp => appWindow.SelectedItem as VisionWindowSource;
             ReplayAppLesson SelectedSkill => appSkills.SelectedItem as ReplayAppLesson;
@@ -110,6 +112,11 @@ public sealed partial class StudioWindow
                 appWindow.DropDownClosed += (_, _) =>
                 {
                     if (!suggestOnPick) return;
+                    if (RestoreEditorChoices())
+                    {
+                        ReopenPicker(textOnPick);
+                        return;
+                    }
                     suggestOnPick = false;
                     var text = textOnPick;
                     textOnPick = null;
@@ -130,17 +137,8 @@ public sealed partial class StudioWindow
                             ExcludeSource(bound);
                         }
                         finally { changingApp = false; }
-                        // Let the first popup close before opening the destination picker.
-                        // Never inspect the source if its user cancels this second choice.
-                        appWindow.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
-                        {
-                            if (!ReferenceEquals(textOnPick, bound)) return;
-                            if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) { CancelAppRequest(); return; }
-                            if (!HasDestination()) return;
-                            appStatus.Text = PickHint(bound);
-                            appWindow.Focus();
-                            appWindow.IsDropDownOpen = true;
-                        }));
+                        PreferEditors();
+                        ReopenPicker(bound);
                     }
                     else if (text != null) RunApp(text.TeachLink ? ReplayAppMode.Teach : ReplayAppMode.Preview, text, link);
                     else RunApp(ReplayAppMode.Suggest);
@@ -168,7 +166,9 @@ public sealed partial class StudioWindow
                 teachMatch.ToolTip = "After Ready, drag over the first or last copy of a repeated word in the editor. Only the direction is saved.";
                 teachField = desk.Button("Teach key", () => RunApp(ReplayAppMode.Teach, ReplayTextRequest.FieldExample));
                 teachField.ToolTip = "Highlight a code after ID, Order, Batch, Ticket, Invoice or Build. Replay remembers only the field type.";
-                Space(appPane, Row(Detail("Teach"), teachMatch, teachField, teachTabEdge, rememberPosition), 8);
+                readCalculation = desk.Button("Read calculation", () => RunApp(ReplayAppMode.ReadCalculation));
+                readCalculation.ToolTip = "Finish a calculation such as 7 × 4 = 28. Preview just the operation before saving.";
+                Space(appPane, Row(Detail("Teach"), teachMatch, teachField, readCalculation, teachTabEdge, rememberPosition), 8);
                 forgetMatch = desk.Button("Forget match", () => ForgetMatch(false));
                 forgetField = desk.Button("Forget key", () => ForgetMatch(true));
                 forgetAnswer = desk.Button("Forget answer", () => ForgetMatch(false, true));
@@ -196,7 +196,11 @@ public sealed partial class StudioWindow
                 previewApp = desk.Button("Preview in app", () => RunApp(ReplayAppMode.Preview));
                 suggestApp = desk.Button("Suggest", () => RunApp(ReplayAppMode.Suggest));
                 suggestApp.ToolTip = "Preview a learned action without applying it. From Overview or Tasks, try “Suggest an app skill”.";
-                applyApp = desk.Button("Apply once", () => RunApp(ReplayAppMode.Apply), true);
+                applyApp = desk.Button("Apply once", () =>
+                {
+                    if (appPreview?.Calculation != null) SaveCalculation();
+                    else RunApp(ReplayAppMode.Apply);
+                }, true);
                 repeatSearch = desk.Button("Check again", () =>
                 {
                     var recent = recentLookup;
@@ -206,7 +210,7 @@ public sealed partial class StudioWindow
                     else RunApp(ReplayAppMode.Preview, recent.Plan.Request, recent);
                 }, true);
                 changeInput = desk.Button("New source…", ChooseLookupInput);
-                changeInput.ToolTip = "Choose another Calculator, File Explorer or Notepad window. Keep the chosen documents and preview a new answer.";
+                changeInput.ToolTip = "Keep the destination and preview a fresh result from another window.";
                 keepClear = desk.Button("Keep clear of…", CompareWindows);
                 cancelDocument = desk.Button("Cancel", () => { ClearAppPreview(); RefreshApps(); });
                 teachAnswer = desk.Button("Teach answer", () => RunApp(ReplayAppMode.TeachAnswer));
@@ -323,6 +327,7 @@ public sealed partial class StudioWindow
                 textOnPick = null;
                 linkOnPick = null;
                 appWindow.IsDropDownOpen = false;
+                RestoreEditorChoices();
                 if (appWindow.Items.Filter != null) appWindow.Items.Filter = null;
                 appStatus.Text = "Request cancelled. Nothing changed.";
             }
@@ -343,7 +348,7 @@ public sealed partial class StudioWindow
                     }
                 }
                 public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
-                    value is VisionWindowSource item ? Describe(item) : "";
+                    value is VisionWindowSource item ? Describe(item) : value as string ?? "";
 
                 internal string Describe(VisionWindowSource item) =>
                     hints.TryGetValue(item, out var hint) ? $"{hint} · {item.Label}" : item.Label;
@@ -380,15 +385,20 @@ public sealed partial class StudioWindow
             {
                 var previous = recentLookup;
                 if (!desk.CanSwitch || !InApps || previous?.CanChangeInput != true || !previous.Fits(SelectedApp)) return;
-                var choices = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).Where(w =>
-                    !previous.Source.In(w) && !previous.Index.In(w) && !previous.Destination.In(w) &&
-                    previous.History?.In(w) != true && previous.SavedGuide?.In(w) != true).ToArray();
-                WindowMenu(changeInput, choices, "Open another Calculator, File Explorer or Notepad window, then choose New source.",
+                bool computing = previous.Plan.Request.Calculation != null;
+                var choices = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).ToArray();
+                WindowMenu(changeInput, choices, computing ? "Open another File Explorer or Notepad window, then choose New source." :
+                    "Open another Calculator, File Explorer or Notepad window, then choose New source.",
                     (window, name) =>
                 {
+                    // Rank before excluding windows so Left / Middle / Right
+                    // stay relative to the desktop, even in a shorter menu.
+                    if (previous.Source.In(window) || previous.Index?.In(window) == true ||
+                        previous.Destination.In(window) || previous.History?.In(window) == true ||
+                        previous.SavedGuide?.In(window) == true) return null;
                     ReplayTextRequest.Input kind;
                     if (ReplayTarget.ExplorerCandidate(window)) kind = ReplayTextRequest.Input.ExplorerNumber;
-                    else if (window.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase))
+                    else if (!computing && window.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase))
                         kind = ReplayTextRequest.Input.Calculator;
                     else if (window.Label.StartsWith("Notepad ", StringComparison.OrdinalIgnoreCase))
                         kind = ReplayTextRequest.Input.Selection;
@@ -465,6 +475,48 @@ public sealed partial class StudioWindow
                 menu.IsOpen = true;
             }
 
+            // Prioritize known editors without inspecting any document or
+            // excluding other apps with an accessible text surface.
+            void PreferEditors()
+            {
+                var all = appWindow.Items.Cast<VisionWindowSource>().ToArray();
+                var editors = all.Where(w => w.Label.StartsWith("Notepad ", StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (editors.Length == 0 || editors.Length == all.Length) return;
+                editorChoices = all;
+                appWindow.ItemsSource = editors.Cast<object>().Concat(new object[] { MoreEditors }).ToArray();
+            }
+
+            bool RestoreEditorChoices()
+            {
+                if (editorChoices == null) return false;
+                var selected = SelectedApp;
+                bool expand = appWindow.SelectedItem as string == MoreEditors;
+                changingApp = true;
+                try
+                {
+                    appWindow.ItemsSource = editorChoices;
+                    editorChoices = null;
+                    appWindow.SelectedItem = selected;
+                }
+                finally { changingApp = false; }
+                return expand;
+            }
+
+            // Let the old popup close first. Cancel before reading a source
+            // if the user leaves this request between the two choices.
+            void ReopenPicker(ReplayTextRequest request)
+            {
+                appWindow.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+                {
+                    if (!suggestOnPick || !ReferenceEquals(textOnPick, request)) return;
+                    if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) { CancelAppRequest(); return; }
+                    if (!HasDestination()) return;
+                    appStatus.Text = PickHint(request);
+                    appWindow.Focus();
+                    appWindow.IsDropDownOpen = true;
+                }));
+            }
+
             void ExcludeSource(ReplayTextRequest text, VisionWindowSource history = null)
             {
                 appWindow.ItemsSource = appWindow.Items.Cast<VisionWindowSource>()
@@ -484,6 +536,10 @@ public sealed partial class StudioWindow
             string PickHint(ReplayTextRequest text)
             {
                 if (text == null) return "Choose one window for a suggestion. Nothing will run until you approve.";
+                if (text.Calculation != null && !text.NeedsSource)
+                    return $"Choose a different editor to find the result of {text.Calculation.Label}. No input sent.";
+                if (text.Calculation != null && text.From == ReplayTextRequest.Input.Selection)
+                    return $"Choose the editor with one whole number selected. Replay will apply {text.Calculation.Label}.";
                 if (text.NeedsSource) return text.From switch
                 {
                     ReplayTextRequest.Input.Calculator => "Choose Windows Calculator first.",
@@ -523,6 +579,7 @@ public sealed partial class StudioWindow
                     appStore = ReplayAppStore.For(desk.choiceFolder, false);
                     navigationStore = ReplayAppStore.For(desk.choiceFolder, true);
                     LoadMatch();
+                    LoadCalculation();
                     SetSkills(appStore.Load().Lessons.Concat(navigationStore.Load().Lessons).ToArray(), SelectedSkill);
                     appReady = true;
                     appStatus.Text = open.Count == 0 ? "Open an app and refresh the list." :
@@ -562,7 +619,7 @@ public sealed partial class StudioWindow
                         return;
                     }
                 }
-                else if (text?.From == ReplayTextRequest.Input.Calculator)
+                else if (text?.NeedsSource == true && text.From == ReplayTextRequest.Input.Calculator)
                 {
                     // Labels only narrow the picker. Verify the actual Windows package
                     // on the UIA worker before reading anything from the display.
@@ -574,7 +631,12 @@ public sealed partial class StudioWindow
                         ExcludeSource(text);
                         if (!HasDestination()) return;
                     }
+                    else if (calculators.Length == 0)
+                    { appStatus.Text = "Open Windows Calculator, then try again."; return; }
+                    else appWindow.Items.Filter = item => item is VisionWindowSource w &&
+                        w.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase);
                 }
+                if (text != null && (!text.NeedsSource || text.From == ReplayTextRequest.Input.Selection)) PreferEditors();
                 appStatus.Text = link?.Plan.History == null ? PickHint(text) :
                     "Choose a separate editor with a guide, such as a status and its explanation on each line.";
                 appWindow.Focus();
@@ -610,6 +672,10 @@ public sealed partial class StudioWindow
                 refreshApp.IsEnabled = idle;
                 teachApp.IsEnabled = teachPair.IsEnabled = teachTabEdge.IsEnabled = rememberPosition.IsEnabled = selected;
                 teachMatch.IsEnabled = teachField.IsEnabled = selected && matchChoice != null;
+                bool calculator = SelectedApp?.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase) == true;
+                readCalculation.Visibility = calculator ? Visibility.Visible : Visibility.Collapsed;
+                readCalculation.IsEnabled = selected && calculation != null;
+                teachMatch.Visibility = teachField.Visibility = calculator ? Visibility.Collapsed : Visibility.Visible;
                 bool hasMatch = matchChoice?.Last != null, hasField = matchChoice != null && matchChoice.Field != ReplayField.None;
                 bool hasAnswer = hasField && matchChoice.Answer != ReplayAnswer.None;
                 forgetAnswer.IsEnabled = idle && appReady && hasAnswer;
@@ -700,6 +766,16 @@ public sealed partial class StudioWindow
                         "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +
                     (skill.SuggestedVerifications == 0 ? "" : $"  ·  {skill.SuggestedVerifications} from suggestions");
+                if (appPreview?.Calculation is ReplayCalculation example)
+                {
+                    cardTitle.Text = "Calculator · " + example.Label;
+                    appCounts.Text = "Reuse the operation with a selected number or a number in a file name.";
+                    actionHint.Text = calculation?.Saved == true ? "Replace " + calculation.Label + " with this operation?" : "Save the operation only.";
+                    routeDetail.Text = "New number → " + example.Label + " → find the result in another editor";
+                    routeDetail.Visibility = cancelDocument.Visibility = Visibility.Visible;
+                    lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility = keepClear.Visibility = Visibility.Collapsed;
+                    applyApp.Content = "Save " + example.Label;
+                }
             }
 
             void ForgetApp()
@@ -769,6 +845,8 @@ public sealed partial class StudioWindow
                     try
                     {
                         memory = appStore.Load();
+                        if (text?.Calculation != null && !text.Calculation.Same(new ReplayCalculationStore(desk.choiceFolder).Load()))
+                        { appStatus.Text = "The calculation changed. Choose it again in Tasks."; RefreshApps(); return; }
                         if (repeat != null)
                         {
                             textPlan = repeat.Plan;

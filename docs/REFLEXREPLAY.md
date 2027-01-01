@@ -26,6 +26,18 @@ The picker can distinguish several windows of one process by position. For three
 
 If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
 
+### Reuse a calculation
+
+For example, you know a pack contains four parts. You want to find the total in an open dispatch list when the number of packs changes.
+
+1. In Windows Calculator finish **7 × 4 =**. Leave the expression and **28** visible. In **Replay → Apps**, choose CalculatorApp and click **Read calculation**. Review the proposed rule and choose **Save × 4**. This replaces any previous operation.
+2. Select **18** in a text editor. In **Tasks**, use **Selected number** in the new calculation row. Choose the source editor, then the dispatch list in a separate window. **Other apps…** expands the list beyond Notepad. Replay previews the line for **72**. **Show match** selects it without editing.
+3. Select **36** and use **Check again** to look for **144**. To keep the destination but read a number from a file name instead, select one item in File Explorer and choose **New source…** in Replay. Start with **File number** if the one-minute window has ended.
+
+Calculator must show a completed two-number expression with addition, subtraction, multiplication or division. Replay checks the displayed answer before offering to save. The example input and later inputs are unsigned integers of up to nine digits with no padding or grouping. The fixed second operand is 1–999. Results must be exact, nonnegative integers of up to nine digits. A displayed number alone cannot teach an operation. The calculation row ignores fragments such as **172**, **−72**, **72%** and **72.5** when searching for **72**.
+
+Replay saves one operator and its fixed operand with a version and revision under Windows user encryption. The example, source names, document text and results stay out of that lesson. **Forget operation** removes the rule. Ordinary text searches do not apply it.
+
 ### Use a number from File Explorer
 
 Select one visible item such as `Invoice 036.txt`. Ask **Find Explorer number** or **Найди номер из Проводника** and pick the folder window, then an editor. **Count Explorer number** only counts matches. Replay reads the displayed name in the active tab. It keeps leading zeros and leaves the file closed. Use a simple name with one number of up to 16 digits. Extra numbers, paths and multiple selections are unsupported.

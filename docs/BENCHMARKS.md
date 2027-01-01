@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Reusing a calculation across windows
+
+In the [manual Windows exercise](../tests/replay_apps/README.md#transfer-a-calculator-operation), one **7 × 4 = 28** demonstration was followed by four approved selections. An Explorer label supplied **18**, Notepad supplied **36**, and switching back to Explorer supplied **18** again. A new task used **36** from Notepad. Independent inspection of the selected text in a separate Notepad window returned **72**, **144**, **72**, **144** in that order. Both the short editor list and **Other apps…** were used. All 14 exercise files retained their original hashes.
+
+Between previews, replacing a selected **36** with **19** before approval triggered a fresh search. There was no **76** in the target. No new selection was sent and the previous **72** remained selected. After selecting **36** on a different row, **Check again** recovered the task. An earlier build mislabeled the middle editor as the right editor when filtering the source menu. The final run retained **Middle**. This is one operator-guided exercise on one Windows machine. The four checks reuse two inputs and one operation, so they do not estimate task success on unseen applications.
+
 ## Comparing an answer with its source
 
 The combined **Show + move** path took one approval after the search preview. The separate path took three clicks for **Show match**, **Beside source** and **Move once**. This compares clicks in one exercise, not task duration.

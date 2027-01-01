@@ -288,6 +288,63 @@ try {
         $unchanged.Sequence -ne $kept.Sequence -or $unchanged.Entries[0].Action -ne $case -or
         (Get-FileHash -LiteralPath $appFile).Hash -cne $appHash) { throw 'Navigation and app histories overlapped.' }
 
+    # The operation is explicit in the Calculator display. Never infer one
+    # from a result alone or persist the original operands as a lookup table.
+    & {
+        $read = $studio.GetType('ReflexCore.Studio.ReplayCalculation',$true).GetMethod('Read',$flags)
+        $example = $read.Invoke($null,@("Expression is 7 $([char]0xd7) 4 =", '28'))
+        $ru = [regex]::Unescape('\u0412\u044b\u0440\u0430\u0436\u0435\u043d\u0438\u0435 \u2014 ')
+        foreach ($sample in @(@("7 $([char]0x2212) 4 =", '3','14'), @('7 + 4 =','11','22'),
+                              @("${ru}8 $([char]0xf7) 2 =", '4','9'), @('7 * 4 =','28','72'))) {
+            $op = $read.Invoke($null,@($sample[0],$sample[1]))
+            if (!$op -or (Invoke-ReplayMember $op Apply @('18')) -cne $sample[2]) { throw 'Operation did not transfer.' }
+        }
+        foreach ($bad in '28','7 * 4','07 * 4 =','7.0 * 4 =','7 * 4 + 0 =','7 * 4% =',
+                         '28 + 0 =','28 / 0 =','28028 - 28000 =','2 8 + 0 =','7 * 3 =','-7 * -4 =','') {
+            if ($read.Invoke($null,@($bad,'28'))) { throw 'Invalid calculation demonstration.' }
+        }
+        $divide = $read.Invoke($null,@('8 / 2 =','4'))
+        $minus = $read.Invoke($null,@('7 - 4 =','3'))
+        if ($null -ne (Invoke-ReplayMember $divide Apply @('7')) -or $null -ne (Invoke-ReplayMember $minus Apply @('3')) -or
+            (Invoke-ReplayMember $minus Apply @('4')) -cne '0') { throw 'Inexact or signed calculation.' }
+        foreach ($bad in '036','-1','1.2','2 5','250000000','1e2','') {
+            if ($null -ne (Invoke-ReplayMember $example Apply @($bad))) { throw 'Ambiguous or oversized calculation.' }
+        }
+        $operations = New-ReplayObject ReplayCalculationStore @($dir)
+        $empty = Invoke-ReplayMember $operations Load
+        $stored = Invoke-ReplayMember $operations Replace @($empty,$example)
+        $another = New-ReplayObject ReplayCalculationStore @($dir)
+        $current = Invoke-ReplayMember $another Load
+        if (!(Invoke-ReplayMember $stored Same @($current)) -or (Invoke-ReplayMember $current Apply @('36')) -cne '144' -or
+            [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $dir 'replay-calculation-v1.bin'))).Contains('Operand')) {
+            throw 'Calculation storage round trip failed.'
+        }
+        Assert-Rejected { Invoke-ReplayMember $operations Replace @($empty,$minus) }
+        $kind = $studio.GetType('ReflexCore.Studio.ReplayTextRequest+Input',$true)
+        $make = $studio.GetType('ReflexCore.Studio.ReplayTextRequest',$true).GetMethod('Calculate',$flags)
+        $req = $make.Invoke($null,@([Enum]::Parse($kind,'Selection'),$current.PSObject.BaseObject))
+        $ctor = $studio.GetType('ReflexCore.Vision.VisionWindowSource',$true).GetConstructors($flags)[0]
+        $src = $ctor.Invoke(@(18,[IntPtr]1,[long]100,'src'))
+        $dest = $ctor.Invoke(@(18,[IntPtr]2,[long]100,'other'))
+        $bound = Invoke-ReplayMember $req Bind @($src)
+        $plan = Invoke-ReplayMember $bound Compose @((New-ReplayObject ReplayAppMemory))
+        $choice = Invoke-ReplayMember (New-ReplayObject ReplayMatchStore @($dir)) Load
+        $plan = Invoke-ReplayMember $plan WithChoice @($choice)
+        $text = "172 -72 72% 72.8 .72 72px 72,00 A-72 72 000`nTotal 72."
+        $hit = Invoke-ReplayMember $plan LocateValue @($text,'72')
+        $file = [Enum]::Parse($kind,'ExplorerNumber')
+        $swapped = Invoke-ReplayMember $plan ChangeInput @($file,$dest)
+        if ($hit.Item1 -ne 1 -or $hit.Item2 -ne $text.LastIndexOf('72') -or $hit.Item3 -ne 2 -or
+            (Invoke-ReplayMember $plan ChangeInput @($file,$src)) -or
+            (Invoke-ReplayMember $plan ChangeInput @([Enum]::Parse($kind,'Calculator'),$dest)) -or
+            !(Invoke-ReplayMember $swapped ChoiceCurrent @($dir))) { throw 'Incorrect numeric lookup or switch.' }
+        $cleared = $another.GetType().GetMethod('Replace',$flags).Invoke($another,@($current.PSObject.BaseObject,$null))
+        if ($cleared.Operator -or $cleared.Operand -or (Invoke-ReplayMember $swapped ChoiceCurrent @($dir)) -or
+            (Test-Path -LiteralPath (Join-Path $dir 'replay-calculation-v1.bin.previous'))) { throw 'Forgotten rule survived.' }
+        $null = Invoke-ReplayMember $another Replace @($cleared,$example)
+        if (Invoke-ReplayMember $plan ChoiceCurrent @($dir)) { throw 'Saving the same operation revived an old approval.' }
+    }
+
     # Independent examples in two contexts may serve a new request without
     # inventing a paired lesson or reinforcing what Replay selected itself.
     & {
@@ -608,7 +665,8 @@ finally {
     if ((Resolve-Path -LiteralPath $dir).ProviderPath -ieq (Join-Path $root $leaf) -and
         !((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         foreach ($name in 'replay-v1.bin','replay-v1.bin.previous','replay-apps-v1.bin','replay-apps-v1.bin.previous',
-                          'replay-navigation-v1.bin','replay-navigation-v1.bin.previous','replay-match-v1.bin','sample.txt','export.txt') {
+                          'replay-navigation-v1.bin','replay-navigation-v1.bin.previous','replay-match-v1.bin',
+                          'replay-calculation-v1.bin','sample.txt','export.txt') {
             $item = Join-Path $dir $name
             if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
         }

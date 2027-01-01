@@ -1,0 +1,101 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace ReflexCore.Studio;
+
+// Replay learns the operation the user actually finished in Calculator.
+// Neither the example's input nor its answer belongs in the encrypted lesson.
+internal sealed class ReplayCalculation
+{
+    public int Version { get; set; } = 1;
+    public long Revision { get; set; }
+    public string Operator { get; set; }
+    public int Operand { get; set; }
+
+    internal bool Saved => Operator != null;
+    internal string Label => Operator + " " + Operand.ToString(CultureInfo.InvariantCulture);
+    internal bool Valid => Version == 1 && Revision >= 0 && (Saved ?
+        Revision > 0 && Operator is "+" or "−" or "×" or "÷" && Operand is >= 1 and <= 999 :
+        Operand == 0);
+    internal bool Same(ReplayCalculation other) => other != null && Revision == other.Revision &&
+        Version == other.Version && Operator == other.Operator && Operand == other.Operand;
+
+    internal string Apply(string input)
+    {
+        if (!Valid || !Saved || input == null || input.Length is < 1 or > 9 ||
+            input.Length > 1 && input[0] == '0' || input.Any(c => c is < '0' or > '9')) return null;
+        long value = long.Parse(input, CultureInfo.InvariantCulture);
+        long result = Operator switch
+        {
+            "+" => value + Operand, "−" => value - Operand, "×" => value * Operand,
+            "÷" when value % Operand == 0 => value / Operand, _ => -1
+        };
+        return result is >= 0 and <= 999999999 ? result.ToString(CultureInfo.InvariantCulture) : null;
+    }
+
+    // Whitespace between tokens is allowed. Never strip grouping separators
+    // from a number or treat a decimal, percentage or partial sum as a rule.
+    static readonly Regex Binary = new(
+        @"\A([0-9]{1,9})[ \u00a0]*([+\-−×÷*/])[ \u00a0]*([1-9][0-9]{0,2})[ \u00a0]*=\z",
+        RegexOptions.CultureInvariant);
+
+    internal static ReplayCalculation Read(string expression, string answer)
+    {
+        if (expression == null || expression.Length > 100 || string.IsNullOrEmpty(answer)) return null;
+        expression = expression.Trim();
+        foreach (var prefix in new[] { "Expression is ", "Выражение — " })
+            if (expression.StartsWith(prefix, StringComparison.Ordinal))
+            { expression = expression.Substring(prefix.Length).TrimStart(); break; }
+        var m = Binary.Match(expression);
+        if (!m.Success) return null;
+        var lesson = new ReplayCalculation
+        {
+            Revision = 1,
+            Operator = m.Groups[2].Value switch { "-" => "−", "*" => "×", "/" => "÷", var op => op },
+            Operand = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture)
+        };
+        return lesson.Apply(m.Groups[1].Value) == answer ? lesson : null;
+    }
+
+    // A computed result must stand alone. In particular 72 is not 172,
+    // -72, 72.5, 72% or part of a reference code.
+    internal static bool Standalone(string text, int start, int end)
+    {
+        bool Bound(int index, int step)
+        {
+            if (index < 0 || index >= text.Length) return true;
+            char c = text[index];
+            if (char.IsLetterOrDigit(c) || char.IsSurrogate(c) ||
+                char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or
+                UnicodeCategory.SpacingCombiningMark or UnicodeCategory.Format or UnicodeCategory.ConnectorPunctuation ||
+                "+-−%‰/⁄".IndexOf(c) >= 0) return false;
+            if (step < 0 && c is '.' or ',') return false;
+            if (c is not ('.' or ',' or '\'' or ' ' or '\u00a0' or '\u202f')) return true;
+            int next = index + step;
+            return next < 0 || next >= text.Length || !char.IsDigit(text[next]);
+        }
+        return Bound(start - 1, -1) && Bound(end, 1);
+    }
+}
+
+internal sealed class ReplayCalculationStore : ReplayLocalFile<ReplayCalculation>
+{
+    internal ReplayCalculationStore(string folder) : base(folder, "replay-calculation-v1.bin", false) { }
+    protected override void Validate(ReplayCalculation value)
+    {
+        if (!value.Valid) throw new InvalidDataException();
+    }
+
+    internal ReplayCalculation Replace(ReplayCalculation previous, ReplayCalculation next)
+    {
+        if (previous == null || !previous.Same(Load()) || previous.Revision == long.MaxValue ||
+            next != null && (!next.Valid || !next.Saved)) throw new InvalidDataException();
+        var updated = new ReplayCalculation { Revision = previous.Revision + 1,
+            Operator = next?.Operator, Operand = next?.Operand ?? 0 };
+        Save(updated);
+        return updated;
+    }
+}

@@ -48,7 +48,8 @@ internal sealed partial class ReplayAppSurface
         internal readonly SearchSite Source, Index, History, Destination, SavedGuide;
         internal readonly string Summary, Route;
         internal bool PickingDestination => Destination == null;
-        internal bool CanChangeInput => Source != null && Index != null && Destination != null && Plan.Request.Trace;
+        internal bool CanChangeInput => Source != null && Destination != null &&
+            (Plan.Request.Calculation != null || Index != null && Plan.Request.Trace);
         internal readonly bool CanUseAnswer, OrderPending, CanCompare;
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary,
@@ -136,6 +137,10 @@ internal sealed partial class ReplayAppSurface
 
         SearchInput(string value, SearchSite source = null) { Value = value; Source = source; }
 
+        SearchInput(ReplayCalculation rule, SearchInput number) : this(rule.Apply(number.Value) ??
+            throw new Document.Problem("Use 1–9 digits with no leading zero and an exact nonnegative result of up to 9 digits."),
+            number.Source) => origin = number;
+
         SearchInput(string key, SearchSite index, byte[] digest,
             SearchInput origin, int matches, int line) : this(key, origin.Source)
         {
@@ -164,6 +169,8 @@ internal sealed partial class ReplayAppSurface
                 ReplayTextRequest.Input.Selection => $"Selection · {ReplayTake.Count(n, "character")}",
                 _ => origin == null ? "Document" : "Query"
             };
+            if (plan.Request.Calculation != null)
+                return $"{start} → {plan.Request.Calculation.Label} → {ReplayTake.Count(Value.Length, "digit")} → Editor";
             if (origin == null) return Source == null ? start : start + " → Editor";
             if (OrderPending) return $"{start} → {plan.Choice.Field} · line {line} → choose a history record";
             if (History != null)
@@ -187,6 +194,8 @@ internal sealed partial class ReplayAppSurface
             SearchSite sourceSite, SearchSite indexSite, SearchSite historySite)
         {
             var request = plan.Request;
+            if (request.Calculation != null)
+                return new SearchInput(request.Calculation, ReadSource(request, destination, sourceSite));
             if (!request.Trace) return ReadSource(request, destination, sourceSite);
             var index = request.Through;
             var field = plan.Choice?.Field ?? ReplayField.None;
@@ -255,25 +264,64 @@ internal sealed partial class ReplayAppSurface
                 return new SearchInput(term, site);
             }
 
+            var display = ReadCalculator(source, client, expected);
+            return new SearchInput(display.Number, display.Site);
+        }
+
+        static (VisionWindowSource App, AutomationElement Window, SearchSite Site, string Number)
+            ReadCalculator(VisionWindowSource source, System.Drawing.Rectangle client, SearchSite expected)
+        {
             var app = ReplayTarget.FrameContent(source) ?? source;
             if (!Calculator(app)) throw new Document.Problem("Choose the standard Windows Calculator as the source.");
             var window = AutomationElement.FromHandle(app.Window);
-            var display = window.FindAll(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, "CalculatorResults"));
-            if (window.Current.ProcessId != app.Pid || display.Count != 1)
-                throw new Document.Problem("Open the standard view of Windows Calculator and leave the display visible.");
-            var result = display[0];
-            var info = result.Current;
+            var result = CalculatorPart(window, app, client, "CalculatorResults");
+            var screen = new SearchSite(app, result, null, expected, source);
+            string number = DisplayNumber(result.Current.Name);
+            if (number == null)
+                throw new Document.Problem("Use a nonnegative integer on the English or Russian Calculator display. No separators.");
+            return (app, window, screen, number);
+        }
+
+        static AutomationElement CalculatorPart(AutomationElement window, VisionWindowSource app,
+            System.Drawing.Rectangle client, string id)
+        {
+            var parts = window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+            if (window.Current.ProcessId != app.Pid || parts.Count != 1)
+                throw new Document.Problem(id == "CalculatorExpression" ?
+                    "Finish a calculation with = in Standard mode first." :
+                    "Open the standard view of Windows Calculator and leave the display visible.");
+            var info = parts[0].Current;
             var bounds = info.BoundingRectangle;
             if (info.ProcessId != app.Pid || info.IsOffscreen || info.IsPassword || bounds.IsEmpty ||
                 bounds.Width <= 0 || bounds.Height <= 0 ||
                 !new Rect(client.X, client.Y, client.Width, client.Height).IntersectsWith(bounds))
                 throw new Document.Problem("The Calculator display is not visible.");
-            var screen = new SearchSite(app, result, null, expected, source);
-            string number = DisplayNumber(info.Name);
-            if (number == null)
-                throw new Document.Problem("Use a nonnegative integer on the English or Russian Calculator display. No separators.");
-            return new SearchInput(number, screen);
+            return parts[0];
+        }
+
+        // Two independent reads must agree on both controls, the program
+        // instance and the example. Only the rule survives the preview.
+        internal sealed class CalculationExample
+        {
+            internal readonly ReplayCalculation Rule;
+            readonly SearchSite output, expression;
+            readonly string answer;
+
+            internal CalculationExample(VisionWindowSource source)
+            {
+                using var pixels = new ReplayTarget.Physical();
+                var client = Geometry(source, out _);
+                var display = ReadCalculator(source, client, null);
+                output = display.Site;
+                answer = display.Number;
+                var line = CalculatorPart(display.Window, display.App, client, "CalculatorExpression");
+                expression = new SearchSite(display.App, line, null, null, source);
+                Rule = ReplayCalculation.Read(line.Current.Name, answer) ??
+                    throw new Document.Problem("Finish one whole-number operation such as 7 × 4 = 28. Use a second number from 1 to 999.");
+            }
+
+            internal bool Same(CalculationExample other) => other != null && Rule.Same(other.Rule) &&
+                answer == other.answer && output.Same(other.output) && expression.Same(other.expression);
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]

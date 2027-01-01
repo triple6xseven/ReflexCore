@@ -15,10 +15,15 @@ internal sealed class ReplayTextRequest
     internal readonly Input From;
     internal readonly VisionWindowSource Source, Through;
     internal readonly string Term;
+    internal readonly ReplayCalculation Calculation;
 
     ReplayTextRequest(Target destination, string term, Input from = Input.Literal, VisionWindowSource source = null,
-        VisionWindowSource through = null)
-    { Destination = destination; Term = term; From = from; Source = source; Through = through; }
+        VisionWindowSource through = null, ReplayCalculation calculation = null)
+    { Destination = destination; Term = term; From = from; Source = source; Through = through; Calculation = calculation; }
+
+    internal static ReplayTextRequest Calculate(Input from, ReplayCalculation rule) =>
+        from is Input.Selection or Input.ExplorerNumber && rule?.Saved == true && rule.Valid ?
+            new(Target.Preferred, null, from, calculation: rule) : throw new ArgumentException("Expected a learned operation.");
     internal bool Trace => Destination == Target.Trace;
     internal bool TeachLink => Destination == Target.TeachLink;
     internal bool NeedsSource => From != Input.Literal && Source == null;
@@ -28,7 +33,7 @@ internal sealed class ReplayTextRequest
         Input.Calculator => "Calculator", Input.Selection => "Selection", Input.ExplorerNumber => "Explorer",
         _ => "Query"
     };
-    internal ReplayTextRequest Bind(VisionWindowSource picked) => NeedsSource ? new(Destination, Term, From, picked) :
+    internal ReplayTextRequest Bind(VisionWindowSource picked) => NeedsSource ? new(Destination, Term, From, picked, calculation: Calculation) :
         NeedsIndex ? new(Destination, Term, From, Source, picked) : throw new InvalidOperationException();
     internal ReplayTextRequest Follow(VisionWindowSource journal) =>
         TeachLink && Source != null && Term == null && journal != null && !Source.SameWindow(journal)
@@ -152,19 +157,29 @@ internal sealed partial class ReplayTextPlan
 
     internal ReplayTextPlan ReviewHistory() => History == null ? null : new(Request, matchCase, whole, evidence, Choice);
 
-    // Keep the learned lookup and its exact journal. Only the live input
-    // changes. A literal or a demonstration must start a separate request.
+    // Keep the calculation or the lookup and its journal. The new input
+    // needs a fresh read and a new preview.
     internal ReplayTextPlan ChangeInput(ReplayTextRequest.Input kind, VisionWindowSource picked)
     {
-        if (!Request.Trace || Request.Source == null || Request.Through == null || picked == null ||
-            picked.SameWindow(Request.Source) || picked.SameWindow(Request.Through) ||
-            picked.SameWindow(History) || kind == ReplayTextRequest.Input.Literal) return null;
-        var request = ReplayTextRequest.LiveLink(kind, false).Bind(picked).Bind(Request.Through);
+        if (Request.Source == null || picked == null || picked.SameWindow(Request.Source) ||
+            picked.SameWindow(Request.Through) || picked.SameWindow(History)) return null;
+        ReplayTextRequest request;
+        if (Request.Calculation != null)
+        {
+            if (kind is not (ReplayTextRequest.Input.Selection or ReplayTextRequest.Input.ExplorerNumber)) return null;
+            request = ReplayTextRequest.Calculate(kind, Request.Calculation).Bind(picked);
+        }
+        else
+        {
+            if (!Request.Trace || Request.Through == null || kind == ReplayTextRequest.Input.Literal) return null;
+            request = ReplayTextRequest.LiveLink(kind, false).Bind(picked).Bind(Request.Through);
+        }
         return new ReplayTextPlan(request, matchCase, whole, evidence, Choice, History);
     }
 
-    internal bool ChoiceCurrent(string folder) => !Request.UsesChoice || Choice != null &&
-        Choice.Same(new ReplayMatchStore(folder).Load());
+    internal bool ChoiceCurrent(string folder) =>
+        (Request.Calculation == null || Request.Calculation.Same(new ReplayCalculationStore(folder).Load())) &&
+        (!Request.UsesChoice || Choice != null && Choice.Same(new ReplayMatchStore(folder).Load()));
 
     internal bool Current(ReplayAppMemory memory)
     {
@@ -211,7 +226,8 @@ internal sealed partial class ReplayTextPlan
             int at = text.IndexOf(term, i, comparison);
             if (at < 0) break;
             int end = at + term.Length;
-            if (reference ? !ReplayReference.Bounded(text, at, end) :
+            if (Request.Calculation != null ? !ReplayCalculation.Standalone(text, at, end) :
+                reference ? !ReplayReference.Bounded(text, at, end) :
                 (word ?? whole) == true && (at > 0 && Word(text[at - 1]) || end < text.Length && Word(text[end])))
             { i = at + 1; continue; }
             if (count++ == 0 || last) offset = at;
@@ -236,6 +252,7 @@ internal sealed partial class ReplayTextPlan
             string source = evidence.Length == 0 ? "Literal search" : "From your lessons";
             string direction = Request.Destination != ReplayTextRequest.Target.Preferred && !Request.Trace ? "" :
                 Choice?.Last == null ? " · First by default" : Last ? " · Learned last" : " · Learned first";
+            if (Request.Calculation != null) return $"Learned {Request.Calculation.Label} · Standalone number{direction}";
             if (Request.Trace)
             {
                 string rule = LearnedLink ? ReplayLink.Describe(EffectiveRules) :

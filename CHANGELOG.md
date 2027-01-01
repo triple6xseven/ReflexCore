@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Reuse a calculation](docs/REFLEXREPLAY.md#reuse-a-calculation)** in the Replay draft. Show one finished operation in Windows Calculator. Find the result for a different number selected in an editor or in a File Explorer name. **New source…** keeps the chosen destination. Window position labels stay consistent when a picker hides windows already in use.
+
 - **Show + move** in Replay can highlight a live result and place its window beside the source with one approval. A changed input triggers a fresh preview. You can still highlight without moving or undo only the move.
 
 - [Keep a result beside its source](docs/REFLEXREPLAY.md#keep-a-result-beside-its-source) in the Replay draft. Reuse a taught window position while keeping another app clear. Calculator can now supply a placement example. Preview the move and undo it without resizing either window.
