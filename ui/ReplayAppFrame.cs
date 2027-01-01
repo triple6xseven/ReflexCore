@@ -3,6 +3,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace ReflexCore.Studio;
@@ -66,15 +67,41 @@ internal sealed partial class ReplayTarget
         return source.SameWindow(current) ? AppChoice(current) : null;
     }
 
-    // For two windows of the same editor, give the operator a visual cue
-    // without inspecting either title. Only the original window ID binds.
-    internal static string RelativePosition(VisionWindowSource item, VisionWindowSource other)
+    // Take one geometry snapshot per group for the picker. Window titles
+    // and document contents are deliberately not part of these hints.
+    internal static string[] WindowHints(VisionWindowSource[] group)
     {
-        if (item.Pid != other.Pid || item.SameWindow(other) ||
-            !GetWindowRect(item.Window, out var a) || !GetWindowRect(other.Window, out var b)) return "";
-        long dx = (long)a.Left + a.Right - b.Left - b.Right;
-        long dy = (long)a.Top + a.Bottom - b.Top - b.Bottom;
-        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) < 32) return "";
-        return Math.Abs(dx) >= Math.Abs(dy) ? (dx < 0 ? "Left" : "Right") : (dy < 0 ? "Upper" : "Lower");
+        if (group.Length < 2) return null;
+        var x = new long[group.Length];
+        var y = new long[group.Length];
+        for (int i = 0; i < group.Length; i++)
+        {
+            if (!GetWindowRect(group[i].Window, out var r)) return null;
+            x[i] = (long)r.Left + r.Right;
+            y[i] = (long)r.Top + r.Bottom;
+        }
+        return PositionHints(x, y);
+    }
+
+    // Coordinates are doubled centers. Use one unambiguous axis across
+    // the group, or keep the regular window labels when centers coincide.
+    internal static string[] PositionHints(long[] x, long[] y)
+    {
+        string[] Along(long[] values, bool horizontal)
+        {
+            var order = Enumerable.Range(0, values.Length).OrderBy(i => values[i]).ToArray();
+            var labels = new string[order.Length];
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (i > 0 && values[order[i]] - values[order[i - 1]] < 32) return null;
+                labels[order[i]] = i == 0 ? (horizontal ? "Left" : "Upper") :
+                    i == order.Length - 1 ? (horizontal ? "Right" : "Lower") :
+                    order.Length == 3 ? "Middle" :
+                    $"{i + 1} of {order.Length} from {(horizontal ? "left" : "top")}";
+            }
+            return labels;
+        }
+        return x.Max() - x.Min() >= y.Max() - y.Min() ?
+            Along(x, true) ?? Along(y, false) : Along(y, false) ?? Along(x, true);
     }
 }

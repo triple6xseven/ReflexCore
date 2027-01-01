@@ -59,6 +59,8 @@ For the shipment sample below, use semicolons as shown. After **Follow link**, c
 
 ### Switch between Calculator and File Explorer
 
+For a picker check, position three Notepad windows of a single process side by side. Open **Tasks → Selected text** and pick the right window. In the next picker the other two should still read **Left** and **Middle**. Cancel before teaching. Windows with coincident centers should show no position hints.
+
 Use the two sample columns below in separate Notepad windows. In a separate folder create two empty files named `Invoice 144.txt` and `Invoice 72.txt`. Keep one selected in the active Explorer tab.
 
 1. In a fresh exercise select the 144 file. In **Tasks → File Explorer**, choose the folder window and the journal. After **Ready**, select `RX-913` on journal line 2. Choose **Follow link**, then the shipment window. Use **Teach answer** and select `shipped` on line 2 after **Ready**.

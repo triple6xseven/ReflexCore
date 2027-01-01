@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Replay now distinguishes three or more windows of the same process by position when there is a clear order. Hints stay consistent as you choose the source and journal.
+
 - **[New source](docs/REFLEXREPLAY.md#keep-the-documents-and-change-the-input)** lets you keep the same journal and history open while switching between a selected file, Calculator and a text selection. Each new lookup has its own preview.
 
 - **[Teach order](docs/REFLEXREPLAY.md#show-the-answer-beside-a-key)** lets you refine a single-record example when the next reference has several answers. Show the first or last answer once. The existing journal lookup stays in place.

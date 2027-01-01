@@ -20,7 +20,9 @@ Leave a result visible in Windows Calculator. Ask **Find calculator result** or 
 
 For text, select a short visible phrase in another editor, ask **Find selection** or **Найди выделенное**, then choose the source and destination windows. Use **Count selection** or **Посчитай выделенное** to leave the destination untouched. The same search lessons apply. No clipboard access is needed.
 
-After a result with a live source, **Check again** is available for one minute. Change the Calculator result or your selection and click it to preview another lookup in the same windows. You can also use it with a reference search. The window list can distinguish two windows of one process by their relative positions. Switching tabs or replacing a control ends the shortcut. **Done** clears it. Each new highlight still needs **Show match**.
+After a result with a live source, **Check again** is available for one minute. Change the Calculator result or your selection and click it to preview another lookup in the same windows. Switching tabs or replacing a control ends the shortcut. **Done** clears it. Each new highlight still needs **Show match**.
+
+The picker can distinguish several windows of one process by position. For three windows side by side, look for **Left**, **Middle** and **Right**. These hints keep their original order as you pick each window. If two windows overlap too closely, separate them and start a fresh request. The hints use window geometry only.
 
 If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
 

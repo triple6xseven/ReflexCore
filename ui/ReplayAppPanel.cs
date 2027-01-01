@@ -316,17 +316,24 @@ public sealed partial class StudioWindow
 
             sealed class SearchLabels : System.Windows.Data.IValueConverter
             {
-                readonly VisionWindowSource[] windows;
-                internal SearchLabels(VisionWindowSource[] windows) => this.windows = windows;
+                readonly System.Collections.Generic.Dictionary<VisionWindowSource, string> hints = new();
+                internal SearchLabels(VisionWindowSource[] windows)
+                {
+                    // Keep the original ranking when a previous choice is
+                    // removed from the next picker in the same request.
+                    foreach (var group in windows.GroupBy(w => w.Pid))
+                    {
+                        var items = group.ToArray();
+                        var positions = ReplayTarget.WindowHints(items);
+                        if (positions == null) continue;
+                        for (int i = 0; i < items.Length; i++) hints.Add(items[i], positions[i]);
+                    }
+                }
                 public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
                     value is VisionWindowSource item ? Describe(item) : "";
 
-                internal string Describe(VisionWindowSource item)
-                {
-                    var peers = windows.Where(w => w.Pid == item.Pid && !w.SameWindow(item)).Take(2).ToArray();
-                    string hint = peers.Length == 1 ? ReplayTarget.RelativePosition(item, peers[0]) : "";
-                    return hint.Length == 0 ? item.Label : $"{hint} · {item.Label}";
-                }
+                internal string Describe(VisionWindowSource item) =>
+                    hints.TryGetValue(item, out var hint) ? $"{hint} · {item.Label}" : item.Label;
                 public object ConvertBack(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
                     System.Windows.Data.Binding.DoNothing;
 

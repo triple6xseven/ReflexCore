@@ -339,6 +339,14 @@ try {
         $lastPlan = Invoke-ReplayMember $auto WithChoice @((Invoke-ReplayMember $reopen Load))
         Check-Match $lastPlan $text 3 ($text.LastIndexOf('Retry')) 4
         $display = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+SearchInput',$true).GetMethod('DisplayNumber',$flags)
+        $positions = $studio.GetType('ReflexCore.Studio.ReplayTarget',$true).GetMethod('PositionHints',$flags)
+        function Get-ReplayPositions([long[]]$x,[long[]]$y) {
+            $positions.Invoke($null,@($x,$y)) -join ','
+        }
+        if ((Get-ReplayPositions @(120,10) @(0,0)) -cne 'Right,Left' -or
+            (Get-ReplayPositions @(220,-22,100) @(40,10,20)) -cne 'Right,Left,Middle' -or
+            (Get-ReplayPositions @(80,80,440) @(100,150,50)) -cne 'Middle,Lower,Upper' -or
+            (Get-ReplayPositions @(0,30,150) @(0,4,70)) -cne '') { throw 'Ambiguous or incorrect picker order.' }
         foreach ($label in '72','Display is 72',([regex]::Unescape('\u041e\u0442\u043e\u0431\u0440\u0430\u0436\u0430\u0442\u044c \u043a\u0430\u043a 72'))) {
             if ($display.Invoke($null,@($label)) -cne '72') { throw 'Calculator result not understood.' }
         }
