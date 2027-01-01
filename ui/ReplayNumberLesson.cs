@@ -28,21 +28,22 @@ internal sealed partial class ReplayAppSurface
 
     internal sealed partial class SearchInput
     {
-        // Check the adjacent characters, including the digit beyond a decimal
-        // point or grouping space. Never read the rest of the source document.
+        // Two neighbours catch a decimal point or grouping space and its
+        // digit. A size needs a few more to distinguish "Box" from "10 x".
         internal static bool CompleteSelection(TextPatternRange range, string selected, string value,
-            Func<string, int, int, bool> bounded)
+            Func<string, int, int, bool> bounded, int neighbours = 2)
         {
-            if (value == null) return false;
+            if (value == null || neighbours is < 1 or > 8) return false;
             var left = range.Clone();
             left.MoveEndpointByRange(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.Start);
-            left.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -2);
+            left.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -neighbours);
             var right = range.Clone();
             right.MoveEndpointByRange(TextPatternRangeEndpoint.Start, range, TextPatternRangeEndpoint.End);
-            right.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, 2);
-            var prefix = left.GetText(9);
-            var suffix = right.GetText(9);
-            if (prefix.Length > 8 || suffix.Length > 8 || range.GetText(selected.Length + 1) != selected) return false;
+            right.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, neighbours);
+            int limit = neighbours * 4; // A UIA character can span multiple UTF-16 units.
+            var prefix = left.GetText(limit + 1);
+            var suffix = right.GetText(limit + 1);
+            if (prefix.Length > limit || suffix.Length > limit || range.GetText(selected.Length + 1) != selected) return false;
             // Check the boundary in the original range, including any newline.
             string context = prefix + selected + suffix;
             int end = prefix.Length + value.Length;

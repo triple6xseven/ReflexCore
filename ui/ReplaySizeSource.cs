@@ -30,7 +30,8 @@ internal sealed partial class ReplayAppSurface
             var range = SearchInput.SelectedRange(editor, Geometry(editor, out _), expected, out site);
             string text = range.GetText(33);
             var size = PaintScale.Requested(text);
-            if (size.IsEmpty || !SearchInput.CompleteSelection(range, text, ReplayCalculation.SelectedLine(text), PaintScale.WholeSize))
+            if (size.IsEmpty || !SearchInput.CompleteSelection(range, text, ReplayCalculation.SelectedLine(text),
+                PaintScale.WholeSize, PaintScale.SizeContext))
                 throw new Problem("Select one complete size such as 320 × 180 px in the editor. Each side must fit 8,192 px and the image must fit 16 MP.");
             return size;
         }

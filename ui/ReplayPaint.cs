@@ -45,16 +45,30 @@ internal sealed partial class ReplayAppSurface
             return WithinBudget(size) ? size : default;
         }
 
+        internal const int SizeContext = 8;
         internal static bool WholeSize(string text, int start, int end)
         {
             if (!ReplayCalculation.Standalone(text, start, end)) return false;
             // A bare size must end the line. Do not silently interpret a
             // partial selection before " cm", " dpi" or a third axis as px.
             if (char.IsDigit(text[end - 1]) && end < text.Length && text[end] is not ('\r' or '\n')) return false;
-            int before = start - 1;
-            if (before >= 0 && text[before] is ' ' or '\u00a0') --before;
-            return (before < 0 || text[before] is not ('×' or '*')) &&
-                (end == text.Length || text[end] is not ('×' or '*'));
+            // A spaced x can be an axis on either side of the selection.
+            // Stop at a row or column boundary. Keep labels like "Box".
+            bool ExtraAxis(int i, int step)
+            {
+                for (int n = 0; n < SizeContext; n++, i += step)
+                {
+                    if (i < 0 || i >= text.Length) return false;
+                    char c = text[i];
+                    if (char.GetUnicodeCategory(c) == UnicodeCategory.SpaceSeparator) continue;
+                    if (c is '×' or '*') return true;
+                    if (c is not ('x' or 'X' or 'х' or 'Х')) return false;
+                    int next = i + step;
+                    return next < 0 || next >= text.Length || !char.IsLetter(text[next]);
+                }
+                return true; // No visible boundary within the bounded reading.
+            }
+            return !ExtraAxis(start - 1, -1) && !ExtraAxis(end, 1);
         }
 
         internal static ReplayCalculation Fit(Size original, Size requested)

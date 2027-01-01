@@ -357,6 +357,20 @@ try {
         foreach ($edge in @('1324x162',1),@('324x1620',0),@('324x162 cm',0),@('9.324x162',2),@("1$([char]0xd7)324x162",2)) {
             if ($wholeSize.Invoke($null,@($edge[0],$edge[1],($edge[1]+7)))) { throw 'Accepted a partial image size.' }
         }
+        # A two-axis selection can look complete while the same line supplies a third axis.
+        foreach ($axis in 'x','X',[char]0x445,[char]0x425,[char]0xd7,'*') {
+            $prefix = "10 $axis  "
+            $suffix = "$([char]0xa0)$axis 2"
+            if ($wholeSize.Invoke($null,@(($prefix+'324x162'),$prefix.Length,($prefix.Length+7))) -or
+                $wholeSize.Invoke($null,@(('324x162 px'+$suffix),0,10))) {
+                throw 'Accepted a partial three-axis measurement.'
+            }
+        }
+        if (!$wholeSize.Invoke($null,@('Box 324x162 px',4,14)) -or
+            !$wholeSize.Invoke($null,@("x`n324x162 px`tx 2",2,12)) -or
+            $wholeSize.Invoke($null,@((' '*8+'324x162'),8,15))) {
+            throw 'Lost a normal label, crossed a row or column, or guessed across an unbounded gap.'
+        }
         $original = [Drawing.Size]::new(270,135)
         if (!$wholeSize.Invoke($null,@("w 324x162`n",2,9)) -or
             !(Invoke-ReplayMember ($fit.Invoke($null,@($original,$desired))) Same @($ratio.Invoke($null,@(120)))) -or

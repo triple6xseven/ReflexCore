@@ -137,6 +137,8 @@ The order and the percentage are separate lessons. For example, after a verified
 
 Use an exact width and height in pixels. A line ending with **324x162** works too. Include the unit when selecting a size with **px** or **пикс.**. The requested dimensions must use one whole percentage on both axes. **324 × 161** would distort this example and **320 × 160** would require a fractional percentage. Neither offers a resize.
 
+Select both dimensions together. Replay checks up to eight adjacent characters on either side for an extra axis. The label in `Box 324x162 px` is fine. Selecting the last two dimensions of `10 x 324x162 px` is ambiguous. If the selection is surrounded by wide runs of spaces, put the size on its own line.
+
 After a verified change, select another size in the same document. Choose **Tasks → Next size** or enter **Следующий размер**. Replay checks that the original editor tab and Paint window are still present, reads the current dimensions and offers a new preview. Each change needs its own **Resize once**. Closing Replay clears the pair. **Forget operation** also clears it when deleting a saved calculation.
 
 If identical Notepad windows overlap, the picker may label them **Front**, **Middle** and **Back**. This describes their stacking when the list opened. Bring your editor to the front before starting the task.
