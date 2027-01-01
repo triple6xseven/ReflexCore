@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 #[cfg(any(test, feature = "owned-replay"))]
 mod decision;
 #[cfg(any(test, feature = "owned-replay"))]
+mod history;
+#[cfg(any(test, feature = "owned-replay"))]
 mod ledger;
 #[cfg(any(test, feature = "owned-replay"))]
 mod owner;

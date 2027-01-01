@@ -35,6 +35,19 @@ Source success freezes the demonstrated operation, revision, compatibility and e
 
 The private `study/experience.sqlite3` stores exercise policy, package identity, decisions, application counters, capsules and any preview entry. The generated windows also write their own counters in `study/apps`. Only opted-in source training and target adaptation include feature vectors and outcomes. The shared transfer contract validates those examples inside the settlement transaction. Demonstrations, controls, retention and final target checks never produce samples. Disabling collection still records verification facts. No weights change. Retain the evidence privately and discard the generated package after review.
 
+## Inspect an interrupted exercise
+
+After the exercise has exited, use the same developer build and the original study directory.
+
+```powershell
+$history = & .\target\debug\reflexcore.exe learning replay inspect "$scratch\study" | ConvertFrom-Json
+$history.steps | Format-Table generation,app,phase,recorded,witness,matches
+```
+
+The reader opens the journal read-only, checks the session and decision hashes and compares each settled step with the original application's file identity and counters. The two match counts appear only when that evidence agrees. A copied file may have a different identity. A pending or unknown step stays unconfirmed even if a later file looks correct. This command never opens the test windows or issues another action.
+
+`completion_recorded` describes the original close. It is null for older journals that lack a completion record. Check `unresolved` and `changed_or_missing` separately. A matching witness can also confirm that the application reversed a change. The report checks local consistency only. It cannot authenticate the writer, add a skill or grant training credit.
+
 ## Observed results
 
 Two runs used real Windows controls and an operator click supplied through Computer Use. All documents and application counters came from the project fixtures. These numbers count matching lines before and after the choice.
@@ -45,5 +58,7 @@ Two runs used real Windows controls and an operator click supplied through Compu
 | Match case | 70 → 30 | 77 → 55 | 48 → 24 | 45 → 36 | 0 by default |
 
 Both runs passed the six interruption and conflict controls. A separate readback compared all 24 records with the fixtures. Earlier runs exposed a missing font catalog, an incorrect WPF viewport reading from recycled list items and a missed demonstration deadline. The missed demonstration received no credit.
+
+The history reader also matched all 48 steps in four saved runs, including their negative controls. Only one run used the newer completion record. Closing the source window during a separate demonstration left one unconfirmed step, zero examples and no preview. Reading that session again left its database unchanged.
 
 This tests two known operations in two instrumented applications. The limited choice set and generated effects cannot establish performance in an unrelated application or game. See [the acquisition experiment](TRANSFER-ACQUISITION.md) for the separate synthetic comparison and [Oracle's evidence boundary](TRANSFER-ORACLE-BOUNDARY.md) for unresolved field requirements.

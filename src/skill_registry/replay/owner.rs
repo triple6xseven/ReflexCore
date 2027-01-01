@@ -27,7 +27,10 @@ const FILES: [&str; 5] = [
     "ReflexCore.Studio.dll",
     "Fonts/catalog.json",
 ];
-const USAGE: &str = "learning replay qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
+const USAGE: &str = "learning replay inspect <study directory> | qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
+
+pub(super) const KIT_TABLE: &str =
+    "CREATE TABLE compatibility(digest TEXT PRIMARY KEY,record TEXT NOT NULL)";
 
 struct Kit {
     root: Directory,
@@ -165,7 +168,7 @@ fn tick(start: Instant) -> u64 {
     start.elapsed().as_micros() as u64
 }
 
-fn observe(apps: &Directory, scope: &str, start: Instant) -> Result<Read> {
+pub(super) fn observe(apps: &Directory, scope: &str, start: Instant) -> Result<Read> {
     let path = apps.path.join(format!("{scope}.json"));
     let until = Instant::now() + Duration::from_millis(400);
     let mut file = loop {
@@ -258,6 +261,10 @@ fn fresh(path: &Path) -> Result<Directory> {
 }
 
 pub(super) fn run(args: &[&str]) -> Result<()> {
+    if let ["inspect", directory] = args {
+        println!("{}", super::history::inspect(Path::new(directory))?);
+        return Ok(());
+    }
     let ["qualify", kit, directory, goal, "--allow-owned-input", flags @ ..] = args else {
         return Err(USAGE.into());
     };
@@ -291,10 +298,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     let session = sha256(task_integrity::run_id().as_bytes());
     let run = sha256(task_integrity::run_id().as_bytes());
     let compatibility = canonical_digest("reflexcore.replay.compatibility.v1", &kit.compatibility)?;
-    db.execute(
-        "CREATE TABLE compatibility(digest TEXT PRIMARY KEY,record TEXT NOT NULL)",
-        [],
-    )?;
+    db.execute(KIT_TABLE, [])?;
     db.execute(
         "INSERT INTO compatibility VALUES(?1,?2)",
         [&compatibility, &kit.compatibility.to_string()],

@@ -292,6 +292,70 @@ fn loss_of_final_read_or_clean_exit_never_publishes_a_preview() {
 }
 
 #[test]
+fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writing() {
+    use super::{history, owner};
+    use std::{fs, path::PathBuf};
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            for name in ["experience.sqlite3", "experience.sqlite3-journal"] {
+                let _ = fs::remove_file(self.0.join(name));
+            }
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+    for stop in [false, true] {
+        let path =
+            std::env::temp_dir().join(format!("ReplayRead-{}", crate::task_integrity::run_id()));
+        fs::create_dir(&path).unwrap();
+        let root = Scratch(path);
+        let file = root.0.join("experience.sqlite3");
+        let db = Connection::open(&file).unwrap();
+        db.execute(owner::KIT_TABLE, []).unwrap();
+        let mut ledger = Ledger::new(
+            db,
+            "session".into(),
+            "run".into(),
+            "kit".into(),
+            2,
+            true,
+            true,
+            true,
+        )
+        .unwrap();
+        let first = choice(ledger.next_scope().unwrap().unwrap());
+        ledger.reserve(&first).unwrap();
+        let (reply, post) = state_after(&first);
+        ledger
+            .finish(first.settle(reply, post, false).unwrap())
+            .unwrap();
+        ledger
+            .reserve(&choice(ledger.next_scope().unwrap().unwrap()))
+            .unwrap();
+        if stop {
+            ledger.interrupt().unwrap();
+        }
+        drop(ledger);
+        let before = fs::read(&file).unwrap();
+        let report = history::inspect(&root.0).unwrap();
+        assert_eq!(report["steps"][0]["witness"], "unavailable");
+        assert_eq!(report["steps"][1]["witness"], "unconfirmed");
+        assert_eq!(report["unresolved"], 1);
+        assert_eq!(report["completion_recorded"], false);
+        assert_eq!(report["dispatch_authority"], false);
+        assert_eq!(before, fs::read(&file).unwrap());
+        let db = Connection::open(&file).unwrap();
+        db.execute(
+            "UPDATE decisions SET effect='different' WHERE generation=1",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        assert!(history::inspect(&root.0).is_err());
+    }
+}
+
+#[test]
 fn reject_cross_instance_late_or_conflicting_proof_even_with_a_successful_actor() {
     let ledger = exercise(true, true, 1);
     for failure in 0..11 {

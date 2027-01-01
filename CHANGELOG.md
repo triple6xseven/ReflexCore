@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Inspect [Replay exercise history](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) without reopening applications. See which step was interrupted and compare earlier search counts with the application's own record.
+
 - Replay now waits for the last independent target check and a clean exit before showing a skill in the exercise registry. An interrupted exercise keeps earlier verified examples without publishing the skill.
 
 - Replay can suggest two familiar search settings together in a smaller app. It checks that both choices repeated with the extra option on and off or at different list positions.

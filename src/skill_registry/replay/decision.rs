@@ -1,5 +1,5 @@
-//! Mint and consume an in-process choice. The only deserializable values are
-//! the actor's small replies and a different process's search statistics.
+//! Mint and consume an in-process choice. The history reader can decode
+//! application and phase names, never a choice or a settlement.
 use crate::{
     skill_transfer::canonical_digest,
     transfer_lab::{Candidate, Episode, Observation, Outcome, Panel, Witness},
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub(super) const FRESH_US: u64 = 1_500_000;
 pub(super) const HORIZON_US: u64 = 30_000_000;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(super) enum Phase {
     Demonstrate,
     Teach,
@@ -38,7 +38,7 @@ impl Phase {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(super) enum App {
     Forms,
     Wpf,

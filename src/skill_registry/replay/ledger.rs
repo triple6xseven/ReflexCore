@@ -6,7 +6,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-const DDL: &str = "
+pub(super) const DDL: &str = "
 PRAGMA trusted_schema=OFF;
 PRAGMA synchronous=FULL;
 PRAGMA locking_mode=EXCLUSIVE;

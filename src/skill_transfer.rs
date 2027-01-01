@@ -4,6 +4,10 @@ mod capsule;
 mod contract;
 #[cfg(all(windows, any(test, feature = "owned-replay")))]
 pub(crate) use contract::{canonical_digest, sha256};
+#[cfg(all(windows, any(test, feature = "owned-replay")))]
+pub(crate) fn matches_record(domain: &str, body: &str, expected: &str) -> bool {
+    contract::canonical_digest_bytes(domain, body.as_bytes()).is_ok_and(|hash| hash == expected)
+}
 mod corpus;
 mod desktop;
 mod evaluation;
