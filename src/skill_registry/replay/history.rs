@@ -2,7 +2,7 @@
 //! training sample can be constructed here. Files are local history, not
 //! authentication of their author.
 use super::{
-    decision::{App, Phase, State},
+    decision::{App, Phase, State, FRESH_US, HORIZON_US},
     ledger, owner,
 };
 use crate::{
@@ -81,6 +81,7 @@ CREATE TABLE preview_registry(
 
 fn snapshot(db: &Connection, apps: Option<&Directory>, supports_completion: bool) -> Result<Value> {
     let mut steps = Vec::new();
+    let mut effects = Vec::new();
     let mut unresolved = 0;
     let mut changed = 0;
     if db.query_row("SELECT COUNT(*) FROM run_policy", [], |r| {
@@ -113,12 +114,17 @@ fn snapshot(db: &Connection, apps: Option<&Directory>, supports_completion: bool
             || s["session"] != row.get::<_, String>(7)?
             || s["run"] != row.get::<_, String>(8)?
             || s["compatibility"] != row.get::<_, String>(9)?
+            || before["before"]["scope"] != id
+            || before["offer"]["options"] != json!([1, 2])
+            || before["offer"]["selected"] != s["goal"]
+            || before["offer"]["revision"] != s["revision"]
             || !matches_record("reflexcore.replay.scope.v1", &scope, id)
             || !matches_record("reflexcore.replay.selection.v1", &raw, &selection)
         {
             return Err("inconsistent Replay selection".into());
         }
         let mut counts = None;
+        let mut elapsed = None;
         let witness = match (
             row.get::<_, Option<String>>(4)?,
             row.get::<_, Option<String>>(5)?,
@@ -137,16 +143,46 @@ fn snapshot(db: &Connection, apps: Option<&Directory>, supports_completion: bool
             {
                 let result: Value = serde_json::from_str(&body)?;
                 let saved = &result["after"];
+                let selected: u8 = serde_json::from_value(result["selected"].clone())?;
+                let revision: u64 = serde_json::from_value(result["revision"].clone())?;
+                let start: u64 = serde_json::from_value(before["before"]["tick"].clone())?;
+                let issued: u64 = serde_json::from_value(before["issued"].clone())?;
+                let end: u64 = serde_json::from_value(saved["tick"].clone())?;
+                let initial: State = serde_json::from_value(before["before"]["state"].clone())?;
+                let mut expected: State = serde_json::from_value(saved["state"].clone())?;
                 if !matches_record("reflexcore.replay.effect.v1", &body, &effect)
                     || result["selection"] != selection
                     || result["scope"] != *s
                     || result["disposition"] != status
+                    || phase.outcome() != status
+                    || !(1..=2).contains(&selected)
+                    || revision == 0
+                    || s["revision"] != if phase.teaching() { 0 } else { revision }
+                    || s["goal"]
+                        != if phase == Phase::Demonstrate {
+                            0
+                        } else {
+                            selected
+                        }
+                    || issued < start
+                    || issued - start >= FRESH_US
+                    || end <= issued
+                    || end - issued > HORIZON_US
+                    || !initial.initial(phase)
+                    || !initial.confirms(selected, phase, expected)
                     || saved["scope"] != id
                     || saved["environment"] != before["before"]["environment"]
                 {
                     return Err("inconsistent Replay outcome".into());
                 }
-                let mut expected: State = serde_json::from_value(saved["state"].clone())?;
+                effects.push(Fact {
+                    app,
+                    phase,
+                    selected,
+                    revision,
+                    effect,
+                    capsule: serde_json::from_value(s["capsule"].clone())?,
+                });
                 match apps.and_then(|a| owner::observe(a, id, Instant::now()).ok()) {
                     None => {
                         changed += 1;
@@ -155,9 +191,8 @@ fn snapshot(db: &Connection, apps: Option<&Directory>, supports_completion: bool
                     Some(actual) => {
                         expected.deactivations = actual.state.deactivations;
                         if saved["environment"] == actual.environment && expected == actual.state {
-                            let initial: State =
-                                serde_json::from_value(before["before"]["state"].clone())?;
                             counts = Some([initial.matches, actual.state.matches]);
+                            elapsed = Some(end - issued);
                             "matches"
                         } else {
                             changed += 1;
@@ -170,7 +205,7 @@ fn snapshot(db: &Connection, apps: Option<&Directory>, supports_completion: bool
         };
         steps.push(
             json!({"generation":n,"app":app,"phase":phase,"recorded":status,
-            "witness":witness,"matches":counts}),
+            "witness":witness,"matches":counts,"receipt_to_readback_us":elapsed}),
         );
     }
     let sealed = if supports_completion {
@@ -184,9 +219,93 @@ fn snapshot(db: &Connection, apps: Option<&Directory>, supports_completion: bool
     } else {
         None
     };
+    let preview = if sealed == Some(true) {
+        let proof = review(db, &effects)?;
+        proof.filter(|_| changed == 0 && unresolved == 0)
+    } else {
+        None
+    };
     Ok(json!({
         "schema":"reflexcore.replay.history.v1", "steps":steps, "completion_recorded":sealed,
+        "reviewed_preview":preview,
         "unresolved":unresolved, "changed_or_missing":changed,
         "dispatch_authority":false,"model_updated":false
+    }))
+}
+
+// Historical facts cannot be dispatched. Rebuild the capsule from the lesson
+// and its first successful use, then check every later binding in route order.
+struct Fact {
+    app: App,
+    phase: Phase,
+    selected: u8,
+    revision: u64,
+    effect: String,
+    capsule: Option<String>,
+}
+
+fn review(db: &Connection, facts: &[Fact]) -> Result<Option<Value>> {
+    let mut query = db.prepare(
+        "SELECT source,admit_preview,p.compatibility,k.record,c.capsule,f.content,
+                c.target,c.retention,c.final_effect
+         FROM run_policy p JOIN completion c USING(session)
+         JOIN compatibility k ON k.digest=p.compatibility
+         JOIN capsules f ON f.digest=c.capsule WHERE c.slot=1",
+    )?;
+    let mut rows = query.query([])?;
+    let row = rows.next()?.ok_or("missing Replay proof")?;
+    let source: String = row.get(0)?;
+    let admit: i64 = row.get(1)?;
+    let compatibility: String = row.get(2)?;
+    let digest: String = row.get(4)?;
+    let route = ledger::route(source == "replay_hook", facts.len() == 12);
+    if !matches!(source.as_str(), "replay_hook" | "supplied")
+        || !matches!(admit, 0 | 1)
+        || (admit == 1 && facts.len() != 12)
+        || facts.len() != route.len()
+        || !matches_record(
+            "reflexcore.replay.compatibility.v1",
+            &row.get::<_, String>(3)?,
+            &compatibility,
+        )
+    {
+        return Err("invalid Replay policy or package".into());
+    }
+    let first = &facts[0];
+    let capsule = ledger::Capsule::new(
+        compatibility,
+        first.effect.clone(),
+        facts[2].effect.clone(),
+        first.selected,
+        first.revision,
+    );
+    if digest != capsule.id()?
+        || row.get::<_, String>(5)? != serde_json::to_string(&capsule)?
+        || row.get::<_, String>(6)? != facts[3].effect
+        || row.get::<_, String>(7)? != facts[facts.len() - 2].effect
+        || row.get::<_, String>(8)? != facts[facts.len() - 1].effect
+    {
+        return Err("inconsistent Replay capsule or retention proof".into());
+    }
+    for (i, (fact, role)) in facts.iter().zip(route).enumerate() {
+        if (fact.app, fact.phase) != role
+            || fact.selected
+                != if i == 1 {
+                    3 - first.selected
+                } else {
+                    first.selected
+                }
+            || (fact.revision == first.revision) == (i == 1)
+            || fact.capsule.as_ref() != (i >= 3).then_some(&digest)
+        {
+            return Err("inconsistent Replay route".into());
+        }
+    }
+    Ok((admit == 1).then(|| {
+        json!({
+            "id":digest, "gesture":source,
+            "goal":if first.selected == 1 { "match_case" } else { "whole_word" },
+            "revision":first.revision, "dispatch_authority":false
+        })
     }))
 }

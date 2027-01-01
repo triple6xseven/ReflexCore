@@ -48,6 +48,10 @@ The reader opens the journal read-only, checks the session and decision hashes a
 
 `completion_recorded` describes the original close. It is null for older journals that lack a completion record. Check `unresolved` and `changed_or_missing` separately. A matching witness can also confirm that the application reversed a change. The report checks local consistency only. It cannot authenticate the writer, add a skill or grant training credit.
 
+`reviewed_preview` identifies the demonstrated search option and its revision only when the original run admitted it and all application records still agree. Inspection rebuilds its digest from the first lesson and the source result, then checks the target, controls, source retention and final target in order. A missing application file hides this preview. A contradictory receipt, including the target result substituted for source retention, invalidates the report. Earlier runs remain readable without acquiring a new preview.
+
+Each matching step reports `receipt_to_readback_us` on the owner's monotonic clock. It includes the durable write before dispatch, UI work and settling, the adapter's wait and the independent read. It also includes operator time on demonstrations. Compare like phases only. Unconfirmed or missing results have no timing.
+
 ## Observed results
 
 Two runs used real Windows controls and an operator click supplied through Computer Use. All documents and application counters came from the project fixtures. These numbers count matching lines before and after the choice.

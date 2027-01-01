@@ -51,7 +51,7 @@ CREATE VIEW preview_registry AS
 ";
 
 #[derive(Serialize)]
-struct Capsule {
+pub(super) struct Capsule {
     schema: &'static str,
     compatibility: String,
     lesson: String,
@@ -61,9 +61,47 @@ struct Capsule {
 }
 
 impl Capsule {
-    fn id(&self) -> Result<String> {
+    pub(super) fn new(
+        compatibility: String,
+        lesson: String,
+        source: String,
+        goal: u8,
+        revision: u64,
+    ) -> Self {
+        Self {
+            schema: "reflexcore.replay.search-on.v1",
+            compatibility,
+            lesson,
+            source,
+            goal,
+            revision,
+        }
+    }
+
+    pub(super) fn id(&self) -> Result<String> {
         Ok(canonical_digest("reflexcore.replay.capsule.v1", self)?)
     }
+}
+
+// Teach a different filter last. Picking the most recent lesson is wrong.
+pub(super) fn route(demonstrated: bool, controls: bool) -> Vec<(App, Phase)> {
+    use App::*;
+    use Phase::*;
+    let mut route = vec![
+        (Forms, if demonstrated { Demonstrate } else { Teach }),
+        (Forms, Teach),
+        (Forms, Source),
+        (Wpf, Adapt),
+    ];
+    if controls {
+        for app in [Forms, Wpf] {
+            for phase in [Stop, Stale, Revert] {
+                route.push((app, phase));
+            }
+        }
+    }
+    route.extend([(Forms, Retain), (Wpf, TargetCheck)]);
+    route
 }
 
 pub(super) struct Ledger {
@@ -93,8 +131,6 @@ impl Ledger {
         admit: bool,
         controls: bool,
     ) -> Result<Self> {
-        use App::*;
-        use Phase::*;
         if goal > 2 {
             return Err("unavailable search task".into());
         }
@@ -110,21 +146,7 @@ impl Ledger {
                 if goal == 0 { "replay_hook" } else { "supplied" }
             ],
         )?;
-        // Teach a different filter last. Picking the most recent lesson is wrong.
-        let mut route = vec![
-            (Forms, if goal == 0 { Demonstrate } else { Teach }),
-            (Forms, Teach),
-            (Forms, Source),
-            (Wpf, Adapt),
-        ];
-        if controls || admit {
-            for app in [Forms, Wpf] {
-                for phase in [Stop, Stale, Revert] {
-                    route.push((app, phase));
-                }
-            }
-        }
-        route.extend([(Forms, Retain), (Wpf, TargetCheck)]);
+        let route = route(goal == 0, controls || admit);
         Ok(Self {
             db,
             session,
@@ -265,14 +287,13 @@ impl Ledger {
                 return Err("lesson revision reused".into())
             }
             Phase::Source => {
-                let rule = Capsule {
-                    schema: "reflexcore.replay.search-on.v1",
-                    goal: scope.goal,
-                    revision: result.revision,
-                    compatibility: self.compatibility.clone(),
-                    lesson: self.lesson.as_ref().ok_or("unproven lesson")?.1.clone(),
-                    source: effect.clone(),
-                };
+                let rule = Capsule::new(
+                    self.compatibility.clone(),
+                    self.lesson.as_ref().ok_or("unproven lesson")?.1.clone(),
+                    effect.clone(),
+                    scope.goal,
+                    result.revision,
+                );
                 tx.execute(
                     "INSERT INTO capsules VALUES(?1,?2)",
                     params![rule.id()?, serde_json::to_string(&rule)?],

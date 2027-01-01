@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Replay history checks the original lesson, capsule and source retention together before showing a preview again. Each matching step includes the time from the decision to independent readback.
+
 - After stopping a suggested pair of search settings, use **Check result** to see whether Replay can finish only the unsent second step. It asks again before changing anything.
 
 - The Windows Replay exercise announces when to demonstrate a search option. The two test windows now build from both Windows PowerShell 5.1 and PowerShell 7.

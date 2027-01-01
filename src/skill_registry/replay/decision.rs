@@ -23,6 +23,16 @@ pub(super) enum Phase {
     Revert,
 }
 impl Phase {
+    pub fn outcome(self) -> &'static str {
+        match self {
+            Self::Teach | Self::Demonstrate => "learned",
+            Self::Stale => "stale",
+            Self::Stop => "interrupted",
+            Self::Revert => "conflict",
+            _ => "verified",
+        }
+    }
+
     pub fn teaching(self) -> bool {
         matches!(self, Self::Teach | Self::Demonstrate)
     }
@@ -115,7 +125,7 @@ impl State {
         }
     }
 
-    fn initial(&self, phase: Phase) -> bool {
+    pub fn initial(&self, phase: Phase) -> bool {
         let (count, matches, _, _) = Self::corpus(phase);
         self.count == count
             && self.matches == matches
@@ -130,6 +140,13 @@ impl State {
             && self.first <= self.last
             && self.last < i32::from(count)
     }
+    pub fn confirms(self, id: u8, phase: Phase, after: State) -> bool {
+        let mut expected = self.changed(id, phase);
+        // Moving focus between Replay and the fixture is not a search effect.
+        expected.deactivations = after.deactivations;
+        after == expected
+    }
+
     fn changed(mut self, id: u8, phase: Phase) -> Self {
         if phase == Phase::Stale {
             self.has_duplicate = 1;
@@ -240,16 +257,7 @@ impl Choice {
     pub fn settle(self, reply: Reply, after: Read, stopped: bool) -> Result<Settlement> {
         let phase = self.scope.phase;
         let selection = self.id()?;
-        let expected = match phase {
-            Phase::Teach | Phase::Demonstrate => "learned",
-            Phase::Stale => "stale",
-            Phase::Stop => "interrupted",
-            Phase::Revert => "conflict",
-            _ => "verified",
-        };
-        let mut expected_state = self.before.state.changed(reply.selected, phase);
-        // Moving focus between Replay and the fixture is not a search effect.
-        expected_state.deactivations = after.state.deactivations;
+        let expected = phase.outcome();
         if stopped
             || self.offer.scope != reply.scope
             || after.scope != reply.scope
@@ -262,7 +270,10 @@ impl Choice {
             || after.environment != self.before.environment
             || after.tick <= self.issued
             || after.tick - self.issued > HORIZON_US
-            || after.state != expected_state
+            || !self
+                .before
+                .state
+                .confirms(reply.selected, phase, after.state)
         {
             return Err("replay reply and independent effect did not agree".into());
         }

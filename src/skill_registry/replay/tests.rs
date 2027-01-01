@@ -291,24 +291,100 @@ fn loss_of_final_read_or_clean_exit_never_publishes_a_preview() {
     }
 }
 
+struct Scratch(std::path::PathBuf, Vec<std::path::PathBuf>);
+impl Scratch {
+    fn new() -> Self {
+        let path =
+            std::env::temp_dir().join(format!("ReplayRead-{}", crate::task_integrity::run_id()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path, vec![])
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for path in &self.1 {
+            let _ = std::fs::remove_file(path);
+        }
+        for name in ["experience.sqlite3", "experience.sqlite3-journal"] {
+            let _ = std::fs::remove_file(self.0.join(name));
+        }
+        let _ = std::fs::remove_dir(self.0.join("apps"));
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+#[test]
+fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
+    use super::{history, owner};
+    use crate::{local_files::Directory, skill_transfer::canonical_digest};
+    use std::{fs, time::Instant};
+
+    let mut root = Scratch::new();
+    let file = root.0.join("experience.sqlite3");
+    let apps = root.0.join("apps");
+    fs::create_dir(&apps).unwrap();
+    let dir = Directory::owned_parent(&apps).unwrap();
+    let db = Connection::open(&file).unwrap();
+    db.execute(owner::KIT_TABLE, []).unwrap();
+    let kit = canonical_digest("reflexcore.replay.compatibility.v1", &"fixture").unwrap();
+    db.execute(
+        "INSERT INTO compatibility VALUES(?1,?2)",
+        [&kit, &String::from("\"fixture\"")],
+    )
+    .unwrap();
+    let mut ledger = Ledger::new(
+        db,
+        "session".into(),
+        "run".into(),
+        kit,
+        2,
+        false,
+        true,
+        true,
+    )
+    .unwrap();
+    while let Some(scope) = ledger.next_scope().unwrap() {
+        let (scope, offer, mut before) = prepare(scope);
+        let path = apps.join(format!("{}.json", offer.scope));
+        root.1.push(path.clone());
+        fs::write(&path, serde_json::to_vec(&before.state).unwrap()).unwrap();
+        before.environment = owner::observe(&dir, &offer.scope, Instant::now())
+            .unwrap()
+            .environment;
+        let pending = Choice::reserve(scope, offer, before.clone(), 11).unwrap();
+        ledger.reserve(&pending).unwrap();
+        let (reply, mut after) = state_after(&pending);
+        after.environment = before.environment;
+        fs::write(&path, serde_json::to_vec(&after.state).unwrap()).unwrap();
+        ledger
+            .finish(pending.settle(reply, after, false).unwrap())
+            .unwrap();
+    }
+    ledger.seal().unwrap();
+    let id = ledger.report().unwrap()["capsule"].clone();
+    drop(ledger);
+    let result = history::inspect(&root.0).unwrap();
+    assert_eq!(result["reviewed_preview"]["id"], id);
+    assert_eq!(result["reviewed_preview"]["goal"], "whole_word");
+    assert_eq!(result["steps"][3]["receipt_to_readback_us"], 11989);
+    fs::remove_file(&root.1[10]).unwrap();
+    let lost = history::inspect(&root.0).unwrap();
+    assert_eq!(lost["completion_recorded"], true);
+    assert!(lost["reviewed_preview"].is_null());
+    assert!(lost["steps"][10]["receipt_to_readback_us"].is_null());
+    Connection::open(&file)
+        .unwrap()
+        .execute("UPDATE completion SET retention=target", [])
+        .unwrap();
+    assert!(history::inspect(&root.0).is_err());
+}
+
 #[test]
 fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writing() {
     use super::{history, owner};
-    use std::{fs, path::PathBuf};
-    struct Scratch(PathBuf);
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            for name in ["experience.sqlite3", "experience.sqlite3-journal"] {
-                let _ = fs::remove_file(self.0.join(name));
-            }
-            let _ = fs::remove_dir(&self.0);
-        }
-    }
+    use std::fs;
     for stop in [false, true] {
-        let path =
-            std::env::temp_dir().join(format!("ReplayRead-{}", crate::task_integrity::run_id()));
-        fs::create_dir(&path).unwrap();
-        let root = Scratch(path);
+        let root = Scratch::new();
         let file = root.0.join("experience.sqlite3");
         let db = Connection::open(&file).unwrap();
         db.execute(owner::KIT_TABLE, []).unwrap();
