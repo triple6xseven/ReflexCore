@@ -489,6 +489,42 @@ try {
             if (Invoke-ReplayMember $initial CanCorrectCode @($id)) { throw 'Unrelated search classified as an identifier.' }
         }
         $savedCode = Invoke-ReplayMember $pref ChangeCode @($lastChoice,$true)
+        # A file label supplies the complete code. Ignore general Last and
+        # case-insensitive editor choices until an exact-code order exists.
+        function From-FileCode([string]$task, $choice) {
+            $request = Invoke-ReplayMember ($parse.Invoke($null,@($task))) Bind @(
+                $identity.Invoke(@(18,[IntPtr]3,[long]100,'src')))
+            Invoke-ReplayMember (Compose-Search $request) WithChoice @($choice)
+        }
+        $status = From-FileCode 'Find file status' $lastChoice
+        $rows = "ready | B-43`nignore | b-43`nignore | B-430`nB-43 ; sent today`nignore | B-43-1"
+        $where = $rows.IndexOf('sent today')
+        $key = Invoke-ReplayMember $status LocateValue @($rows,'B-43')
+        if ($key.Item1 -ne 2 -or $key.Item3 -ne 1 -or !(Invoke-ReplayMember $status NeedsOrder @(2)) -or
+            $false -ne (Invoke-ReplayMember $status CodeCorrection @($rows,'B-43',0,5)) -or
+            $true -ne (Invoke-ReplayMember $status CodeCorrection @($rows,'B-43',$where,10)) -or
+            $null -ne (Invoke-ReplayMember $status CodeCorrection @($rows,'B-43',$where,4)) -or
+            $null -ne (Invoke-ReplayMember $status CodeCorrection @($rows,'B-43',$rows.IndexOf('ignore'),6)) -or
+            $null -ne (Invoke-ReplayMember $status CodeCorrection @("B-43 | ok`nB-43 | bad | row",'B-43',10,4))) {
+            throw 'An ambiguous status silently chose a record or learned an invalid correction.'
+        }
+        $status = From-FileCode ([regex]::Unescape('\u0421\u0442\u0430\u0442\u0443\u0441 \u0444\u0430\u0439\u043b\u0430')) $savedCode
+        $key = Invoke-ReplayMember $status LocateValue @($rows,'B-43')
+        $span = Invoke-ReplayMember $status ResultRange @($rows,'B-43',$key.Item1,$key.Item2)
+        if ($key.Item1 -ne 2 -or $key.Item3 -ne 4 -or (Invoke-ReplayMember $status NeedsOrder @(2)) -or
+            $rows.Substring($span.Item1,$span.Item2) -cne 'sent today' -or
+            $false -ne (Invoke-ReplayMember $status CodeCorrection @($rows,'B-43',0,5)) -or
+            $null -ne (Invoke-ReplayMember $status CodeCorrection @($rows,'B-43',$where,10))) {
+            throw 'An exact-code correction did not transfer to a status with reversed columns.'
+        }
+        $picker = From-FileCode 'Find file code' $lastChoice
+        $counter = From-FileCode 'Count file code' $savedCode
+        if ((Invoke-ReplayMember $picker LocateValue @($rows,'B-43')).Item3 -ne 1 -or
+            (Invoke-ReplayMember $counter LocateValue @($rows,'B-43')).Item1 -ne 2 -or
+            $true -ne (Invoke-ReplayMember $picker CodeCorrection @($rows,'B-43',$rows.IndexOf('B-43 ;'),4)) -or
+            $null -ne (Invoke-ReplayMember $counter CodeCorrection @($rows,'B-43',$rows.IndexOf('B-43 ;'),4))) {
+            throw 'Explicit file code requests used substring or ordinary match rules.'
+        }
         $strict = Invoke-ReplayMember $lookup WithChoice @((Invoke-ReplayMember $reopen Load))
         $otherCodes = "AB_7`nAB_7-X`ncode=#AB_7 | sent`nAB_70`nab_7"
         $actual = Invoke-ReplayMember $strict LocateValue @($otherCodes,'AB_7')
@@ -545,6 +581,14 @@ try {
             if ($null -ne $display.Invoke($null,@($label))) { throw 'Partial display interpreted as an integer.' }
         }
         $number = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+SearchInput',$true).GetMethod('ItemNumber',$flags)
+        $code = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+SearchInput',$true).GetMethod('ItemCode',$flags)
+        foreach ($label in 'Q-07','Q-07.txt','Test batch Q-07.pdf',([regex]::Unescape('\u041a\u043e\u0434 Q-07'))) {
+            if ($code.Invoke($null,@($label)) -cne 'Q-07') { throw 'Explorer dropped part of the code.' }
+        }
+        foreach ($label in '','72','abc.txt','Q-07.zip.exe','Batch 23 Q-07','B-43 Q-75.txt','Q-07.2',
+                'X7/zip','Q-07.txt ','Q-07-','-Q-07',('Q-07'+[char]0x202e),('A' * 32 + '1')) {
+            if ($null -ne $code.Invoke($null,@($label))) { throw 'Ambiguous name supplied a code.' }
+        }
         foreach ($label in '036','Invoice-036.pdf','Delivery note #036',([regex]::Unescape('\u0421\u0447\u0451\u0442 \u2116 036.txt'))) {
             if ($number.Invoke($null,@($label)) -cne '036') { throw 'Explorer selection lost its identifier.' }
         }

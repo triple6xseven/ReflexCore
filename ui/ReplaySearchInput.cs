@@ -116,10 +116,10 @@ internal sealed partial class ReplayAppSurface
         RepeatSearch(RepeatSearch previous, ReplayTextPlan plan, SearchSite source, SearchSite history,
             SearchSite destination, SearchSite savedGuide = null)
         {
-            age = previous.age;
+            age = previous?.age ?? Stopwatch.StartNew();
             Plan = plan;
             Source = source;
-            Index = previous.Index;
+            Index = previous?.Index;
             History = history;
             Destination = destination;
             SavedGuide = savedGuide;
@@ -127,13 +127,18 @@ internal sealed partial class ReplayAppSurface
 
         // Keep only the already bound sites. Never carry the previous line,
         // placement or follow-up actions through an invalid input.
-        RepeatSearch(RepeatSearch previous, SearchSite input)
-            : this(previous, previous.Plan, input, previous.History, previous.Destination, previous.SavedGuide)
+        RepeatSearch(ReplayTextPlan plan, SearchSite input, SearchSite target, RepeatSearch previous)
+            : this(previous, plan, input, previous?.History, target, previous?.SavedGuide)
         {
             Summary = "Check the input";
+            if (plan.Request.FileCode) SearchDescription = plan.DescribeValue(null);
             Route = Plan.Request.SourceName + (Plan.Request.Calculation is ReplayCalculation op ? " → " + op.Label : "") +
                 (History != null ? " → journal → history → guide" : Index != null ? " → journal → editor" : " → editor");
         }
+
+        internal static RepeatSearch RetryInput(ReplayTextPlan plan, SearchSite input, SearchSite target) =>
+            !plan.Teaching && !plan.Request.Trace && plan.History == null && input.In(plan.Request.Source) &&
+            !input.In(target.Window) ? new RepeatSearch(plan, input, target, previous: null) : null;
 
         internal RepeatSearch CorrectInput(VisionWindowSource target, SearchSite checkedInput)
         {
@@ -142,7 +147,7 @@ internal sealed partial class ReplayAppSurface
             var input = Source ?? checkedInput;
             if (input == null || !input.In(Plan.Request.Source) || checkedInput != null && !input.Same(checkedInput) ||
                 PickingDestination || !Fits(target)) return null;
-            return new RepeatSearch(this, input);
+            return new RepeatSearch(Plan, input, Destination, this);
         }
 
         internal RepeatSearch ReviewHistory(VisionWindowSource target) =>
@@ -212,7 +217,8 @@ internal sealed partial class ReplayAppSurface
             {
                 ReplayTextRequest.Input.Calculator or ReplayTextRequest.Input.ExplorerNumber =>
                     $"{plan.Request.SourceName} · {ReplayTake.Count(n, "digit")}",
-                ReplayTextRequest.Input.Selection => $"Selection · {ReplayTake.Count(n, "character")}",
+                ReplayTextRequest.Input.Selection or ReplayTextRequest.Input.ExplorerCode =>
+                    $"{plan.Request.SourceName} · {ReplayTake.Count(n, "character")}",
                 _ => origin == null ? "Document" : "Query"
             };
             if (plan.Request.Calculation != null)
@@ -300,8 +306,8 @@ internal sealed partial class ReplayAppSurface
             if (source == null || destination.SameWindow(source))
                 throw new Document.Problem("Use two different windows. Choose the source first.");
             var client = Geometry(source, out _);
-            if (request.From == ReplayTextRequest.Input.ExplorerNumber)
-                return ExplorerNumber(source, client, expected);
+            if (request.ExplorerItem)
+                return ExplorerValue(source, client, expected, request.FileCode);
             if (request.From == ReplayTextRequest.Input.Selection)
             {
                 var (root, edit, provider) = Document.Editor(source, client);

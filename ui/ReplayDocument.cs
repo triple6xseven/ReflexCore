@@ -43,21 +43,22 @@ internal sealed partial class ReplayAppSurface
         internal sealed class Match
         {
             readonly byte[] document, term;
-            internal Match(byte[] digest, string value) { document = digest; term = Fingerprint(value); }
+            internal Match(byte[] digest, SearchInput input) { document = digest; term = input.CorrectionKey(); }
             internal bool Same(Match other) => other != null &&
                 document.SequenceEqual(other.document) && term.SequenceEqual(other.term);
         }
         internal readonly Match Correctable;
         internal readonly int LinkLine;
         internal string RevealLabel => Plan.History != null ? "Show explanation" :
-            Plan.Answer == ReplayAnswer.None ? "Show match" : "Show answer";
+            Plan.Request.FileStatus ? "Show status" : Plan.Answer == ReplayAnswer.None ? "Show match" : "Show answer";
         internal string Summary => input.OrderPending ? "Which history record?" : Plan.History != null ?
             (count == 0 ? "No guide entry" : $"Explanation · line {line}") :
             NeedsOrder ? $"{count} records · which answer?" :
             count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
-            (Plan.Answer == ReplayAnswer.None ? "" : "Answer · ") +
+            (Plan.Request.FileStatus ? "Status · " : Plan.Answer == ReplayAnswer.None ? "" : "Answer · ") +
             $"{((Plan.ExactOrder(input.Value) ?? Plan.DestinationLast) ? "Last" : "First")} of {count} · line {line}";
-        internal string CorrectionHint => Plan.CanCorrectCode(input.Value) ?
+        internal string CorrectionHint => Plan.Request.FileStatus ?
+            "Ready · Drag over the full status beside the first or last copy of the code." : Plan.CanCorrectCode(input.Value) ?
             "Ready · Drag over the first or last complete code you wanted." :
             $"Ready · Drag over the {(Plan.Last ? "first" : "last")} copy of this result.";
         internal string Route => input.Route(Plan);
@@ -70,7 +71,9 @@ internal sealed partial class ReplayAppSurface
                 Plan.Request.Trace ? "Answer learned" : TeachingCode ? saved.CodeDescription : saved.Description, true,
                 savedGuide: savedGuide);
         internal string PreviewText => input.OrderPending ?
-            "Several records. Choose Review history to teach the order and return to this guide. Nothing selected." : NeedsOrder ?
+            "Several records. Choose Review history to teach the order and return to this guide. Nothing selected." :
+            NeedsOrder && Plan.Request.FileStatus ?
+            "Multiple records. Choose Teach code order and show the first or last status. Nothing selected." : NeedsOrder ?
             "Your example had one record. Choose Teach order to show the answer beside the first or last key. Nothing selected." :
             (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {SearchDescription}. " +
             (CanShow ? $"{RevealLabel} selects text without editing." : !Plan.CountOnly && count != 0 ? "Already selected." : "Read only.");
@@ -79,6 +82,7 @@ internal sealed partial class ReplayAppSurface
         {
             internal readonly bool CanCorrectInput;
             internal readonly SearchSite InputSite;
+            internal RepeatSearch Retry;
             internal Problem(string hint, bool canCorrectInput = false) : base(hint) => CanCorrectInput = canCorrectInput;
             internal Problem(string hint, SearchSite input) : this(hint, true) => InputSite = input;
         }
@@ -163,8 +167,9 @@ internal sealed partial class ReplayAppSurface
             {
                 (count, offset, line) = plan.Request.Trace ? plan.LocateReference(value, input.Value) :
                     plan.LocateValue(value, input.Value);
-                if (count > 1 && input.Source != null && plan.Request.Destination == ReplayTextRequest.Target.Preferred)
-                    Correctable = new Match(digest, input.Value);
+                if (count > 1 && input.Source != null &&
+                    (plan.Request.Destination == ReplayTextRequest.Target.Preferred || plan.Request.FileStatus))
+                    Correctable = new Match(digest, input);
                 if (correction != null && !correction.Same(Correctable))
                     throw new Problem("The input or document changed. Nothing learned.", canCorrectInput: true);
                 if (count == 0 || plan.CountOnly) return;
@@ -173,7 +178,7 @@ internal sealed partial class ReplayAppSurface
                 CanTeachAnswer = !teachingAnswer && offered;
                 // A tie can only produce a demonstration. Keep the document
                 // identity and caret evidence, but do not construct a range.
-                if (!NeedsOrder || !offered)
+                if (!NeedsOrder || !offered && !plan.Request.FileStatus)
                     (offset, length) = plan.ResultRange(value, input.Value, count, offset);
             }
             if (provider.SupportedTextSelection == SupportedTextSelection.None)
@@ -292,8 +297,22 @@ internal sealed partial class ReplayAppSurface
             if (repeat != null && (!repeat.CanRead(source) || repeat.Plan != plan || expected != null))
                 throw new Problem("The previous search expired. Choose the windows again.");
             if (correcting && repeat?.Correctable == null) throw new Problem("Check the matches again.");
-            var input = SearchInput.Read(plan, source, stop, repeat?.Source ?? expected?.input.Source,
-                repeat?.Index ?? expected?.input.Index, repeat?.History ?? expected?.input.History);
+            SearchInput input;
+            try
+            {
+                input = SearchInput.Read(plan, source, stop, repeat?.Source ?? expected?.input.Source,
+                    repeat?.Index ?? expected?.input.Index, repeat?.History ?? expected?.input.History);
+            }
+            catch (Problem error) when (error.InputSite != null && repeat == null && expected == null &&
+                plan.Request.Source != null && !plan.Teaching && !plan.Request.Trace)
+            {
+                // Even on the first invalid input, bind the chosen editor
+                // without reading its text. A retry is only a new preview.
+                stop.ThrowIfCancellationRequested();
+                var (frame, control, _) = Editor(source, Geometry(source, out _));
+                error.Retry = RepeatSearch.RetryInput(plan, error.InputSite, new SearchSite(source, control, frame, null));
+                throw;
+            }
             if (expected != null && !expected.input.SameOrigin(input))
                 throw new Problem("The source window, control or tab changed. Choose it again.");
             stop.ThrowIfCancellationRequested();

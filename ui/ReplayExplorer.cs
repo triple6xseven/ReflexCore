@@ -48,9 +48,11 @@ internal sealed partial class ReplayAppSurface
     internal sealed partial class SearchInput
     {
         // The row and name digest invalidate an old approval even when the
-        // new item contains the same number. Repeats keep only the view.
+        // new item contains the same key. Repeats keep only the view.
         readonly int[] item;
-        SearchInput(string number, SearchSite list, int[] row, string label) : this(number, list)
+        internal byte[] CorrectionKey() => item == null ? Document.Fingerprint(Value) :
+            Document.Fingerprint(string.Join(",", item) + ":" + Convert.ToBase64String(fingerprint));
+        SearchInput(string key, SearchSite list, int[] row, string label) : this(key, list)
         {
             item = row;
             fingerprint = Document.Fingerprint(label);
@@ -66,7 +68,19 @@ internal sealed partial class ReplayAppSurface
             return match.Success ? match.Groups[1].Value : null;
         }
 
-        static SearchInput ExplorerNumber(VisionWindowSource source, System.Drawing.Rectangle client, SearchSite expected)
+        // A space separates optional words from the code. Splitting at a
+        // hyphen instead would silently turn RX-913 into a different key.
+        static readonly Regex CodeInName = new(@"\A(?:\p{L}+ )*([A-Za-z0-9_-]{2,32})(?:\.[a-zA-Z]{1,10})?\z",
+            RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+
+        internal static string ItemCode(string label)
+        {
+            if (label == null || label.Length is < 2 or > 128) return null;
+            var code = CodeInName.Match(label).Groups[1].Value;
+            return ReplayReference.MixedCode(code) ? code : null;
+        }
+
+        static SearchInput ExplorerValue(VisionWindowSource source, System.Drawing.Rectangle client, SearchSite expected, bool code)
         {
             var view = ReplayTarget.ExplorerView(source);
             var root = AutomationElement.FromHandle(view);
@@ -93,11 +107,13 @@ internal sealed partial class ReplayAppSurface
                 selection.Current.SelectionContainer is not AutomationElement container || !Automation.Compare(container, list))
                 throw new Document.Problem("Keep the selected item visible in the chosen folder.");
             string label = info.Name;
-            string number = ItemNumber(label);
+            string value = code ? ItemCode(label) : ItemNumber(label);
             if (ReplayTarget.ExplorerView(source) != view)
                 throw new Document.Problem("The Explorer tab changed. Choose it again.");
-            if (number == null) throw new Document.Problem("Choose a name with one number, such as Invoice 36.txt.", site);
-            return new SearchInput(number, site, Identity(row), label);
+            if (value == null) throw new Document.Problem(code ?
+                "Choose one name ending in a code, such as Batch B-43.txt." :
+                "Choose a name with one number, such as Invoice 36.txt.", site);
+            return new SearchInput(value, site, Identity(row), label);
         }
     }
 }

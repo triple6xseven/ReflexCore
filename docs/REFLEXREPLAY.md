@@ -38,6 +38,16 @@ The picker can distinguish several windows of one process by position. For three
 
 If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
 
+### Find a status by file code
+
+In the branch preview, select a single item such as `Batch B-43.txt` in Explorer. Open a two-column status log in a separate text editor. In **Tasks**, choose **File status** or enter **Статус файла**. Pick Explorer, then the log. Replay uses the displayed name only. The status comes from your log.
+
+- If the code appears once, review the line and choose **Show status**. A line such as `shipped | B-43` selects **shipped**. Either column order works. Use one pipe, semicolon or tab between the fields.
+- For repeated codes, Replay can reuse the [order taught in an editor](#teach-an-exact-code). With no order yet, choose **Teach code order**. After **Ready**, drag over the full status beside the first or last exact code. Wait for **Learned**. **Correct match** can reverse the order. **Forget codes** removes this preference.
+- Select another item and use **Check again** within a minute. This also works after an ambiguous name. Changing the item before approval requires a new preview, even if the code stays the same.
+
+**Find file code** or **Найди код из имени файла** targets the code itself. **Count file code** only counts. Names may start with words separated by spaces. The final token needs both ASCII letters and digits, up to 32 characters with internal hyphens or underscores. A single optional extension of 1–10 ASCII letters is allowed. A numeric lookup remains a different request. See the [walkthrough](../tests/replay_apps/README.md#transfer-a-code-to-explorer).
+
 ### Follow a calculated amount
 
 Suppose two items make a pack. A file name gives the item count, a journal lists packs by batch and another document tracks shipments. Replay can use the number of packs to follow the batch into the shipment history.

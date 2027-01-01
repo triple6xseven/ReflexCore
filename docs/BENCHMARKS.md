@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Explorer code to status
+
+Two supervised Windows runs used [generated items and an open Notepad log](../tests/replay_apps/README.md#transfer-a-code-to-explorer). In the first build a correction to the last complete RX-913 in Notepad transferred to B-43 and Q-75 in Explorer. The resulting status selections were on lines 4 and 6. After forgetting the order, a demonstration on the first B-43 status changed Q-75 to line 2. All three selections matched the expected text. One rapid second-window pick cancelled the request before a read. Selecting the windows again worked.
+
+The second build also recovered from an ambiguous name on the first read. Switching to a different file carrying the same code invalidated a pending lesson. Showing the full Russian status on line 4 then led to the expected Q-75 status and the exact code itself on line 6 in two separate requests. Both approved selections were visible with unchanged text. These are small, operator-driven transfer checks across two builds. They measure neither arbitrary document understanding nor unattended completion.
+
 ## Exact identifier correction
 
 With the same generated [shipment list](../tests/replay_apps/README.md#correct-an-identifier), literal Last again offered the lowercase code on line 7. A single drag over **RX-913** on line 5 taught **Last exact code**. Replay then selected **RX-44** on line 8 and **RX-913** on line 5. Replacing both tabs rejected the old repeat. With a fresh pair of documents, **B-43** on the right of a Russian status was selected on line 4, skipping **B-430** and **B-43-1**.

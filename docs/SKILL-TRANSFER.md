@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**[File status](REFLEXREPLAY.md#find-a-status-by-file-code)** reuses one preference across two input methods. An editor correction or a drag over an adjacent status teaches first or last among complete, case-sensitive codes. A file label supplies a fresh code. The log supplies the current answer. This uses the existing code preference independently of literal text, calculations and history order. An invalid initial value in a two-window lookup can retain the checked controls for a fresh preview without reading the target text. Neither approval nor a selection range carries over.
+
 **Distinguish a code from a fragment.** A correction can select an interior literal when it is the first or last of two or more complete, case-sensitive identifiers. [ReplayTextPlan](../ui/ReplayTextRequest.cs) uses the same boundaries as reference lookups. [Match memory](../ui/ReplayMatchChoice.cs) v4 adds a separate nullable direction to the encrypted file. The value of the code stays out of that file. Forgetting the direction restores the earlier schema appropriate to the remaining lessons. [New documents and a reversed preference](BENCHMARKS.md#exact-identifier-correction).
 
 **Correct a live match.** [ReplayDocument](../ui/ReplayDocument.cs) binds a correction to the same controls and temporary digests of the document and search value. [ReplayTextPlan](../ui/ReplayTextRequest.cs) resolves the other end with the original search options and numeric boundaries. A deliberate drag can update the existing direction preference. A changed input cancels the correction and leaves a new preview available for the rest of the original minute. [Windows observations](BENCHMARKS.md#correcting-a-live-match).

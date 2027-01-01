@@ -11,6 +11,23 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Transfer a code to Explorer
+
+Use the [exact correction](#correct-an-identifier) below to teach last. Create empty files named `Batch B-43.txt`, `Q-75.txt`, `B-43 Q-75.txt` and `Duplicate B-43.txt` in a separate folder. Open this new log in Notepad.
+
+```text
+new | B-43
+queued | Q-75
+skip | B-430
+отправлено сегодня | B-43
+ignored | B-43-1
+передан на склад | Q-75
+```
+
+Select **Batch B-43.txt**. Choose **Tasks → File status**, pick Explorer and then Notepad. Expect the status on line 4. **Show status** should select just the Russian phrase. With the two-code name, **Check again** must leave that selection alone. Correct the name by choosing **Q-75.txt** and check again for line 6. Switch between the two files sharing B-43 before approval and expect a fresh preview with no new selection.
+
+In a clean run start with the ambiguous name. Correct it in place. When both B-43 records appear, use **Teach code order** and demonstrate **new** after **Ready**. Wait for **Learned**. Try Q-75 and expect **queued**, on line 2. Repeat with the last status to check the opposite preference.
+
 ## Correct an identifier
 
 In a clean **ManualWindows** run, select **RX-913** in one Notepad window. In the other, put these rows on separate lines.

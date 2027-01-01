@@ -707,7 +707,7 @@ internal sealed class ReplayAppRun : IDisposable
                 $"{document.Summary}. Selection visible. Text unchanged." +
                 (textPlan.Request.Source == null ? "" : " Source rechecked."));
         }
-        if (document.CanShow || document.CanTeachAnswer)
+        if (document.CanShow || document.CanTeachAnswer || document.NeedsOrder && document.Correctable != null)
             Preview = new ReplayAppPreview(Source, document, firstPair?.SamePair(pair) == true ?
                 new ReplayAppPreview(positionLesson, Source, pair) : null);
         return End((Mode == ReplayAppMode.Apply ? "Value changed. No selection sent. " : "") + document.PreviewText +
@@ -775,7 +775,7 @@ internal sealed class ReplayAppRun : IDisposable
             {
                 if (problem.CanCorrectInput && (Mode == ReplayAppMode.Preview || CorrectingMatch) &&
                     !Attempted && now - began <= 3500)
-                    NextSearch = repeat?.CorrectInput(Source, problem.InputSite);
+                    NextSearch = repeat == null ? problem.Retry : repeat.CorrectInput(Source, problem.InputSite);
                 return End(problem.Message + (NextSearch == null ? "" : " Then use Check again."));
             }
             if (Placement && !Attempted && failure is ReplayAppPosition.Problem issue) return End(issue.Message);

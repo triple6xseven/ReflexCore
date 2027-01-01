@@ -660,6 +660,7 @@ public sealed partial class StudioWindow
                 if (text.NeedsSource) return text.From switch
                 {
                     ReplayTextRequest.Input.Calculator => "Choose Windows Calculator first.",
+                    ReplayTextRequest.Input.ExplorerCode => "Choose File Explorer with one item selected, such as Batch B-43.txt. Only its name is used.",
                     ReplayTextRequest.Input.ExplorerNumber => "Choose File Explorer with one item selected. Only its displayed name is used.",
                     _ => "Choose the editor with the selection first."
                 };
@@ -667,6 +668,8 @@ public sealed partial class StudioWindow
                 if (text.NeedsIndex) return $"Choose the lookup document with a {matchChoice.Field} number on the matching line.";
                 if (text.Trace) return $"Choose another editor to find that {matchChoice.Field} number. Nothing has been read yet.";
                 if (text.From == ReplayTextRequest.Input.Selection) return "Now choose a different editor to search. Nothing has been read yet.";
+                if (text.FileStatus) return "Choose an editor with two columns, such as B-43 | shipped. Exact code only. No file will open.";
+                if (text.FileCode) return "Choose an editor to find the complete code from the selected name. No file will open.";
                 if (text.From == ReplayTextRequest.Input.ExplorerNumber)
                     return "Choose an editor to search for the number in the selected name. No file will open.";
                 if (text.From == ReplayTextRequest.Input.Calculator)
@@ -727,7 +730,7 @@ public sealed partial class StudioWindow
                     ExcludeSource(text, link.Plan.History);
                     if (!HasDestination()) return;
                 }
-                else if (text?.NeedsSource == true && text.From == ReplayTextRequest.Input.ExplorerNumber)
+                else if (text?.NeedsSource == true && text.ExplorerItem)
                 {
                     // Even a single open folder requires an explicit choice.
                     appWindow.Items.Filter = item => item is VisionWindowSource window && ReplayTarget.ExplorerCandidate(window);
@@ -835,8 +838,9 @@ public sealed partial class StudioWindow
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
                 var document = appPreview?.Document;
                 bool correct = document?.Correctable != null || recentLookup?.Correctable != null;
-                teachMatch.Content = correct ? "Correct match" : "Teach match";
-                teachMatch.ToolTip = correct ?
+                bool orderCode = document?.NeedsOrder == true && document.Plan.Request.FileStatus;
+                teachMatch.Content = orderCode ? "Teach code order" : correct ? "Correct match" : "Teach match";
+                teachMatch.ToolTip = orderCode ? "After Ready, drag over the full status beside the first or last exact code." : correct ?
                     "After Ready, drag over the other end of this search. For a selected code, you can show the first or last complete, case-sensitive copy." :
                     "After Ready, drag over the first or last repeated word or standalone number. Only the direction is saved.";
                 bool canTeach = document?.CanTeachAnswer == true;
@@ -888,7 +892,7 @@ public sealed partial class StudioWindow
                 actionHint.Text = together ? "Select only or select and move." :
                     arranging && searching ? "Check again ends this move." :
                     pending ? "Choose which record to use." :
-                    needsOrder ? "Show the first or last answer." :
+                    orderCode ? "Show the first or last status." : needsOrder ? "Show the first or last answer." :
                     canTeach ? "Show a value beside the key." :
                     following ? "Pick a different editor within 1 min." :
                     correct ? "Wrong copy? Use Correct match." :
@@ -1049,7 +1053,7 @@ public sealed partial class StudioWindow
                             if (text.UsesChoice)
                             {
                                 var choice = matchStore.Load();
-                                if ((text.Trace || text.TeachLink) && !choice.Same(matchChoice))
+                                if ((text.Trace || text.TeachLink || text.FileCode) && !choice.Same(matchChoice))
                                 { appStatus.Text = "The key or match choice changed. Preview the task again."; RefreshApps(); return; }
                                 textPlan = textPlan.WithChoice(choice);
                             }

@@ -151,7 +151,7 @@ public sealed partial class StudioWindow
                 ask.MaxLines = 3;
                 ask.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 Space(inputs, Row(ask, preview), 8);
-                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Find calculator result   ·   Найди выделенное   ·   Покажу связь с калькулятором   ·   Свяжи номер из Проводника   ·   Copy .ipa from Downloads to Desktop";
+                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Find calculator result   ·   Найди выделенное   ·   Find file code   ·   Статус файла   ·   Покажу связь с калькулятором   ·   Свяжи номер из Проводника   ·   Copy .ipa from Downloads to Desktop";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
                 ask.TextChanged += (_, _) =>
                 {
@@ -172,6 +172,7 @@ public sealed partial class StudioWindow
                 Suggest("Copy reports", "Copy .csv from Downloads to Desktop");
                 Suggest("Cat photos", "Find photos of cats");
                 Suggest("Temp size", "Measure Temp");
+                Suggest("File status", "Find file status");
                 var openTask = desk.Button("Open task…", () => OpenTaskFile(null));
                 openTask.ToolTip = "Review a task saved as a .txt file. You can also drop the file on the task box.";
                 examples.Children.Add(openTask);

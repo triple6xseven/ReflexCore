@@ -9,8 +9,8 @@ namespace ReflexCore.Studio;
 // belongs in the lesson store. Only filters and match direction transfer.
 internal sealed class ReplayTextRequest
 {
-    internal enum Target { Count, First, Last, Preferred, Teach, TeachField, Trace, TeachLink }
-    internal enum Input { Literal, Calculator, Selection, ExplorerNumber }
+    internal enum Target { Count, First, Last, Preferred, Teach, TeachField, Trace, TeachLink, FileStatus }
+    internal enum Input { Literal, Calculator, Selection, ExplorerNumber, ExplorerCode }
     internal readonly Target Destination;
     internal readonly Input From;
     internal readonly VisionWindowSource Source, Through;
@@ -33,6 +33,9 @@ internal sealed class ReplayTextRequest
         from is Input.Selection or Input.ExplorerNumber or Input.Calculator && rule?.Saved == true && rule.Valid ?
             new(Target.Preferred, null, from, calculation: rule) : throw new ArgumentException("Expected a learned operation.");
     internal bool Trace => Destination == Target.Trace;
+    internal bool FileStatus => Destination == Target.FileStatus;
+    internal bool FileCode => From == Input.ExplorerCode;
+    internal bool ExplorerItem => From == Input.ExplorerNumber || FileCode;
     internal bool TeachLink => Destination == Target.TeachLink;
     internal bool NeedsSource => From != Input.Literal && Source == null;
     internal bool NeedsIndex => Trace && Through == null;
@@ -43,7 +46,7 @@ internal sealed class ReplayTextRequest
     internal string SourceName => From switch
     {
         Input.Calculator => "Calculator", Input.Selection => "Selection", Input.ExplorerNumber => "Explorer",
-        _ => "Query"
+        Input.ExplorerCode => "Explorer code", _ => "Query"
     };
     internal ReplayTextRequest ToGuide(ReplayMatchChoice lesson) =>
         NeedsSource && (Trace || Calculation != null) && lesson?.CanGuide == true ?
@@ -77,7 +80,7 @@ internal sealed class ReplayTextRequest
         from is Input.ExplorerNumber or Input.Calculator or Input.Selection
             ? new(teach ? Target.TeachLink : Target.Trace, null, from)
             : throw new ArgumentOutOfRangeException(nameof(from));
-    internal bool UsesChoice => TeachLink || Destination is Target.Teach or Target.Preferred or Target.TeachField or Target.Trace ||
+    internal bool UsesChoice => FileCode || TeachLink || Destination is Target.Teach or Target.Preferred or Target.TeachField or Target.Trace ||
         Destination == Target.Count && From == Input.Selection;
 
     internal static bool Literal(string term) => term?.Length is >= 1 and <= 96 && term.Trim() == term &&
@@ -102,6 +105,12 @@ internal sealed class ReplayTextRequest
                 new ReplayTextRequest(Target.Preferred, null, Input.ExplorerNumber),
             "count explorer number" or "посчитай совпадения номера из проводника" =>
                 new ReplayTextRequest(Target.Count, null, Input.ExplorerNumber),
+            "find file code" or "find explorer code" or "найди код из имени файла" or "найди код из проводника" =>
+                new ReplayTextRequest(Target.Preferred, null, Input.ExplorerCode),
+            "count file code" or "посчитай совпадения кода из проводника" =>
+                new ReplayTextRequest(Target.Count, null, Input.ExplorerCode),
+            "find file status" or "статус файла" or "найди статус файла" =>
+                new ReplayTextRequest(Target.FileStatus, null, Input.ExplorerCode),
             "trace calculator result" or "проследи результат калькулятора" or "свяжи результат калькулятора" =>
                 LiveLink(Input.Calculator, false),
             "trace selection" or "проследи выделенное" or "свяжи выделенное" =>
@@ -137,6 +146,9 @@ internal sealed class ReplayTextRequest
 
     internal ReplayTextPlan Compose(ReplayAppMemory memory)
     {
+        // An explicit code lookup has fixed boundaries and case. A general
+        // editor preference cannot relax it or veto it.
+        if (FileCode) return new ReplayTextPlan(this, true, true, Array.Empty<long>());
         bool Relevant(ReplayAppAction action) => action is ReplayAppAction.MatchCase or ReplayAppAction.WholeWord;
         var input = memory.Entries.Where(e => Relevant(e.Action) ||
             e.Action == ReplayAppAction.Pair && e.Steps.All(s => Relevant(s.Action))).ToArray();
@@ -235,15 +247,21 @@ internal sealed partial class ReplayTextPlan
 
     // Code order belongs to live identifiers. It never tightens a free text
     // query, a calculation, a trace or an explicit option to ignore case.
-    internal bool CanCorrectCode(string term) => Request.From == ReplayTextRequest.Input.Selection &&
+    internal bool CanCorrectCode(string term) => (Request.FileCode || Request.From == ReplayTextRequest.Input.Selection) &&
         Request.Source != null && Request.Calculation == null && matchCase != false && whole != false &&
-        Request.Destination is ReplayTextRequest.Target.Preferred or ReplayTextRequest.Target.Count &&
+        Request.Destination is ReplayTextRequest.Target.Preferred or ReplayTextRequest.Target.Count or ReplayTextRequest.Target.FileStatus &&
         ReplayReference.MixedCode(term);
 
-    internal bool? ExactOrder(string term) => Choice?.CodeLast != null && CanCorrectCode(term) ? Choice.CodeLast : null;
+    internal bool? ExactOrder(string term) => Request.FileCode ? Choice?.CodeLast ?? false :
+        Choice?.CodeLast != null && CanCorrectCode(term) ? Choice.CodeLast : null;
 
-    internal string DescribeValue(string term) => ExactOrder(term).HasValue ?
-        $"Exact code · Match case on · Complete field · Learned {(Choice.CodeLast.Value ? "last" : "first")}" : Description;
+    internal string DescribeValue(string term)
+    {
+        if (ExactOrder(term) is not bool last) return Description;
+        string order = Choice?.CodeLast != null ? last ? "Learned last" : "Learned first" :
+            Request.FileStatus ? "Unique record required" : "First by default";
+        return "Exact code · Match case on · Complete field · " + order;
+    }
 
     // Infer only an unambiguous edge. The demonstrated word never becomes
     // the next query, and a single occurrence cannot teach a preference.
@@ -273,11 +291,12 @@ internal sealed partial class ReplayTextPlan
     // no evidence for switching from text to codes.
     internal bool? CodeCorrection(string text, string term, int start, int length)
     {
-        if (Request.Destination != ReplayTextRequest.Target.Preferred || !CanCorrectCode(term) ||
-            length != term.Length || start < 0 || start > text.Length - length ||
+        if (!CanCorrectCode(term) || length < 1 || start < 0 || start > text.Length - length) return null;
+        if (Request.FileStatus) return StatusCorrection(text, term, start, length);
+        if (Request.Destination != ReplayTextRequest.Target.Preferred || length != term.Length ||
             !ReplayReference.Bounded(text, start, start + length) ||
             string.CompareOrdinal(text, start, term, 0, length) != 0) return null;
-        if (Choice?.CodeLast is bool last)
+        if (ExactOrder(term) is bool last)
         {
             var other = Search(text, term, !last, reference: true);
             return other.Count > 1 && other.Offset == start ? !last : null;

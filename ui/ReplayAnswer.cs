@@ -9,7 +9,9 @@ internal enum ReplayAnswer { None, Only, First, Last }
 internal sealed partial class ReplayTextPlan
 {
     static readonly char[] separators = { '|', '\t', ';' };
-    internal ReplayAnswer Answer => Request.Trace ? Choice?.Answer ?? ReplayAnswer.None : ReplayAnswer.None;
+    internal ReplayAnswer Answer => Request.FileStatus ?
+        Choice?.CodeLast switch { true => ReplayAnswer.Last, false => ReplayAnswer.First, null => ReplayAnswer.Only } :
+        Request.Trace ? Choice?.Answer ?? ReplayAnswer.None : ReplayAnswer.None;
     internal bool DestinationLast => Answer == ReplayAnswer.None ? Last : Answer == ReplayAnswer.Last;
     internal bool NeedsOrder(int count) => Answer == ReplayAnswer.Only && count > 1;
 
@@ -28,6 +30,22 @@ internal sealed partial class ReplayTextPlan
         if (!ReplayTextRequest.Literal(value) || string.Equals(value, key, StringComparison.OrdinalIgnoreCase)) return default;
         int start = row.IndexOf(value, a == key ? split + 1 : 0, StringComparison.Ordinal);
         return (left + start, value.Length);
+    }
+
+    // A status correction demonstrates the order of the file code, not
+    // the separate history lesson. The status can be on either side.
+    bool? StatusCorrection(string text, string key, int start, int length)
+    {
+        bool Chosen(bool last)
+        {
+            if (Choice?.CodeLast == last) return false;
+            var hit = Search(text, key, last, reference: true);
+            if (hit.Count < 2) return false;
+            var cell = OtherCell(text, hit.Offset, key);
+            return cell.Length > 0 && ((start, length) == cell || (start, length) == (hit.Offset, key.Length));
+        }
+        if (Chosen(false)) return false;
+        return Chosen(true) ? true : null;
     }
 
     internal bool OffersAnswer(string text, string key, int count, int offset)
