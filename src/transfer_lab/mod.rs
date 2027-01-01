@@ -34,6 +34,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+pub(crate) fn run_replay() -> Result<(), Box<dyn std::error::Error>> {
+    println!("{}", serde_json::to_string_pretty(&evaluation::run_replay()?)?);
+    Ok(())
+}
+
 pub(crate) fn run_progression() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", serde_json::to_string_pretty(&progression::run()?)?);
     Ok(())

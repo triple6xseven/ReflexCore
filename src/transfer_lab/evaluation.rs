@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
+mod replay;
+
 const SEED: u64 = 20_261_223;
 const SOURCE_EPOCHS: usize = 64;
 const ADAPT_EPOCHS: usize = 64;
@@ -422,6 +424,14 @@ fn compare(
 
 /// Run the fixed experiment. No holdout result is available during any fit.
 pub fn run() -> Result<Value, String> {
+    study(false)
+}
+
+pub fn run_replay() -> Result<Value, String> {
+    study(true)
+}
+
+fn study(include_replay: bool) -> Result<Value, String> {
     let mut seen = BTreeSet::new();
     let source_train = ordered_cases(Panel::SourceTrain, &mut seen)?;
     let source_test = ordered_cases(Panel::SourceTest, &mut seen)?;
@@ -440,6 +450,9 @@ pub fn run() -> Result<Value, String> {
     // reported separately, not silently counted as target adaptation.
     let scratch_training = fit(&mut scratch, &target_log, ADAPT_EPOCHS)?;
     let transfer_training = fit(&mut transfer, &target_log, ADAPT_EPOCHS)?;
+    let replay = include_replay
+        .then(|| replay::fit_pair(&frozen, &source_log, &target_log))
+        .transpose()?;
 
     let rules = run_arm(None, &source_test, &target_test)?;
     let initial = run_arm(Some(&fresh), &source_test, &target_test)?;
@@ -447,7 +460,7 @@ pub fn run() -> Result<Value, String> {
     let adapted_scratch = run_arm(Some(&scratch), &source_test, &target_test)?;
     let adapted_transfer = run_arm(Some(&transfer), &source_test, &target_test)?;
 
-    Ok(json!({
+    let mut report = json!({
         "schema": "reflexcore.transfer-lab.v1",
         "scope": "synthetic_only",
         "activation": false,
@@ -504,7 +517,15 @@ pub fn run() -> Result<Value, String> {
             "transfer_vs_heuristic_target": compare("target_transfer", "heuristic", "TargetTest", &adapted_transfer.target, &rules.target)?,
             "source_frozen_vs_heuristic_source": compare("source_frozen", "heuristic", "SourceTest", &zero_shot.source, &rules.source)?,
         },
-    }))
+    });
+    if let Some(pair) = replay {
+        report["schema"] = json!("reflexcore.transfer-lab-replay.v1");
+        report["protocol"]["target_adaptation"] = json!(
+            "Original arms unchanged. Extra arms start from the same frozen source and share the target-transfer update budget."
+        );
+        report["replay"] = pair.evaluate(&source_test, &target_test, &adapted_transfer, &zero_shot)?;
+    }
+    Ok(report)
 }
 
 #[cfg(test)]

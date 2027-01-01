@@ -296,6 +296,61 @@ fn independent_training(panel: Panel, row: &Value) -> Vec<Sample> {
 }
 
 #[test]
+fn replay_keeps_the_original_batch_boundaries_and_uses_only_training_receipts() {
+    let report = evaluation::run_replay().unwrap();
+    let training = &report["training"];
+    let replay = &report["replay"];
+    let budget = &replay["budget_per_adapted_arm"];
+    let source = independent_training(Panel::SourceTrain, &training["source"]);
+    let target = independent_training(Panel::TargetAdapt, &training["target_transfer"]);
+    let passes = n(&training["target_transfer"], "epochs") as usize;
+    let slots = target.len() * passes;
+    assert_eq!(n(budget, "sample_presentations"), slots as u64);
+    assert_eq!(n(budget, "mixed_source_presentations"), (slots / 2) as u64);
+    assert_eq!(n(budget, "mixed_target_presentations"), (slots / 2) as u64);
+    assert_eq!(n(budget, "repeated_target_presentations"), slots as u64);
+    assert_eq!(n(budget, "mixed_distinct_source_rows"), source.len() as u64);
+    assert_eq!(n(budget, "batch_size"), 16);
+    assert_eq!(
+        n(budget, "optimizer_steps"),
+        (passes * target.chunks(16).count()) as u64
+    );
+    let mut frozen = Model::seeded(n(&report, "seed"));
+    frozen
+        .fit(&source, n(&training["source"], "epochs") as usize)
+        .unwrap();
+    assert_eq!(
+        digest(budget, "initial_weights_sha256"),
+        digest(&training["source"], "final_weights_sha256")
+    );
+    for arm in ["mixed", "repeated"] {
+        let mut model = frozen.clone();
+        let rows: Vec<_> = (0..slots)
+            .map(|i| {
+                if arm == "mixed" && i % 2 == 1 {
+                    source[(i / 2) % source.len()]
+                } else {
+                    target[(i / 2) % target.len()]
+                }
+            })
+            .collect();
+        for pass in rows.chunks(target.len()) {
+            model.fit(pass, 1).unwrap();
+        }
+        assert_eq!(
+            format!("{:x}", Sha256::digest(model.weight_bytes())),
+            digest(&replay[arm], "weights_sha256")
+        );
+        for panel in ["source_test", "target_test"] {
+            assert_eq!(
+                digest(&replay[arm][panel], "case_ids_sha256"),
+                digest(&report["panels"][panel], "case_ids_sha256")
+            );
+        }
+    }
+}
+
+#[test]
 fn report_preserves_paired_holdouts_denominators_and_matched_training() {
     let report = evaluation::run().unwrap();
     assert_eq!(report["schema"], "reflexcore.transfer-lab.v1");
