@@ -99,11 +99,11 @@ public sealed partial class StudioWindow
                         RefreshApps();
                     }
                     if (DropClosedApp(quick: true) || appPreview?.Fits(SelectedSkill, SelectedApp) == true ||
-                        canvasCheck?.Fits(SelectedApp) == true ||
+                        canvasCheck?.Fits(SelectedApp) == true || resultCheck?.Current == true ||
                         recentLookup?.Fits(SelectedApp) == true ||
                         appStart?.Fits(SelectedSkill, SelectedApp) == true) return;
                     bool extending = appStart != null;
-                    bool repeating = recentLookup != null || canvasCheck != null;
+                    bool repeating = recentLookup != null || canvasCheck != null || resultCheck != null;
                     ClearAppPreview();
                     appStatus.Text = repeating ? "The one-minute window for checking again ended. Start a new request." :
                         extending ? "Step 1 is saved. To add a step later, use the action again." :
@@ -286,6 +286,7 @@ public sealed partial class StudioWindow
                 }
                 if (!ReferenceEquals(SelectedSkill, run.Lesson)) return false;
                 resultCheck = run.UnconfirmedOptions;
+                if (resultCheck != null) appExpiry.Start();
                 return resultCheck != null;
             }
             void ClearAppPreview()
@@ -900,7 +901,7 @@ public sealed partial class StudioWindow
                 previewApp.Content = resultCheck == null ? "Preview in app" : "Check result";
                 previewApp.ToolTip = resultCheck == null ?
                     "If a search option is hidden, Replay can use a separate Open Settings lesson. Review both steps here." :
-                    "Read the original search settings without sending input or counting a verified change.";
+                    "For one minute, check the original tab or options without repeating the action or updating history.";
                 suggestApp.IsEnabled = selected && CanSuggest;
                 bool canReview = selected && appPreview?.Fits(skill, SelectedApp) == true;
                 applyApp.IsEnabled = canReview && appPreview.Document?.CanShow != false;

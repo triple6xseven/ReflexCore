@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Linq;
 
 namespace ReflexCore.Studio;
@@ -29,11 +30,22 @@ internal sealed class ReplayAppPlan
     internal sealed class ResultCheck
     {
         readonly (ReplayAppSurface Option, bool Goal)[] targets;
+        readonly Stopwatch age = Stopwatch.StartNew();
+        internal bool Current => age.ElapsedMilliseconds < 60000;
 
         ResultCheck(params (ReplayAppSurface, bool)[] targets) => this.targets = targets;
 
-        internal static ResultCheck For(ReplayAppPlan plan)
+        internal static ResultCheck For(ReplayAppPlan plan, ReplayAppSurface last)
         {
+            if (plan?.DirectOption == true) return new((plan.Second, plan.SecondGoal));
+            if (plan?.UsesSettings == true)
+            {
+                // A stop while the tab opens must not bind a new option after
+                // the fact. Once bound, Same also checks the selected tab.
+                var option = plan.Reveal ? last : plan.Second;
+                return option?.OnSettingsPage == true && option.Action == plan.SecondAction ?
+                    new((option, plan.SecondGoal)) : new((plan.First, plan.FirstGoal));
+            }
             if (plan?.First == null || !ReplayAppLesson.Search(plan.First.Action)) return null;
             if (!plan.TwoSteps) return new((plan.First, plan.FirstGoal));
             return plan.Second != null && ReplayAppLesson.Search(plan.Second.Action) ?
@@ -42,6 +54,7 @@ internal sealed class ReplayAppPlan
 
         internal string Read(ReplayAppSurface[] controls)
         {
+            if (!Current) return "Result check expired. Preview again. Nothing sent.";
             int matched = 0;
             var states = new string[targets.Length];
             for (int i = 0; i < targets.Length; i++)
@@ -50,6 +63,9 @@ internal sealed class ReplayAppPlan
                 var found = controls.Where(c => c.Action == option.Action).Take(2).ToArray();
                 if (found.Length != 1 || !option.Same(found[0]))
                     return "An original option is no longer identifiable. Nothing sent.";
+                if (option.Action == ReplayAppAction.SettingsTab)
+                    return (found[0].Checked ? "Settings is open." : "Settings is not open.") +
+                        " The option was not bound. Preview again. Read only. History unchanged.";
                 if (found[0].AtGoal(goal)) matched++;
                 states[i] = ReplayAppLesson.Describe(option.Action, targets.Length == 1 ? goal : found[0].Checked);
             }

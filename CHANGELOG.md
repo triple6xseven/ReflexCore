@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Check result** now follows a search lesson through Settings or straight to an option in a different layout. After a stop it reports the last identified control for one minute without retrying or counting a success.
+
 - **Check size** reads the original Paint canvas after a stopped resize. It leaves pending dialogs alone and never repeats the command or records a lesson.
 
 - [Compare source replay](docs/TRANSFER-LAB.md#matched-source-replay) with two target-only schedules that have the same adaptation budget. In the fixed synthetic study, replay slightly improved source retention and reduced target utility. No policy was activated.

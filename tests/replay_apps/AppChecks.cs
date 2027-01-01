@@ -1101,6 +1101,38 @@ internal sealed partial class ReplayLab
             Note("PASS direct_setting_" + (reverse ? "off" : "on"));
         }
 
+        async Task Interrupted(string mode, bool beforeOption = false)
+        {
+            bool duplicate = mode == "late-duplicate";
+            int prior = (int)Property(picker.SelectedItem, "Verified");
+            long rev = (long)Property(picker.SelectedItem, "Revision");
+            await Choose(false, mode);
+            await Preview();
+            PressApp("applyApp");
+            await WaitFor(() => !Busy || State()[beforeOption ? "tabChanges" : "caseChanges"] == 1, "page_dispatch");
+            Require(Busy, "page_stop_too_late_" + Phase());
+            PressApp("stopApp");
+            var preview = (Button)Get(Apps, "previewApp");
+            Require(!Busy && (string)preview.Content == "Check result" && !((Button)Get(Apps, "applyApp")).IsEnabled,
+                "page_check_offer_" + mode);
+            if (duplicate)
+            {
+                File.WriteAllText(Evidence + ".duplicate", "1");
+                await WaitFor(() => State()["hasDuplicate"] == 1, "page_duplicate_timeout");
+            }
+            await Preview(false);
+            string expected = duplicate ? "An original option is no longer identifiable." :
+                beforeOption ? "Settings is open." : "Already set · Match case · on";
+            var state = State();
+            Require(Caption.StartsWith(expected) && (string)preview.Content == "Preview in app" &&
+                (!mode.StartsWith("pages") || state["tabChanges"] == (mode == "pages" ? 1 : 0)) &&
+                state["wordsChanges"] == 0 &&
+                state["duplicateChanges"] == 0 && state["caseChanges"] == (beforeOption ? 0 : 1) &&
+                state["matches"] == (beforeOption ? 70 : 30) && Reload(enable, prior) == rev,
+                "page_readback_" + mode + "_" + Phase());
+            Note("PASS interrupted_" + mode + (beforeOption ? "_tab_only" : "_option") + "_no_credit");
+        }
+
         // Two independent examples. Neither one demonstrates a pair.
         const string single = "Open Settings", match = "Match case · on";
         object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
@@ -1160,6 +1192,9 @@ internal sealed partial class ReplayLab
         await Transfer("pages");
         Require((int)Property(picker.SelectedItem, "Verified") == 1, "pages_first_credit");
         Note("PASS pages_settings_then_case");
+        await Interrupted("pages", beforeOption: true);
+        foreach (var mode in new[] { "pages", "pages-open", "normal", "late-duplicate" })
+            await Interrupted(mode);
         foreach (var mode in new[] { "pages-duplicate", "pages-missing", "pages-outside" })
         {
             await Transfer(mode);

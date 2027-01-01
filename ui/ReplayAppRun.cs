@@ -214,7 +214,7 @@ internal sealed class ReplayAppRun : IDisposable
     internal string Status { get; private set; }
     internal bool Attempted => Volatile.Read(ref attempted) != 0;
     internal ReplayAppPlan.ResultCheck UnconfirmedOptions => Attempted && !Verified ?
-        ReplayAppPlan.ResultCheck.For(permission?.Plan) : null;
+        ReplayAppPlan.ResultCheck.For(permission?.Plan, observed) : null;
     internal ReplayAppSurface.PaintScale.ResultCheck UnconfirmedCanvas =>
         Attempted && !Verified && permission?.Paint != null ? new(permission.Paint) : paint?.PendingCheck;
     readonly ReplayAppPlan.ResultCheck recheck;
