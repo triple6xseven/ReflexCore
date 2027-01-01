@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Check size** reads the original Paint canvas after a stopped resize. It leaves pending dialogs alone and never repeats the command or records a lesson.
+
 - [Compare source replay](docs/TRANSFER-LAB.md#matched-source-replay) with two target-only schedules that have the same adaptation budget. In the fixed synthetic study, replay slightly improved source retention and reduced target utility. No policy was activated.
 
 - [Replay decision qualification](docs/REPLAY-DECISIONS.md) now connects an observed search option to a frozen lesson, an independent result from a second Windows application and a return to the original app. Training examples and local preview admission are separate opt-ins in this developer exercise.

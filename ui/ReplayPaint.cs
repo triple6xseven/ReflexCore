@@ -287,8 +287,53 @@ internal sealed partial class ReplayAppSurface
 
         // A read-only lesson requires both an explicit ratio and an observed
         // outcome. A changed size alone could mean a crop, rotation or paste.
+        // After Stop, retain only the original observation site and the two
+        // sizes. No editor, file, formula, approval or UIA provider survives.
+        internal sealed class ResultCheck
+        {
+            readonly System.Diagnostics.Stopwatch age = System.Diagnostics.Stopwatch.StartNew();
+            readonly IntPtr window;
+            readonly int[] root, canvas;
+            readonly byte[] caption;
+            readonly Size original, goal;
+
+            internal ResultCheck(PaintScale plan)
+            {
+                window = plan.window;
+                root = plan.root;
+                canvas = plan.canvas;
+                caption = plan.caption;
+                original = plan.original;
+                goal = plan.result;
+            }
+
+            internal bool Fits(VisionWindowSource source) =>
+                source?.Window == window && age.ElapsedMilliseconds < 60000;
+
+            internal Size? Read(VisionWindowSource source)
+            {
+                if (!Fits(source)) throw new Problem("Canvas check expired. Inspect Paint.");
+                var view = new View(source);
+                if (!root.SequenceEqual(Identity(view.Root)) || !canvas.SequenceEqual(Identity(view.Canvas)) ||
+                    !caption.SequenceEqual(view.Caption()))
+                    throw new Problem("The original Paint document is no longer identifiable. Nothing sent.");
+                return view.Dialog == null ? view.Size : null;
+            }
+
+            internal string Describe(Size actual) => Describe(actual, original, goal);
+
+            internal static string Describe(Size actual, Size original, Size goal)
+            {
+                string state = actual == goal ? "Matches the requested size" :
+                    actual == original ? "Still at the original size" : "Different size";
+                return $"{state} · {actual.Width} × {actual.Height} px. Read only. History unchanged.";
+            }
+        }
+
         internal sealed class Session
         {
+            readonly ResultCheck check;
+            Size firstRead;
             readonly ReplayCalculation saved;
             readonly PaintScale approved;
             readonly SizeSource request;
@@ -299,12 +344,13 @@ internal sealed partial class ReplayAppSurface
             readonly ReplayChange change = new();
             bool closing;
             internal string Status { get; private set; }
-            internal bool Watching => approved == null && saved == null;
+            internal bool Watching => check == null && approved == null && saved == null;
             internal bool ReadingResult => closing || change.State != ReplayChange.Result.Initial;
             internal int ReadDelay => change.Delay;
             internal bool Applying => approved != null;
             internal PaintScale Preview { get; private set; }
             internal bool Verified { get; private set; }
+            internal ResultCheck PendingCheck { get; private set; }
 
             internal SizeSource VerifiedSource => Verified ? plan.request?.Route : null;
             internal SizeSource Request => request;
@@ -312,6 +358,8 @@ internal sealed partial class ReplayAppSurface
 
             internal Session(ReplayCalculation saved, PaintScale approved, SizeSource request, string folder)
             { this.saved = saved; this.approved = approved; this.request = request; this.folder = folder; }
+
+            internal Session(ResultCheck check) => this.check = check ?? throw new ArgumentNullException(nameof(check));
 
             internal bool Read(VisionWindowSource source, CancellationToken stop, int now)
             {
@@ -334,6 +382,26 @@ internal sealed partial class ReplayAppSurface
 
             bool Observe(VisionWindowSource source, CancellationToken stop, int now)
             {
+                if (check != null)
+                {
+                    if (check.Read(source) is not Size size)
+                    {
+                        // Keep the original deadline. Only the operator can
+                        // resolve an open dialog after the attempt stops.
+                        PendingCheck = check;
+                        Status = "Paint has an open dialog. Resolve it in Paint, then use Check size. Nothing sent.";
+                        return true;
+                    }
+                    if (firstRead.IsEmpty)
+                    {
+                        firstRead = size;
+                        Status = "Reading the Paint dimensions again…";
+                        return false;
+                    }
+                    if (firstRead != size) throw new Problem("Canvas size changed during readback. Inspect Paint. Nothing sent.");
+                    Status = check.Describe(size);
+                    return true;
+                }
                 var view = new View(source);
                 if (plan == null)
                 {

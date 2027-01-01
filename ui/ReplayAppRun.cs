@@ -106,7 +106,7 @@ internal sealed class ReplayAppPreview
         Plan.FollowUp != null && step == Plan.Second ? Plan.IntermediateProfile : Profile;
 }
 
-internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend, TeachAnswer, ReadCalculation, ReadScale, PreviewScale, ReadNumbers }
+internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend, TeachAnswer, ReadCalculation, ReadScale, PreviewScale, ReadNumbers, CheckScale }
 
 // Only a single demonstrated or verified first action can start a pair.
 // The second gesture needs a new opt-in. The first is never dispatched again.
@@ -163,7 +163,8 @@ internal sealed class ReplayAppRun : IDisposable
     internal ReplayAppPreview Preview { get; private set; }
     internal ReplayAppStart UnchangedStart { get; private set; }
     internal bool Passive => Mode is ReplayAppMode.Preview or ReplayAppMode.Position or ReplayAppMode.Suggest
-        or ReplayAppMode.ReadCalculation or ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale or ReplayAppMode.ReadNumbers;
+        or ReplayAppMode.ReadCalculation or ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale or ReplayAppMode.ReadNumbers
+        or ReplayAppMode.CheckScale;
     readonly ReplayAppSurface.PaintScale.Session paint;
     internal bool Resizing => paint != null;
     internal ReplayAppSurface.SizeSource VerifiedSizeSource => paint?.VerifiedSource;
@@ -214,6 +215,8 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool Attempted => Volatile.Read(ref attempted) != 0;
     internal ReplayAppPlan.ResultCheck UnconfirmedOptions => Attempted && !Verified ?
         ReplayAppPlan.ResultCheck.For(permission?.Plan) : null;
+    internal ReplayAppSurface.PaintScale.ResultCheck UnconfirmedCanvas =>
+        Attempted && !Verified && permission?.Paint != null ? new(permission.Paint) : paint?.PendingCheck;
     readonly ReplayAppPlan.ResultCheck recheck;
     readonly ReplayTextPlan textPlan;
     readonly ReplayAppSurface.RepeatSearch repeat;
@@ -276,7 +279,7 @@ internal sealed class ReplayAppRun : IDisposable
                           ReplayAppPlan.ResultCheck recheck = null, ReplayTextPlan text = null,
                           ReplayAppSurface.RepeatSearch repeat = null, VisionWindowSource keepClear = null,
                           bool showBeside = false, ReplayCalculation scale = null, VisionWindowSource inputWindow = null,
-                          ReplayAppSurface.SizeSource sizeSource = null)
+                          ReplayAppSurface.SizeSource sizeSource = null, ReplayAppSurface.PaintScale.ResultCheck canvasCheck = null)
     {
         Mode = mode;
         Source = source;
@@ -292,7 +295,9 @@ internal sealed class ReplayAppRun : IDisposable
             previousExample = inputWindow == null ? preview : null;
             numberSource = inputWindow ?? previousExample.Example.Window;
         }
-        if (mode is ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale || permission?.Paint != null)
+        if (mode == ReplayAppMode.CheckScale)
+            paint = new ReplayAppSurface.PaintScale.Session(canvasCheck);
+        else if (mode is ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale || permission?.Paint != null)
             paint = new ReplayAppSurface.PaintScale.Session(scale, permission?.Paint, sizeSource, folder);
         if (Placement && !Restoring)
             KeepClear = mode == ReplayAppMode.Preview ? keepClear : permission?.Position?.Neighbor;

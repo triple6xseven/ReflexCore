@@ -163,7 +163,11 @@ You can teach the operation in the other direction.
 2. With the dialog still open, choose **Read scale** in Replay. Wait for **Ready**, then click **OK** in Paint within 90 seconds. The countdown starts once Replay recognizes the settings. Cancelling or letting the countdown expire leaves the previous lesson intact. If the dialog is still open, start another observation with **Read scale**.
 3. Check the result and choose **Save ÷ 2** to replace the saved operation. Now **Tasks → File number** can use a selection called **Payment 36.txt** in Explorer to find a standalone **18** in a separate editor. **Check again** reads a fresh value from the same source.
 
-Use the packaged Windows Paint with an expanded ribbon, visible pixel dimensions and no selected region. Use a whole percentage from 10% through 800%, excluding 100%. Each side must be a whole number from 1 to 8,192 pixels. Neither image can exceed 16 million pixels. Leave the selected canvas unchanged between preview and approval. The check concerns dimensions only. If interrupted, inspect Paint for a pending dialog or an unsaved change before trying again.
+Use the packaged Windows Paint with an expanded ribbon, visible pixel dimensions and no selected region. Use a whole percentage from 10% through 800%, excluding 100%. Each side must be a whole number from 1 to 8,192 pixels. Neither image can exceed 16 million pixels. Leave the selected canvas unchanged between preview and approval.
+
+**After an interruption**, choose **Check size** within one minute. Replay reads the same Paint status bar twice. If a dialog is open, decide what to do in Paint and use **Check size** again within the original minute. Replay reports the requested, original or another stable size. It never clicks OK, repeats a resize or learns a scale from this check. Changing the selected window or starting a new task clears the offer.
+
+This checks dimensions only. Two documents with identical captions in a reused Paint window can look the same. The result cannot prove who changed the image or whether it was saved. Inspect the canvas before starting another resize.
 
 ### Use a number from File Explorer
 

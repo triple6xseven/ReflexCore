@@ -367,6 +367,15 @@ try {
         $ratio = $studio.GetType('ReflexCore.Studio.ReplayCalculation',$true).GetMethod('FromPercent',$flags)
         $first = $canvas.Invoke($null,@("320 $([char]0xd7) 180px"))
         $second = $scale.Invoke($null,@($first,$example))
+        $check = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+PaintScale+ResultCheck',$true)
+        $describe = $check.GetMethod('Describe',[Reflection.BindingFlags]'Static,NonPublic')
+        foreach ($sample in @($first,'Still at the original size'),@($second,'Matches the requested size'),
+            @([Drawing.Size]::new($second.Width,$first.Height),'Different size')) {
+            $message = $describe.Invoke($null,@($sample[0],$first,$second))
+            if (!$message.StartsWith($sample[1]) -or !$message.EndsWith('Read only. History unchanged.')) {
+                throw 'An interrupted Paint action cannot earn a verified change.'
+            }
+        }
         if ($second.Width -ne 1280 -or $second.Height -ne 720 -or
             !$scale.Invoke($null,@($second,$divide)).Equals([Drawing.Size]::new(640,360))) { throw 'Paint scale.' }
         foreach ($size in '12x34','0x20','100%','2, 4px',"12 $([char]0xd7) 13","0 $([char]0xd7) 7px") {

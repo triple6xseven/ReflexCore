@@ -606,7 +606,8 @@ public sealed partial class StudioWindow
             {
                 var subject = appRun.PlacingResult ? "the move after confirming the selection" :
                     appRun.PairStarted ? "both steps" : "the action";
-                var followUp = taskPanel?.OfferResultCheck(appRun) == true ? " Use Check result to inspect the settings." : "";
+                var followUp = taskPanel?.OfferResultCheck(appRun) != true ? "" :
+                    appRun.Resizing ? " Use Check size to read Paint without resizing." : " Use Check result to inspect the settings.";
                 message = $"Could not verify {subject}. {message}{followUp}";
             }
             if (UsingApp) taskPanel?.ShowAppStatus(message);

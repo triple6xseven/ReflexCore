@@ -75,6 +75,7 @@ public sealed partial class StudioWindow
             ReplayAppPreview appPreview;
             ReplayAppSurface.RepeatSearch recentLookup, linkOnPick;
             ReplayAppPlan.ResultCheck resultCheck;
+            ReplayAppSurface.PaintScale.ResultCheck canvasCheck;
             long suggestedRevision;
             readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromSeconds(1) };
             bool appReady, changingApp, suggestOnPick;
@@ -98,10 +99,11 @@ public sealed partial class StudioWindow
                         RefreshApps();
                     }
                     if (DropClosedApp(quick: true) || appPreview?.Fits(SelectedSkill, SelectedApp) == true ||
+                        canvasCheck?.Fits(SelectedApp) == true ||
                         recentLookup?.Fits(SelectedApp) == true ||
                         appStart?.Fits(SelectedSkill, SelectedApp) == true) return;
                     bool extending = appStart != null;
-                    bool repeating = recentLookup != null;
+                    bool repeating = recentLookup != null || canvasCheck != null;
                     ClearAppPreview();
                     appStatus.Text = repeating ? "The one-minute window for checking again ended. Start a new request." :
                         extending ? "Step 1 is saved. To add a step later, use the action again." :
@@ -257,8 +259,9 @@ public sealed partial class StudioWindow
                 appStatus.MinHeight = 38;
                 continueSize = desk.Button("Preview next size", () =>
                 {
-                    if (InApps && continueSize.IsVisible && sizePaint?.SameWindow(SelectedApp) == true)
-                        OpenSizeRequest(true);
+                    if (!InApps || !continueSize.IsVisible) return;
+                    if (canvasCheck != null) RunApp(ReplayAppMode.CheckScale);
+                    else if (sizePaint?.SameWindow(SelectedApp) == true) OpenSizeRequest(true);
                 });
                 continueSize.Visibility = Visibility.Collapsed;
                 Space(appPane, Row(appStatus, continueSize), 12);
@@ -270,7 +273,18 @@ public sealed partial class StudioWindow
             internal void ShowAppStatus(string text) => appStatus.Text = text;
             internal bool OfferResultCheck(ReplayAppRun run)
             {
-                if (!InApps || !ReferenceEquals(SelectedSkill, run.Lesson) || !run.Source.SameWindow(SelectedApp)) return false;
+                if (!InApps || !run.Source.SameWindow(SelectedApp)) return false;
+                if (run.UnconfirmedCanvas is { } canvas)
+                {
+                    ClearAppPreview();
+                    canvasCheck = canvas;
+                    continueSize.Content = "Check size";
+                    continueSize.ToolTip = "Read the original Paint canvas twice. No resize or lesson will be applied.";
+                    continueSize.Visibility = Visibility.Visible;
+                    appExpiry.Start();
+                    return true;
+                }
+                if (!ReferenceEquals(SelectedSkill, run.Lesson)) return false;
                 resultCheck = run.UnconfirmedOptions;
                 return resultCheck != null;
             }
@@ -279,6 +293,7 @@ public sealed partial class StudioWindow
                 continueSize.Visibility = Visibility.Collapsed;
                 if (inputMenu != null) inputMenu.IsOpen = false;
                 resultCheck = null;
+                canvasCheck = null;
                 appExpiry.Stop();
                 if (appPreview == null && appStart == null && recentLookup == null) return;
                 recentLookup = null;
@@ -1087,6 +1102,7 @@ public sealed partial class StudioWindow
                 if (showBeside && (mode != ReplayAppMode.Apply || preview?.Alongside == null)) return;
                 var start = appStart;
                 var recheck = resultCheck;
+                var canvas = mode == ReplayAppMode.CheckScale ? canvasCheck : null;
                 var lookup = avoid != null || mode == ReplayAppMode.Apply && preview?.Position != null ? recentLookup : null;
                 ClearAppPreview();
                 if (!RefreshSelection(mode)) { RefreshApps(); return; }
@@ -1096,7 +1112,13 @@ public sealed partial class StudioWindow
                 if (mode == ReplayAppMode.TeachAnswer && preview?.Document?.CanTeachAnswer != true)
                 { appStatus.Text = "Preview a linked record first."; RefreshApps(); return; }
                 ReplayCalculation scale = null;
-                if (mode is ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale ||
+                if (mode == ReplayAppMode.CheckScale)
+                {
+                    if (!PaintSelected || canvas?.Fits(SelectedApp) != true)
+                    { appStatus.Text = "Canvas check expired. Inspect Paint."; RefreshApps(); return; }
+                    skill = null;
+                }
+                else if (mode is ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale ||
                     mode == ReplayAppMode.Apply && preview?.Paint != null)
                 {
                     if (!PaintSelected) return;
@@ -1170,7 +1192,7 @@ public sealed partial class StudioWindow
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
                     mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck,
-                    textPlan, repeat, avoid, showBeside, scale, inputWindow, sizeSource);
+                    textPlan, repeat, avoid, showBeside, scale, inputWindow, sizeSource, canvas);
                 ResumeLookup(lookup);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();
@@ -1196,6 +1218,11 @@ public sealed partial class StudioWindow
                         sizePaint = run.Source;
                     }
                     OfferAppPreview(run.Preview);
+                    if (run.Mode == ReplayAppMode.CheckScale)
+                    {
+                        OfferResultCheck(run);
+                        return run.Status;
+                    }
                     if (run.NextSearch?.SizeCanvas != null)
                     {
                         SelectBoundWindow(run.NextSearch.Destination.Window);
