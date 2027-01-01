@@ -65,6 +65,21 @@ Use the two sample columns below in separate Notepad windows. In a separate fold
 2. Leave 144 selected. Display 72 in Calculator. Use **Tasks → Calculator**, choose both editors, then **Show answer**. Expect only `picked up` on line 5.
 3. Use **Tasks → File Explorer** with the same editors. Expect line 2. Change the selected file to 72 before approval. The previous request must not select line 2. With both files selected expect a request to choose one. Neither file should open.
 
+### Refine a single answer
+
+Use the same journal and a fresh lesson store. For the shipment log use the lines below. Show the 144 link and its only answer. Select 72 in Explorer and click **Check again**. Expect three exact records and **Teach order**. The previously selected text must remain unchanged. After **Ready**, show `picked up`. Display 15 in Calculator, add `Amount 15 | Batch 819` to the journal and start a fresh request with **Tasks → Calculator**. Approve once. Expect `delivered` alone, even though the answer switched columns.
+
+```text
+RX-913 | shipped
+RX-44 | in review
+RX-44 | in transit
+RX-44-A | skip
+picked up | RX-44
+819 | queued
+819 | delivered
+8190 | skip
+```
+
 ### Trace a reference
 
 1. Keep last match and whole word. In a separate example line `Batch 5217`, show **Teach key** by dragging over the four digits. Check that the summary says **Batch**.

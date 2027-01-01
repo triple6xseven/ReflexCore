@@ -501,7 +501,31 @@ try {
             }
             throw 'Unexpected or ambiguous record produced an answer.'
         }
-        $explicit = Invoke-ReplayMember $pref Change @($single,$true)
+        # A unique example says nothing about first vs last. Require a second
+        # complete demonstration, keeping the lookup, then transfer its order.
+        if (!(Invoke-ReplayMember $singlePlan OffersAnswer @($shipment,'TX-9',2,0)) -or
+            (Invoke-ReplayMember $singlePlan OffersAnswer @('TX-9 | waiting','TX-9',1,0)) -or
+            (Invoke-ReplayMember $singlePlan OffersAnswer @("TX-9 | x | y`nTX-9",'TX-9',2,0)) -or
+            (Invoke-ReplayMember $singlePlan AnswerOf @('TX-9 | waiting','TX-9',7,7)) -ne $badAnswer -or
+            (Invoke-ReplayMember $singlePlan AnswerOf @("TX-9 | one`nTX-9 | two`nTX-9 | end",'TX-9',18,3)) -ne $badAnswer -or
+            (Invoke-ReplayMember $singlePlan AnswerOf @($shipment,'TX-9',7,7)) -ne $firstRow) {
+            throw 'Unexpected opportunity to refine a unique example.'
+        }
+        $shown = Invoke-ReplayMember $singlePlan AnswerOf @($shipment,'TX-9',$shipment.IndexOf('shipped'),7)
+        $refined = Invoke-ReplayMember $pref ChangeAnswer @($single,$shown)
+        $refinedPlan = New-LinkPlan 'Trace Explorer number'
+        $transfer = "QA-8 | waiting`nready for pickup | QA-8`nQA-8-B | ignore"
+        $hit = Invoke-ReplayMember $refinedPlan LocateReference @($transfer,'QA-8')
+        $answerRange = Invoke-ReplayMember $refinedPlan ResultRange @($transfer,'QA-8',$hit.Item1,$hit.Item2)
+        if ($refined.Answer -ne $lastRow -or $refined.Version -ne 3 -or $refined.Field -ne $single.Field -or
+            $refined.Rules -ne $single.Rules -or $refined.FieldExamples -ne $single.FieldExamples -or
+            $refined.Revision -ne ($single.Revision + 1) -or (Invoke-ReplayMember $singlePlan ChoiceCurrent @($dir)) -or
+            $transfer.Substring($answerRange.Item1,$answerRange.Item2) -cne 'ready for pickup') {
+            throw 'Answer refinement changed the lookup or failed to transfer.'
+        }
+        Assert-Rejected { Invoke-ReplayMember $pref ChangeAnswer @($single,$firstRow) }
+        Assert-Rejected { Invoke-ReplayMember $pref ChangeAnswer @($refined,$firstRow) }
+        $explicit = Invoke-ReplayMember $pref Change @($refined,$true)
         if ($explicit.Rules -ne $rule -or $explicit.FieldExamples -ne 2) { throw 'Direction reset the lookup rule.' }
         $reset = Invoke-ReplayMember $pref ChangeField @($explicit,$none)
         if (!$reset.Last -or $reset.Rules.ToString() -cne 'None' -or $reset.Version -ne 1) { throw 'Forgot the wrong skill.' }

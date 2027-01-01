@@ -33,10 +33,12 @@ internal sealed partial class ReplayAppSurface
         internal readonly ReplayLinkRule Rules;
         internal readonly ReplayAnswer Answer;
         readonly Rect selectionBox;
-        internal bool CanShow => count > 0 && !Plan.CountOnly && !(Selected && Visible);
+        internal bool NeedsOrder => Plan.NeedsOrder(count);
+        internal bool CanShow => count > 0 && !Plan.CountOnly && !NeedsOrder && !(Selected && Visible);
         internal readonly bool CanTeachAnswer;
         internal string RevealLabel => Plan.Answer == ReplayAnswer.None ? "Show match" : "Show answer";
-        internal string Summary => count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
+        internal string Summary => NeedsOrder ? $"{count} records · which answer?" :
+            count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
             (Plan.Answer == ReplayAnswer.None ? "" : "Answer · ") +
             $"{(Plan.DestinationLast ? "Last" : "First")} of {count} · line {line}";
         internal string Route => input.Route(Plan);
@@ -45,7 +47,9 @@ internal sealed partial class ReplayAppSurface
             input.Source == null ? null : new RepeatSearch(Plan.Follow(journal, saved), input.Source, destination);
         internal RepeatSearch RecheckAnswer(ReplayMatchChoice saved) =>
             input.Source == null ? null : new RepeatSearch(Plan.WithChoice(saved), input, destination, "Answer learned");
-        internal string PreviewText => (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {Plan.Description}. " +
+        internal string PreviewText => NeedsOrder ?
+            "Your example had one record. Choose Teach order to show the answer beside the first or last key. Nothing selected." :
+            (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {Plan.Description}. " +
             (CanShow ? $"{RevealLabel} selects text without editing." : !Plan.CountOnly && count != 0 ? "Already selected." : "Read only.");
 
         internal sealed class Problem : InvalidOperationException
@@ -125,8 +129,12 @@ internal sealed partial class ReplayAppSurface
                 (count, offset, line) = plan.Request.Trace ? plan.LocateReference(value, input.Value) :
                     plan.LocateValue(value, input.Value);
                 if (count == 0 || plan.CountOnly) return;
-                CanTeachAnswer = !teachingAnswer && plan.OffersAnswer(value, input.Value, count, offset);
-                (offset, length) = plan.ResultRange(value, input.Value, count, offset);
+                bool offered = plan.OffersAnswer(value, input.Value, count, offset);
+                CanTeachAnswer = !teachingAnswer && offered;
+                // A tie can only produce a demonstration. Keep the document
+                // identity and caret evidence, but do not construct a range.
+                if (!NeedsOrder || !offered)
+                    (offset, length) = plan.ResultRange(value, input.Value, count, offset);
             }
             if (provider.SupportedTextSelection == SupportedTextSelection.None)
                 throw new Problem("The editor does not support selecting a match. Try Count instead.");
@@ -156,7 +164,7 @@ internal sealed partial class ReplayAppSurface
                 }
                 return;
             }
-            Selected = selectionStart == offset && selectionLength == length;
+            Selected = !NeedsOrder && selectionStart == offset && selectionLength == length;
             Visible = Selected && selection[0].GetBoundingRectangles().Any(r => !r.IsEmpty && r.Width > 0 && r.Height > 0 &&
                 bounds.IntersectsWith(r));
         }

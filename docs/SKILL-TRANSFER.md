@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**Refining an answer.** A unique row fits both possible orders. On a subsequent tie, a teaching preview has no selectable answer range. The existing two observations and drag check can narrow `Only` to `First` or `Last`. This advances the lesson revision, invalidates the old preview and preserves the field, its example count and the surviving lookup rules. It cannot change an explicit order to the opposite one.
+
 **Change the source.** [ReplayExplorer.cs](../ui/ReplayExplorer.cs) reads one number from a selected label in an explicitly chosen folder window. Parsing the label is fixed. The choice of journal row, reference field and answer comes from demonstrations and is shared with Calculator and selected text. Approval checks include the active folder view, selected row identity and a digest of its display name. None of these become a lesson. [Windows observations](BENCHMARKS.md#file-explorer-and-calculator-as-interchangeable-inputs).
 
 **Answer selection.** A second gesture on the linked result teaches whether to use the first, last or only exact record. `ReplayAnswer.cs` uses that choice to find the opposite cell in a two-column line. Field order, values and lengths can change. A unique example provides no evidence about order when duplicates appear. The version 3 preference stores the choice with its key and can still read older lessons. A changed window, tab, source or document invalidates teaching against the previous preview. [Try it in Replay](REFLEXREPLAY.md#show-the-answer-beside-a-key).

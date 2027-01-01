@@ -508,6 +508,9 @@ public sealed partial class StudioWindow
                 applyApp.SetResourceReference(StyleProperty, applyApp.IsEnabled ? "LivingPrimary" : "LivingButton");
                 var document = appPreview?.Document;
                 bool canTeach = document?.CanTeachAnswer == true;
+                bool needsOrder = document?.NeedsOrder == true;
+                teachAnswer.Content = needsOrder ? "Teach order" : "Teach answer";
+                teachAnswer.SetResourceReference(StyleProperty, needsOrder ? "LivingPrimary" : "LivingButton");
                 teachAnswer.IsEnabled = canReview && canTeach;
                 teachAnswer.Visibility = canTeach ? Visibility.Visible : Visibility.Collapsed;
                 bool searching = document != null || recentLookup != null;
@@ -520,9 +523,10 @@ public sealed partial class StudioWindow
                 repeatSearch.Content = following ? "Follow link" : "Check again";
                 repeatSearch.Visibility = recentLookup != null ? Visibility.Visible : Visibility.Collapsed;
                 repeatSearch.IsEnabled = selected && recentLookup?.Fits(SelectedApp) == true;
-                applyApp.Visibility = recentLookup == null ? Visibility.Visible : Visibility.Collapsed;
+                applyApp.Visibility = recentLookup == null && !needsOrder ? Visibility.Visible : Visibility.Collapsed;
                 cardTitle.Text = document?.Summary ?? recentLookup?.Summary ?? "Learned actions";
-                actionHint.Text = canTeach ? "Show a value beside the key." :
+                actionHint.Text = needsOrder ? "Show the first or last answer." :
+                    canTeach ? "Show a value beside the key." :
                     following ? "Pick a different editor within 1 min." :
                     recentLookup != null ? "New value? Check the same windows for 1 min." :
                     document != null ? "Select and reveal. No edits." : "Review before applying.";

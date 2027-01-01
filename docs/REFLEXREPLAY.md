@@ -42,7 +42,9 @@ You can also teach from a selection in another editor with **Teach selection lin
 
 ### Show the answer beside a key
 
-When a linked search previews a shipment code, choose **Teach answer** before revealing it. After **Ready**, drag over the full status in a row such as `RX-913 | shipped`. If there are multiple records for that code, use the first or the last. A single record teaches Replay to expect a unique result. It will ask you to teach again if a later code has multiple records.
+When a linked search previews a shipment code, choose **Teach answer** before revealing it. After **Ready**, drag over the full status in a row such as `RX-913 | shipped`. If there are multiple records for that code, use the first or the last.
+
+An example with only one record leaves the order undecided. If a later key has multiple records, Replay keeps the selection unchanged. Choose **Teach order** and highlight the entire answer beside the first or last exact key. Replay keeps your journal rule and applies the new preference to the next lookup. A middle row or a partial selection teaches nothing. To reverse an established order, use **Forget answer** first.
 
 Change the live source and click **Check again**, or start a new **Trace** request. Review the proposed line and choose **Show answer**. Replay selects just the other cell, even if the next document puts the status first. Both cells must be on one line, separated by a single pipe, tab or semicolon. The key must fill one cell and the answer must be a plain phrase of up to 96 characters. Replay ignores partial selections and cannot choose between two answer columns.
 

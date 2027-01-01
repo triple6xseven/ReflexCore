@@ -11,6 +11,7 @@ internal sealed partial class ReplayTextPlan
     static readonly char[] separators = { '|', '\t', ';' };
     internal ReplayAnswer Answer => Request.Trace ? Choice?.Answer ?? ReplayAnswer.None : ReplayAnswer.None;
     internal bool DestinationLast => Answer == ReplayAnswer.None ? Last : Answer == ReplayAnswer.Last;
+    internal bool NeedsOrder(int count) => Answer == ReplayAnswer.Only && count > 1;
 
     static (int Start, int Length) OtherCell(string text, int at, string key)
     {
@@ -31,7 +32,7 @@ internal sealed partial class ReplayTextPlan
 
     internal bool OffersAnswer(string text, string key, int count, int offset)
     {
-        if (!Request.Trace || Answer != ReplayAnswer.None || count == 0) return false;
+        if (!Request.Trace || count == 0 || Answer != ReplayAnswer.None && !NeedsOrder(count)) return false;
         if (OtherCell(text, offset, key).Length != 0) return true;
         // The user can teach either end, even if the preferred hit is just a code.
         return count > 1 && OtherCell(text, Search(text, key, !DestinationLast, true).Offset, key).Length != 0;
@@ -39,9 +40,9 @@ internal sealed partial class ReplayTextPlan
 
     internal ReplayAnswer AnswerOf(string text, string key, int start, int length)
     {
-        if (!Request.Trace || Answer != ReplayAnswer.None || length is < 1 or > 96) return ReplayAnswer.None;
+        if (!Request.Trace || length is < 1 or > 96) return ReplayAnswer.None;
         var first = Search(text, key, false, true);
-        if (first.Count == 0) return ReplayAnswer.None;
+        if (first.Count == 0 || Answer != ReplayAnswer.None && !NeedsOrder(first.Count)) return ReplayAnswer.None;
         if (OtherCell(text, first.Offset, key) == (start, length))
             return first.Count == 1 ? ReplayAnswer.Only : ReplayAnswer.First;
         if (first.Count > 1 && OtherCell(text, Search(text, key, true, true).Offset, key) == (start, length))
@@ -53,7 +54,7 @@ internal sealed partial class ReplayTextPlan
     {
         if (Answer == ReplayAnswer.None) return (offset, key.Length);
         if (Answer == ReplayAnswer.Only && count != 1)
-            throw new ReplayAppSurface.Document.Problem("More than one record. Forget answer and show which one to use.");
+            throw new ReplayAppSurface.Document.Problem("Multiple records. Show one complete answer beside the first or last key.");
         var answer = OtherCell(text, offset, key);
         if (answer.Length == 0)
             throw new ReplayAppSurface.Document.Problem("Expected a key and one answer on the same line. Nothing selected.");

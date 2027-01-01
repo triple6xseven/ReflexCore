@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## Refining a one-record demonstration
+
+In another supervised run, Explorer supplied 144. The desktop agent showed the journal key and the only shipment status. At 72, Replay found three exact records, left the original seven-character selection unchanged and offered **Teach order**. One additional drag demonstrated the last status, on the left of the key. With 15 from Calculator, Replay found the key on journal line 8. After approval, Notepad exposed exactly the nine-character status on the right of that key on line 7. The similar key on line 8 was skipped. All twelve generated files retained their hashes. This is a single [rule refinement exercise](../tests/replay_apps/README.md#refine-a-single-answer). It measures neither accuracy on a population nor neural training.
+
 ## File Explorer and Calculator as interchangeable inputs
 
 In a supervised Windows run with generated files, the initial Explorer reader failed with two tabs. Both exposed item lists. Binding the active shell tab first recovered three literal matches for 36 on the same input. A name with two numbers was rejected.

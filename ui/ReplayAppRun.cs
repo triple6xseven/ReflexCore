@@ -564,7 +564,7 @@ internal sealed class ReplayAppRun : IDisposable
             Learned = true;
             return true;
         }
-        if (sent || !document.CanShow) NextSearch = document.Repeat();
+        if (sent || !document.CanShow && !document.NeedsOrder) NextSearch = document.Repeat();
         if (sent)
         {
             Verified = true;

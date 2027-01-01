@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Teach order](docs/REFLEXREPLAY.md#show-the-answer-beside-a-key)** lets you refine a single-record example when the next reference has several answers. Show the first or last answer once. The existing journal lookup stays in place.
+
 - **[Reuse a lookup with File Explorer](docs/REFLEXREPLAY.md#use-a-number-from-file-explorer)** in the Replay draft. Select one item and use the number in its displayed name. Tasks also offers Calculator and Selected text. Two demonstrated selections can transfer between these sources without opening the selected file.
 
 - **[Teach the answer](docs/REFLEXREPLAY.md#show-the-answer-beside-a-key)** in the Replay draft. Show the status beside a reference once. Replay can find that status for a new input even if the columns swap sides. You review the line before it highlights anything.

@@ -46,8 +46,11 @@ internal sealed class ReplayMatchChoice
 
     internal ReplayMatchChoice WithAnswer(ReplayAnswer answer)
     {
+        // A unique row was compatible with either order. A later demonstration
+        // can resolve that tie, but cannot reverse an established preference.
+        bool refine = Answer == ReplayAnswer.Only && answer is ReplayAnswer.First or ReplayAnswer.Last;
         if (Revision == long.MaxValue || Field == ReplayField.None || answer == Answer ||
-            Answer != ReplayAnswer.None && answer != ReplayAnswer.None) throw new InvalidDataException();
+            Answer != ReplayAnswer.None && answer != ReplayAnswer.None && !refine) throw new InvalidDataException();
         var next = (ReplayMatchChoice)MemberwiseClone();
         next.Revision++;
         next.Answer = answer;
