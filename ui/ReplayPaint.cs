@@ -22,13 +22,56 @@ internal sealed partial class ReplayAppSurface
         static readonly Regex Dimensions = new(
             @"\A([1-9][0-9]{0,4})[ \u00a0]*×[ \u00a0]*([1-9][0-9]{0,4})[ \u00a0]*(?:px|пикс\.)\z",
             RegexOptions.CultureInvariant);
+        // Text supplied by the user has its own grammar. Never accept these
+        // less specific forms as evidence from Paint's status bar.
+        static readonly Regex SizeText = new(
+            @"\A([1-9][0-9]{0,3})[ \u00a0]*[×xXхХ][ \u00a0]*([1-9][0-9]{0,3})(?:[ \u00a0]*(?:px|пикс\.))?\z",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         internal static Size Parse(string label)
         {
             if (label == null || label.Length > 30) return default;
-            var m = Dimensions.Match(label);
-            return m.Success ? new Size(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
+            return ReadAxes(Dimensions.Match(label));
+        }
+
+        static Size ReadAxes(Match m) =>
+            m.Success ? new Size(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
                 int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)) : default;
+
+        internal static Size Requested(string selected)
+        {
+            if (selected == null || selected.Length > 32) return default;
+            var size = ReadAxes(SizeText.Match(ReplayCalculation.SelectedLine(selected)));
+            return WithinBudget(size) ? size : default;
+        }
+
+        internal static bool WholeSize(string text, int start, int end)
+        {
+            if (!ReplayCalculation.Standalone(text, start, end)) return false;
+            // A bare size must end the line. Do not silently interpret a
+            // partial selection before " cm", " dpi" or a third axis as px.
+            if (char.IsDigit(text[end - 1]) && end < text.Length && text[end] is not ('\r' or '\n')) return false;
+            int before = start - 1;
+            if (before >= 0 && text[before] is ' ' or '\u00a0') --before;
+            return (before < 0 || text[before] is not ('×' or '*')) &&
+                (end == text.Length || text[end] is not ('×' or '*'));
+        }
+
+        internal static ReplayCalculation Fit(Size original, Size requested)
+        {
+            if (!WithinBudget(original) || !WithinBudget(requested)) return null;
+            var rule = ReplayCalculation.FromPercent(100 * requested.Width / original.Width);
+            return Scale(original, rule) == requested ? rule : null;
+        }
+
+        static Size ReadRequest(VisionWindowSource editor, SearchSite expected, out SearchSite site)
+        {
+            var range = SearchInput.SelectedRange(editor, Geometry(editor, out _), expected, out site);
+            string text = range.GetText(33);
+            var size = Requested(text);
+            if (size.IsEmpty || !SearchInput.CompleteSelection(range, text, ReplayCalculation.SelectedLine(text), WholeSize))
+                throw new Problem("Select one complete size such as 320 × 180 px in the editor. Each side must fit 8,192 px and the image must fit 16 MP.");
+            return size;
         }
 
         internal static Size Scale(Size original, ReplayCalculation rule)
@@ -42,7 +85,9 @@ internal sealed partial class ReplayAppSurface
         static bool WithinBudget(Size s) => s.Width is > 0 and <= 8192 && s.Height is > 0 and <= 8192 &&
             s.Width * s.Height <= 16000000;
 
-        internal readonly ReplayCalculation Rule;
+        internal readonly ReplayCalculation Rule, Basis;
+        readonly SearchSite request;
+        internal bool FromSelection => request != null;
         readonly Size original, result;
         readonly int[] root, canvas, command;
         readonly byte[] caption;
@@ -52,11 +97,19 @@ internal sealed partial class ReplayAppSurface
         internal string Goal => $"{result.Width} × {result.Height} px";
         internal string Summary => $"{original.Width} × {original.Height} → {Goal}  ·  {Rule.ScalePercent}%";
 
-        PaintScale(View view, ReplayCalculation rule)
+        PaintScale(View view, ReplayCalculation rule, VisionWindowSource editor = null)
         {
-            Rule = rule;
+            Basis = rule;
             original = view.Size;
-            result = Scale(original, rule);
+            if (editor != null)
+            {
+                var size = ReadRequest(editor, null, out request);
+                if (size == original) throw new Problem("Paint already matches the selected size. No resize needed.");
+                rule = Fit(original, size) ??
+                    throw new Problem("Both sides must use the same whole percentage from 10% to 800%. Check the aspect ratio and pixel sizes.");
+            }
+            Rule = rule;
+            result = Scale(original, Rule);
             if (result.IsEmpty) throw new Problem("Use an exact scale with whole pixels. Each side must fit 8,192 px and both images must fit 16 MP.");
             root = Identity(view.Root);
             canvas = Identity(view.Canvas);
@@ -65,6 +118,12 @@ internal sealed partial class ReplayAppSurface
             dpi = view.Dpi;
             client = view.Client;
             window = view.Source.Window;
+        }
+
+        void CheckRequest()
+        {
+            if (request != null && ReadRequest(request.Window, request, out _) != result)
+                throw new Problem("The selected size changed. Preview the new size first.");
         }
 
         void Check(View view, bool beforeInput = false)
@@ -237,6 +296,7 @@ internal sealed partial class ReplayAppSurface
         {
             readonly ReplayCalculation saved;
             readonly PaintScale approved;
+            readonly VisionWindowSource editor;
             PaintScale plan;
             int[] dialog;
             IntPtr modal;
@@ -248,8 +308,8 @@ internal sealed partial class ReplayAppSurface
             internal PaintScale Preview { get; private set; }
             internal bool Verified { get; private set; }
 
-            internal Session(ReplayCalculation saved, PaintScale approved)
-            { this.saved = saved; this.approved = approved; }
+            internal Session(ReplayCalculation saved, PaintScale approved, VisionWindowSource editor)
+            { this.saved = saved; this.approved = approved; this.editor = editor; }
 
             internal bool Read(VisionWindowSource source)
             {
@@ -286,7 +346,7 @@ internal sealed partial class ReplayAppSurface
                     else
                     {
                         if (view.Dialog != null) throw new Problem("Close the Paint dialog first, then preview the whole canvas.");
-                        plan = new PaintScale(view, saved);
+                        plan = new PaintScale(view, saved, editor);
                         Status = "Checking the canvas dimensions again…";
                     }
                     return false;
@@ -296,7 +356,9 @@ internal sealed partial class ReplayAppSurface
                 {
                     if (view.Dialog != null || view.Size != plan.original || !plan.command.SequenceEqual(Identity(view.Resize)))
                         throw new Problem("The canvas or command changed. Preview the resize again.");
-                    Status = "Preview · " + plan.Summary + ". This changes the open canvas once. No file is saved.";
+                    plan.CheckRequest();
+                    Status = (plan.FromSelection ? "Selected size · " : "Preview · ") + plan.Summary +
+                        ". This changes the open canvas once. No file is saved.";
                 }
                 else
                 {
@@ -316,8 +378,14 @@ internal sealed partial class ReplayAppSurface
                     if (!confirming) { confirming = true; return false; }
                     if (Applying)
                     {
+                        plan.CheckRequest();
                         Verified = true;
                         Status = "Verified · " + plan.Summary + ". Canvas size checked twice. File not saved.";
+                        if (plan.FromSelection && plan.Rule.ScalePercent != plan.Basis.ScalePercent)
+                        {
+                            Preview = plan;
+                            Status += " Save " + plan.Rule.Label + " to reuse this scale.";
+                        }
                         return true;
                     }
                     Status = $"Size checked · {plan.Summary}. Save {plan.Rule.Label} for other apps.";
@@ -334,11 +402,12 @@ internal sealed partial class ReplayAppSurface
                 using var pixels = new ReplayTarget.Physical();
                 void Guard(View view, AutomationElement control, IntPtr front)
                 {
+                    approved.CheckRequest();
                     approved.Check(view, true);
                     if (view.Size != approved.original || front != source.Window && !Owned(source, front))
                         throw new Problem("The canvas or dialog changed. Review the resize again.");
                     view.CheckPoint(control, front);
-                    if (!fresh() || !approved.Rule.Same(new ReplayCalculationStore(folder).Load()) ||
+                    if (!fresh() || !approved.Basis.Same(new ReplayCalculationStore(folder).Load()) ||
                         Geometry(source, out uint dpi) != approved.client || dpi != approved.dpi ||
                         ReplayTarget.Front != front ||
                         ControlWindow.Escape || mark == 0 || mark != ControlWindow.InputMark())

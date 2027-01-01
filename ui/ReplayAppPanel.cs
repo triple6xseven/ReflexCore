@@ -166,7 +166,9 @@ public sealed partial class StudioWindow
                 stopApp = desk.Button("Stop", desk.Stop);
                 teachNumbers = desk.Button("Teach from pairs…", PickNumberInput);
                 teachNumbers.ToolTip = "Show the answer here. Pick a separate input window. Two examples such as 12 → 9 and 24 → 18 teach 75%.";
-                Space(appPane, Row(Heading("Show Replay", 15), teachApp, teachPair, teachNumbers, stopApp), 14);
+                sizeFromText = desk.Button("Size from text…", PickSizeSource);
+                sizeFromText.ToolTip = "Select dimensions such as 320 × 180 px in Notepad. Preview a proportional resize before changing Paint.";
+                Space(appPane, Row(Heading("Show Replay", 15), teachApp, teachPair, teachNumbers, sizeFromText, stopApp), 14);
                 Space(appPane, teachHint, 6);
                 rememberPosition = desk.Button("Remember position", () => RunApp(ReplayAppMode.Position));
                 rememberPosition.ToolTip = "Arrange this window first. Other windows keep their own size and monitor.";
@@ -968,7 +970,8 @@ public sealed partial class StudioWindow
                     cardTitle.Text = "Paint · " + scale.Summary;
                     appCounts.Text = "Changes the whole open image in Paint. No file is saved.";
                     actionHint.Text = "Use Undo in Paint to revert.";
-                    routeDetail.Text = "Resize and skew → linked percentages → check canvas size";
+                    routeDetail.Text = scale.FromSelection ? "Editor selection → linked percentages → check canvas size" :
+                        "Resize and skew → linked percentages → check canvas size";
                     routeDetail.Visibility = cancelDocument.Visibility = Visibility.Visible;
                     lessonPicker.Visibility = previewApp.Visibility = suggestApp.Visibility = keepClear.Visibility = Visibility.Collapsed;
                     applyApp.Content = "Resize once";
@@ -1028,12 +1031,12 @@ public sealed partial class StudioWindow
             }
 
             void RunApp(ReplayAppMode mode, ReplayTextRequest text = null, ReplayAppSurface.RepeatSearch repeat = null,
-                VisionWindowSource avoid = null, bool showBeside = false, VisionWindowSource numberInput = null)
+                VisionWindowSource avoid = null, bool showBeside = false, VisionWindowSource inputWindow = null)
             {
                 if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null) return;
                 var skill = SelectedSkill;
                 var preview = appPreview;
-                if (mode == ReplayAppMode.ReadNumbers && numberInput == null && preview?.Example == null) return;
+                if (mode == ReplayAppMode.ReadNumbers && inputWindow == null && preview?.Example == null) return;
                 if (showBeside && (mode != ReplayAppMode.Apply || preview?.Alongside == null)) return;
                 var start = appStart;
                 var recheck = resultCheck;
@@ -1053,8 +1056,8 @@ public sealed partial class StudioWindow
                     skill = null;
                     if (mode != ReplayAppMode.ReadScale)
                     {
-                        scale = mode == ReplayAppMode.Apply ? preview.Paint.Rule : calculation;
-                        if (scale == null || scale.ScalePercent == 0) return;
+                        scale = mode == ReplayAppMode.Apply ? preview.Paint.Basis : calculation;
+                        if (scale == null || mode == ReplayAppMode.PreviewScale && inputWindow == null && scale.ScalePercent == 0) return;
                         try
                         {
                             if (!scale.Same(new ReplayCalculationStore(desk.choiceFolder).Load()) ||
@@ -1120,7 +1123,7 @@ public sealed partial class StudioWindow
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
                     mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck,
-                    textPlan, repeat, avoid, showBeside, scale, numberInput);
+                    textPlan, repeat, avoid, showBeside, scale, inputWindow);
                 ResumeLookup(lookup);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();

@@ -117,6 +117,14 @@ You can select a number on its own line through the line ending. One trailing li
 
 If **New source…** sees part of a number, a missing selection or a file name with two numbers, correct the choice in that same window and use **Check again**. This keeps the original deadline and destination. A fresh preview still precedes every selection.
 
+### Resize from selected text
+
+1. Select **324 × 162 px** in Notepad. In Replay, choose **Apps → mspaint → Size from text…** and pick that editor. Start with an unselected, disposable **270 × 135** canvas in Windows Paint.
+2. Check the preview of **120%**. **Resize once** changes the whole open image. Replay checks that the same editor tab still supplies the requested size before operating Paint. It reads the new canvas size twice and never saves the image.
+3. Optionally choose **Save 120%**. This replaces the previous calculation. Select **35** in another editor and use **Tasks → Selected number** to find **42** among **420**, **42.5** and **42**. Use **Undo** in Paint to revert the canvas.
+
+Use an exact width and height in pixels. A line ending with **324x162** works too. Include the unit when selecting a size with **px** or **пикс.**. The requested dimensions must use one whole percentage on both axes. **324 × 161** would distort this example and **320 × 160** would require a fractional percentage. Neither offers a resize.
+
 ### Reuse a scale in Paint
 
 Show **12 → 9** and **24 → 18** in two editors using **Teach from pairs…**. The first pair could mean subtract three. The second leaves only **75%**. Choose **Save 75%**. With **36** selected, **Check next** now finds **27**. To use the same lesson on an image, open **Tasks → Paint…**. A **160 × 80** canvas previews **120 × 60**. **Resize once** applies the change to the open image.

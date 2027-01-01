@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Size from text](docs/REFLEXREPLAY.md#resize-from-selected-text)** reads a pixel size selected in an editor, calculates a proportional resize for the current Paint canvas and checks the result twice. Choose whether to keep the percentage for future tasks.
+
 - Replay gives you 90 seconds to confirm a demonstrated resize in Paint, starting at **Ready**. Numeric lessons accept a selected line ending. If a number needs rounding, Replay suggests which multiples to use instead.
 
 - **[Teach a percentage](docs/REFLEXREPLAY.md#reuse-a-scale-in-paint)** in the Replay draft. Show **12 → 9** and **24 → 18**, then apply **75%** to an open Paint canvas. A resize demonstrated in Paint can also drive a numeric search in another app. Replay requires exact whole results.

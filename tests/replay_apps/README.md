@@ -96,6 +96,12 @@ With the same isolated panel, follow [Reuse a scale in Paint](../../docs/REFLEXR
 
 Teach 50% from the Paint dialog. With a single **Payment 36.txt** selected in Explorer, check an editor containing **amount 180** and **amount 18** on separate lines. The highlight must cover only the second number. Cancel a 200% demonstration and verify that the previous division is still offered. Check a selected region and an inexact reduction separately. Neither may offer **Resize once**. Close the disposable canvas without saving.
 
+## Resize from selected text
+
+Use **ManualWindows**, a blank **270 × 135** Paint canvas and two Notepad windows. In the first put **35**. In the other put **324 × 162 px**, **324x161**, **540x270**, **162x81**, **420**, **42.5** and **42** on separate lines.
+
+Start with no saved calculation. Use **Apps → mspaint → Size from text…** on the second line. Expect a proportion warning. Select the first line including its line ending, preview it, then select line 3 before **Resize once**. Verify that Paint stayed at **270 × 135** and no operation was offered. Preview line 1 again, approve once, independently check **324 × 162** in the status bar and choose **Save 120%**. Under **Tasks → Selected number**, use **35** from the first editor and the other document as the destination. Check that the preview left line 1 selected. **Show match** should select exactly **42** on line 7. Undo the resize in Paint.
+
 ## Transfer a percentage
 
 Use separate Notepad windows. Put **12**, **24**, **36**, **35** on separate lines in the first. Put **9**, **18**, **270**, **27**, **540**, **54** on separate lines in the second. Start from the second window in **Apps → Teach from pairs…**. Select **12 → 9**, then **24 → 18**. Check that the first example allows two choices and the second leaves **75%**. Save it. Select **36** and choose **Check next → Show match**. Read back the selection on line 4.

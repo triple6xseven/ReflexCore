@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Resize from selected text
+
+In [one supervised Windows exercise](../tests/replay_apps/README.md#resize-from-selected-text), a blank **270 × 135** Paint canvas stayed unchanged after two checks. A **324 × 161** request had incompatible proportions. Changing the selected size after a **324 × 162** preview invalidated that approval. A fresh request for **324 × 162 px** produced **120%**. After approval, Replay verified the canvas twice. An independent UI Automation read confirmed the Paint status bar.
+
+Saving the rule and supplying **35** in another Notepad window selected **42** on line 7, skipping **420** and **42.5**. The independent read confirmed two selected characters. This exercise checks explicit dimension transfer and exact arithmetic on one machine. It does not measure image quality or training of model weights. No image was saved.
+
 ## Transferring a percentage
 
 In a follow-up on the same PC, Paint accepted a demonstration about 55 seconds after **Ready**. The canvas went from **180 × 90** to **270 × 135**. For **35** the resulting **150%** rule suggested an even number. Selecting the line with **12** through its line break and using **Check again** selected **18** on line 2. A separate **200%** observation expired after 90 seconds. Paint still showed the open dialog, the canvas dimensions were unchanged and Replay retained **150%**.

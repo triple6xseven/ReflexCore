@@ -247,7 +247,7 @@ internal sealed class ReplayAppRun : IDisposable
                           ReplayAppLesson[] examples, ReplayAppMemory memory, bool recheckingSuggestion, ReplayAppStart start,
                           ReplayAppPlan.ResultCheck recheck = null, ReplayTextPlan text = null,
                           ReplayAppSurface.RepeatSearch repeat = null, VisionWindowSource keepClear = null,
-                          bool showBeside = false, ReplayCalculation scale = null, VisionWindowSource numberInput = null)
+                          bool showBeside = false, ReplayCalculation scale = null, VisionWindowSource inputWindow = null)
     {
         Mode = mode;
         Source = source;
@@ -260,11 +260,11 @@ internal sealed class ReplayAppRun : IDisposable
         permission = mode == ReplayAppMode.Apply ? preview : null;
         if (mode == ReplayAppMode.ReadNumbers)
         {
-            previousExample = numberInput == null ? preview : null;
-            numberSource = numberInput ?? previousExample.Example.Window;
+            previousExample = inputWindow == null ? preview : null;
+            numberSource = inputWindow ?? previousExample.Example.Window;
         }
         if (mode is ReplayAppMode.ReadScale or ReplayAppMode.PreviewScale || permission?.Paint != null)
-            paint = new ReplayAppSurface.PaintScale.Session(scale, permission?.Paint);
+            paint = new ReplayAppSurface.PaintScale.Session(scale, permission?.Paint, inputWindow);
         if (Placement && !Restoring)
             KeepClear = mode == ReplayAppMode.Preview ? keepClear : permission?.Position?.Neighbor;
         if (mode == ReplayAppMode.TeachAnswer)
@@ -818,7 +818,7 @@ internal sealed class ReplayAppRun : IDisposable
             }
             if (!reading.PaintDone) return false;
             Verified = paint.Verified;
-            if (paint.Preview != null) Preview = paint.Watching ?
+            if (paint.Preview != null) Preview = paint.Watching || paint.Verified ?
                 new ReplayAppPreview(Source, paint.Preview.Rule) : new ReplayAppPreview(Source, paint.Preview);
             return true;
         }

@@ -336,6 +336,33 @@ try {
         foreach ($size in '12x34','0x20','100%','2, 4px',"12 $([char]0xd7) 13","0 $([char]0xd7) 7px") {
             if (!$canvas.Invoke($null,@($size)).IsEmpty) { throw 'Mistook a coordinate or zoom for the canvas.' }
         }
+        # A selected brief is input only. It cannot replace Paint's own status readback.
+        $requested = $paint.GetMethod('Requested',$flags)
+        $fit = $paint.GetMethod('Fit',$flags)
+        $wholeSize = $paint.GetMethod('WholeSize',$flags)
+        $desired = [Drawing.Size]::new(324,162)
+        foreach ($sample in '324x162','324 X 162px',"324 $([char]0xd7) 162 px`r`n","324$([char]0x445)162`n") {
+            if (!$requested.Invoke($null,@($sample)).Equals($desired)) { throw 'Valid selected size rejected.' }
+        }
+        foreach ($bad in '0324x162','324 x 0','324 x 162 cm','324.0x162','324x162x2','324x162%','8193x12','8000x2001',
+            "324x`n162","324x162`r`n`r`n","324x162`n540x270",(' ' * 33)) {
+            if (!$requested.Invoke($null,@($bad)).IsEmpty) { throw 'Ambiguous or oversized image request.' }
+        }
+        foreach ($edge in @('1324x162',1),@('324x1620',0),@('324x162 cm',0),@('9.324x162',2),@("1$([char]0xd7)324x162",2)) {
+            if ($wholeSize.Invoke($null,@($edge[0],$edge[1],($edge[1]+7)))) { throw 'Accepted a partial image size.' }
+        }
+        $original = [Drawing.Size]::new(270,135)
+        if (!$wholeSize.Invoke($null,@("w 324x162`n",2,9)) -or
+            !(Invoke-ReplayMember ($fit.Invoke($null,@($original,$desired))) Same @($ratio.Invoke($null,@(120)))) -or
+            $null -ne $fit.Invoke($null,@($original,$original)) -or
+            $null -ne $fit.Invoke($null,@($original,[Drawing.Size]::new(324,161))) -or
+            $null -ne $fit.Invoke($null,@($original,[Drawing.Size]::new(320,160)))) { throw 'Incorrect size-to-rule transfer.' }
+        foreach ($percent in 10,20,50,75,120,125,200,800) {
+            $basis = [Drawing.Size]::new(200,100)
+            $rule = $ratio.Invoke($null,@($percent))
+            $goal = $scale.Invoke($null,@($basis,$rule))
+            if (!(Invoke-ReplayMember ($fit.Invoke($null,@($basis,$goal))) Same @($rule))) { throw 'Size round trip failed.' }
+        }
         foreach ($value in -1,0,9,100,801,900) {
             if ($null -ne $ratio.Invoke($null,@($value))) { throw 'Ambiguous or unsupported ratio.' }
         }

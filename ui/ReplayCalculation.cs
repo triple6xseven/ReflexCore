@@ -59,13 +59,19 @@ internal sealed class ReplayCalculation
 
     // Notepad can include a single line ending when the user selects to
     // the end of a line. Keep all other characters significant.
-    internal static string SelectedNumber(string text)
+    internal static string SelectedLine(string text)
     {
-        if (text == null || text.Length > 11) return null;
+        if (text == null) return null;
         int length = text.Length;
         if (text.EndsWith("\r\n", StringComparison.Ordinal)) length -= 2;
         else if (length > 0 && text[length - 1] is '\r' or '\n') length--;
-        var digits = text.Substring(0, length);
+        return text.Substring(0, length);
+    }
+
+    internal static string SelectedNumber(string text)
+    {
+        if (text == null || text.Length > 11) return null;
+        var digits = SelectedLine(text);
         return Whole(digits, out _) ? digits : null;
     }
 

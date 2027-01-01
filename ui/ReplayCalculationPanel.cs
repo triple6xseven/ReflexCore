@@ -15,7 +15,7 @@ public sealed partial class StudioWindow
             ReplayCalculationStore calculationStore;
             readonly TextBlock calculationHint = Detail("");
             readonly DockPanel calculationSources;
-            Button readCalculation, readScale, previewScale, paintTask, teachNumbers;
+            Button readCalculation, readScale, previewScale, sizeFromText, paintTask, teachNumbers;
             readonly TextBlock teachHint = Detail("");
             const string GeneralTeaching = "Wait for Ready. Click a search option, switch tabs or scroll to an edge. For two steps, start with a search option or open Settings.";
             bool PaintSelected => SelectedApp?.Label.StartsWith("mspaint ", StringComparison.OrdinalIgnoreCase) == true;
@@ -23,10 +23,10 @@ public sealed partial class StudioWindow
             void ShowScales(bool selected)
             {
                 teachHint.Text = PaintSelected ?
-                    "In Paint’s Resize and skew, enter a percentage that gives whole pixels. Select Read scale, wait for Ready, then click OK in Paint within 90 seconds." :
+                    "Select a size in an editor, then choose Size from text. To teach a percentage, leave Resize and skew open, click Read scale, wait for Ready and click OK in Paint within 90 seconds." :
                     GeneralTeaching;
-                readScale.Visibility = PaintSelected ? Visibility.Visible : Visibility.Collapsed;
-                readScale.IsEnabled = selected && calculation != null;
+                sizeFromText.Visibility = readScale.Visibility = PaintSelected ? Visibility.Visible : Visibility.Collapsed;
+                sizeFromText.IsEnabled = readScale.IsEnabled = selected && calculation != null;
                 previewScale.Visibility = PaintSelected && calculation?.ScalePercent > 0 ?
                     Visibility.Visible : Visibility.Collapsed;
                 previewScale.Content = "Preview " + calculation?.Label;
@@ -47,9 +47,21 @@ public sealed partial class StudioWindow
                         window.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase) ? "Display" : null;
                     return kind == null ? null : WindowItem($"Input · {kind} · {label}", () =>
                     {
-                        if (answer.SameWindow(SelectedApp)) RunApp(ReplayAppMode.ReadNumbers, numberInput: window);
+                        if (answer.SameWindow(SelectedApp)) RunApp(ReplayAppMode.ReadNumbers, inputWindow: window);
                     });
                 });
+            }
+
+            void PickSizeSource()
+            {
+                var paint = SelectedApp;
+                if (!desk.CanSwitch || !InApps || !PaintSelected || calculation == null) return;
+                var choices = ObservationWindows.Choices().Select(ReplayTarget.AppChoice).ToArray();
+                WindowMenu(sizeFromText, choices, "Select a size such as 320 × 180 px in a separate Notepad window.",
+                    (editor, label) => ReplayTarget.IsEditor(editor) && !paint.SameWindow(editor) ? WindowItem(label, () =>
+                    {
+                        if (paint.SameWindow(SelectedApp)) RunApp(ReplayAppMode.PreviewScale, inputWindow: editor);
+                    }) : null);
             }
 
             void PickPaint()
