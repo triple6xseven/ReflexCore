@@ -345,7 +345,16 @@ try {
         foreach ($label in '','-72','72.0','Display is 7,200','72 000','72+2','72 units','12345678901234567') {
             if ($null -ne $display.Invoke($null,@($label))) { throw 'Partial display interpreted as an integer.' }
         }
-        foreach ($pair in @(@('Find calculator result','Calculator',2),@('\u041d\u0430\u0439\u0434\u0438 \u0432\u044b\u0434\u0435\u043b\u0435\u043d\u043d\u043e\u0435','Selection',2),
+        $number = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+SearchInput',$true).GetMethod('ItemNumber',$flags)
+        foreach ($label in '036','Invoice-036.pdf','Delivery note #036',([regex]::Unescape('\u0421\u0447\u0451\u0442 \u2116 036.txt'))) {
+            if ($number.Invoke($null,@($label)) -cne '036') { throw 'Explorer selection lost its identifier.' }
+        }
+        foreach ($label in '','-72','72.0','720 045','72 + 2','Invoice 72-1','Order 43 ref 72.txt',
+                           'Order 72.pdf.exe','12345678901234567','/folder/12',('72'+[char]0x202e)) {
+            if ($null -ne $number.Invoke($null,@($label))) { throw 'Ambiguous name supplied a number.' }
+        }
+        foreach ($pair in @(@('Find Explorer number','ExplorerNumber',2),@('Count Explorer number','ExplorerNumber',1),
+                            @('Find calculator result','Calculator',2),@('\u041d\u0430\u0439\u0434\u0438 \u0432\u044b\u0434\u0435\u043b\u0435\u043d\u043d\u043e\u0435','Selection',2),
                             @('Count selection','Selection',1),@('\u041f\u043e\u0441\u0447\u0438\u0442\u0430\u0439 \u0441\u043e\u0432\u043f\u0430\u0434\u0435\u043d\u0438\u044f \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442\u0430 \u043a\u0430\u043b\u044c\u043a\u0443\u043b\u044f\u0442\u043e\u0440\u0430','Calculator',1))) {
             $linked = $parse.Invoke($null,@([regex]::Unescape($pair[0])))
             if ($linked.GetType().GetField('From',$flags).GetValue($linked).ToString() -cne $pair[1]) { throw 'Unexpected source.' }
@@ -445,6 +454,7 @@ try {
         Assert-LinkStopped $fresh '144 | Batch A-1 | Batch A-2' '144'
         [void](Invoke-ReplayMember $lessons Teach @($word,$false,773))
         Assert-LinkStopped (New-LinkPlan 'Trace selection') $live '144'
+        $lessons = New-ReplayObject ReplayAppMemory
         $shipment = "TX-9 | waiting`nTX-9-A | skip`nTX-9 | shipped"
         if ((Invoke-ReplayMember $fresh OffersAnswer @('TX-9 | sent | held','TX-9',1,0)) -or
             !(Invoke-ReplayMember $fresh OffersAnswer @("TX-9`nTX-9 | shipped",'TX-9',2,0))) {
@@ -462,6 +472,10 @@ try {
             if ($badAnswer.ToString() -cne 'None') { throw 'Invalid result demonstration.' }
         }
         $picked = Invoke-ReplayMember $pref ChangeAnswer @($two,$lastRow)
+        $otherSource = New-LinkPlan 'Trace Explorer number'
+        $otherText = "Batch Z-2 | amount 036`nBatch A-5 | amount 036`nBatch B-1 | amount 0360"
+        $otherLink = Invoke-ReplayMember $otherSource LinkedRecord @($otherText, $number.Invoke($null,@('Invoice 036.txt')))
+        if ($otherLink.Item1 -cne 'A-5' -or $otherLink.Item2 -ne 2) { throw 'Lookup did not transfer to Explorer.' }
         $learnedAnswer = New-LinkPlan 'Trace selection'
         if ($picked.Version -ne 3 -or $picked.Rules -ne $rule -or (Invoke-ReplayMember $fresh ChoiceCurrent @($dir)) -or
             (Invoke-ReplayMember $learnedAnswer OffersAnswer @($shipment,'TX-9',2,0))) {

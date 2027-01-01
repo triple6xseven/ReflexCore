@@ -75,6 +75,8 @@ public sealed partial class StudioWindow
             readonly TextBox ask = Input("Task"), from = Input("Source folder"), to = Input("Destination folder");
             readonly Button files, recording, preview, apply, stop, again, storage, show, review, collect, toggleSelection;
             readonly WrapPanel suggestions = new();
+            readonly TextBlock linkHint = Detail("");
+            readonly DockPanel linkSources;
             readonly Button saveTask;
             readonly TextBlock status = Heading("What should I find?", 17), detail = Detail("");
             readonly ListBox results = new() { MaxHeight = 178, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
@@ -135,14 +137,14 @@ public sealed partial class StudioWindow
                 Space(shell, AppPane(), 12);
                 work.Visibility = Visibility.Collapsed;
                 Space(shell, work, 12);
-                inputs.Children.Add(Detail("Try Find selection, Teach calculator link or Trace calculator result. Enter opens the task."));
+                inputs.Children.Add(Detail("Describe a task or choose an example. Press Enter to preview."));
                 preview = desk.Button("Preview", Preview, true);
                 ask.MaxLength = 4096;
                 ask.AcceptsReturn = true;
                 ask.MaxLines = 3;
                 ask.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 Space(inputs, Row(ask, preview), 8);
-                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Find calculator result   ·   Найди выделенное   ·   Покажу связь с калькулятором   ·   Свяжи результат калькулятора   ·   Copy .ipa from Downloads to Desktop";
+                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Find calculator result   ·   Найди выделенное   ·   Покажу связь с калькулятором   ·   Свяжи номер из Проводника   ·   Copy .ipa from Downloads to Desktop";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
                 ask.TextChanged += (_, _) =>
                 {
@@ -180,6 +182,15 @@ public sealed partial class StudioWindow
                 again.Visibility = Visibility.Collapsed;
                 examples.Children.Add(again);
                 Space(inputs, examples, 8);
+                // Use the same requests as Overview without replacing a typed draft.
+                Button Link(string label, ReplayTextRequest.Input origin) => desk.Button(label, () =>
+                    OpenAppList(true, ReplayTextRequest.LiveLink(origin, matchChoice.Field == ReplayField.None)));
+                linkSources = Row(linkHint,
+                    Link("File Explorer", ReplayTextRequest.Input.ExplorerNumber),
+                    Link("Calculator", ReplayTextRequest.Input.Calculator),
+                    Link("Selected text", ReplayTextRequest.Input.Selection));
+                linkSources.Visibility = Visibility.Collapsed;
+                Space(inputs, linkSources, 6);
                 AddChoiceControls(inputs);
                 fields.Visibility = Visibility.Collapsed;
                 source = Folder("source folder", from);
@@ -306,7 +317,23 @@ public sealed partial class StudioWindow
                 desk.PausePreview();
                 ShowMode(tasks);
                 if (!tasks) desk.RefreshFiles();
-                if (tasks) { UpdateRule(); ask.Focus(); }
+                if (tasks)
+                {
+                    UpdateRule();
+                    linkSources.Visibility = Visibility.Collapsed;
+                    if (!desk.blocked && desk.choiceFolder != null)
+                    {
+                        LoadMatch();
+                        if (matchChoice != null)
+                        {
+                            linkHint.Text = matchChoice.Field == ReplayField.None ? "Teach a lookup from" :
+                                matchChoice.Answer == ReplayAnswer.None ? $"Look up {matchChoice.Field} from" :
+                                $"Find the {matchChoice.Field} answer from";
+                            linkSources.Visibility = Visibility.Visible;
+                        }
+                    }
+                    ask.Focus();
+                }
                 else if (!desk.blocked && desk.windows.ItemsSource == null) desk.RefreshWindows();
                 ((ScrollViewer)desk.panel.Content).ScrollToTop();
                 RefreshMode();

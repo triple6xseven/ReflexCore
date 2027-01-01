@@ -18,13 +18,15 @@ internal sealed partial class ReplayAppSurface
     {
         readonly VisionWindowSource window, content;
         readonly int[] control, tab;
+        readonly IntPtr view;
 
         internal SearchSite(VisionWindowSource window, AutomationElement edit, AutomationElement root, SearchSite expected,
-            VisionWindowSource frame = null)
+            VisionWindowSource frame = null, IntPtr view = default)
         {
             // A packaged Calculator is picked by its frame, while its display
             // belongs to the hosted CoreWindow. Recheck both identities.
             this.window = frame ?? window;
+            this.view = view;
             content = window;
             control = Identity(edit);
             tab = root == null ? Array.Empty<int>() : Document.ActiveTab(root);
@@ -34,7 +36,7 @@ internal sealed partial class ReplayAppSurface
 
         internal bool In(VisionWindowSource target) => window.SameWindow(target);
         internal bool Same(SearchSite other) => other != null && In(other.window) && content.SameWindow(other.content) &&
-            control.SequenceEqual(other.control) && tab.SequenceEqual(other.tab);
+            view == other.view && control.SequenceEqual(other.control) && tab.SequenceEqual(other.tab);
         internal bool OnTab(AutomationElement root) => tab.SequenceEqual(Document.ActiveTab(root));
     }
 
@@ -68,8 +70,7 @@ internal sealed partial class ReplayAppSurface
             Source = source;
             Index = index;
             Summary = $"Follow the {plan.Choice.Field} key";
-            Route = (plan.Request.From == ReplayTextRequest.Input.Calculator ? "Calculator" : "Selection") +
-                " → journal → choose a destination";
+            Route = plan.Request.SourceName + " → journal → choose a destination";
         }
 
         internal bool Fits(VisionWindowSource target) => age.ElapsedMilliseconds < 60000 && (Destination ?? Index).In(target);
@@ -80,7 +81,7 @@ internal sealed partial class ReplayAppSurface
 
     // One transient, typed input for a document search. The source is read
     // without activating it. Neither its value nor its identity is a lesson.
-    internal sealed class SearchInput
+    internal sealed partial class SearchInput
     {
         internal readonly string Value;
         internal readonly SearchSite Source, Index;
@@ -105,7 +106,8 @@ internal sealed partial class ReplayAppSurface
             int n = (origin ?? this).Value.Length;
             string start = plan.Request.From switch
             {
-                ReplayTextRequest.Input.Calculator => $"Calculator · {ReplayTake.Count(n, "digit")}",
+                ReplayTextRequest.Input.Calculator or ReplayTextRequest.Input.ExplorerNumber =>
+                    $"{plan.Request.SourceName} · {ReplayTake.Count(n, "digit")}",
                 ReplayTextRequest.Input.Selection => $"Selection · {ReplayTake.Count(n, "character")}",
                 _ => origin == null ? "Document" : "Query"
             };
@@ -115,7 +117,10 @@ internal sealed partial class ReplayAppSurface
         }
 
         internal bool Same(SearchInput other) => SameOrigin(other) && Value == other.Value &&
-            (origin == null || origin.Value == other.origin.Value);
+            (origin ?? this).SameValue(other.origin ?? other);
+
+        bool SameValue(SearchInput other) => Value == other.Value && (item == null ? other.item == null :
+            other.item != null && item.SequenceEqual(other.item) && fingerprint.SequenceEqual(other.fingerprint));
         internal bool SameOrigin(SearchInput other) => other != null &&
             (Source == null ? other.Source == null : Source.Same(other.Source)) &&
             (Index == null ? other.Index == null : Index.Same(other.Index) && fingerprint.SequenceEqual(other.fingerprint));
@@ -156,6 +161,8 @@ internal sealed partial class ReplayAppSurface
             if (source == null || destination.SameWindow(source))
                 throw new Document.Problem("Use two different windows. Choose the source first.");
             var client = Geometry(source, out _);
+            if (request.From == ReplayTextRequest.Input.ExplorerNumber)
+                return ExplorerNumber(source, client, expected);
             if (request.From == ReplayTextRequest.Input.Selection)
             {
                 var (root, edit, provider) = Document.Editor(source, client);

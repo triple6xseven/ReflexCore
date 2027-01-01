@@ -10,7 +10,7 @@ namespace ReflexCore.Studio;
 internal sealed class ReplayTextRequest
 {
     internal enum Target { Count, First, Last, Preferred, Teach, TeachField, Trace, TeachLink }
-    internal enum Input { Literal, Calculator, Selection }
+    internal enum Input { Literal, Calculator, Selection, ExplorerNumber }
     internal readonly Target Destination;
     internal readonly Input From;
     internal readonly VisionWindowSource Source, Through;
@@ -23,6 +23,11 @@ internal sealed class ReplayTextRequest
     internal bool TeachLink => Destination == Target.TeachLink;
     internal bool NeedsSource => From != Input.Literal && Source == null;
     internal bool NeedsIndex => Trace && Through == null;
+    internal string SourceName => From switch
+    {
+        Input.Calculator => "Calculator", Input.Selection => "Selection", Input.ExplorerNumber => "Explorer",
+        _ => "Query"
+    };
     internal ReplayTextRequest Bind(VisionWindowSource picked) => NeedsSource ? new(Destination, Term, From, picked) :
         NeedsIndex ? new(Destination, Term, From, Source, picked) : throw new InvalidOperationException();
     internal ReplayTextRequest Follow(VisionWindowSource journal) =>
@@ -30,6 +35,10 @@ internal sealed class ReplayTextRequest
             ? new(Target.Trace, null, From, Source, journal) : throw new InvalidOperationException();
     internal static ReplayTextRequest Demonstration => new(Target.Teach, null);
     internal static ReplayTextRequest FieldExample => new(Target.TeachField, null);
+    internal static ReplayTextRequest LiveLink(Input from, bool teach) =>
+        from is Input.ExplorerNumber or Input.Calculator or Input.Selection
+            ? new(teach ? Target.TeachLink : Target.Trace, null, from)
+            : throw new ArgumentOutOfRangeException(nameof(from));
     internal bool UsesChoice => TeachLink || Destination is Target.Teach or Target.Preferred or Target.TeachField or Target.Trace;
 
     internal static bool Literal(string term) => term?.Length is >= 1 and <= 96 && term.Trim() == term &&
@@ -43,13 +52,21 @@ internal sealed class ReplayTextRequest
         var link = text.ToLowerInvariant() switch
         {
             "teach calculator link" or "покажу связь с калькулятором" =>
-                new ReplayTextRequest(Target.TeachLink, null, Input.Calculator),
+                LiveLink(Input.Calculator, true),
             "teach selection link" or "покажу связь с выделенным" =>
-                new ReplayTextRequest(Target.TeachLink, null, Input.Selection),
+                LiveLink(Input.Selection, true),
+            "teach explorer link" or "покажу связь с проводником" =>
+                LiveLink(Input.ExplorerNumber, true),
+            "trace explorer number" or "свяжи номер из проводника" =>
+                LiveLink(Input.ExplorerNumber, false),
+            "find explorer number" or "найди номер из проводника" =>
+                new ReplayTextRequest(Target.Preferred, null, Input.ExplorerNumber),
+            "count explorer number" or "посчитай совпадения номера из проводника" =>
+                new ReplayTextRequest(Target.Count, null, Input.ExplorerNumber),
             "trace calculator result" or "проследи результат калькулятора" or "свяжи результат калькулятора" =>
-                new ReplayTextRequest(Target.Trace, null, Input.Calculator),
+                LiveLink(Input.Calculator, false),
             "trace selection" or "проследи выделенное" or "свяжи выделенное" =>
-                new ReplayTextRequest(Target.Trace, null, Input.Selection),
+                LiveLink(Input.Selection, false),
             "find calculator result" or "find the calculator result" or "найди результат калькулятора" =>
                 new ReplayTextRequest(Target.Preferred, null, Input.Calculator),
             "count calculator result" or "посчитай совпадения результата калькулятора" =>

@@ -109,11 +109,13 @@ public sealed partial class StudioWindow
                     textOnPick = null;
                     var link = linkOnPick;
                     linkOnPick = null;
+                    var picked = SelectedApp;
+                    if (appWindow.Items.Filter != null) appWindow.Items.Filter = null;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
-                    if (SelectedApp == null) appStatus.Text = "No window chosen. Request cancelled.";
+                    if (picked == null) appStatus.Text = "No window chosen. Request cancelled.";
                     else if (text != null && (text.NeedsSource || text.NeedsIndex))
                     {
-                        var bound = text.Bind(SelectedApp);
+                        var bound = text.Bind(picked);
                         textOnPick = bound;
                         suggestOnPick = true;
                         changingApp = true;
@@ -304,6 +306,7 @@ public sealed partial class StudioWindow
                 textOnPick = null;
                 linkOnPick = null;
                 appWindow.IsDropDownOpen = false;
+                if (appWindow.Items.Filter != null) appWindow.Items.Filter = null;
                 appStatus.Text = "Request cancelled. Nothing changed.";
             }
 
@@ -348,12 +351,18 @@ public sealed partial class StudioWindow
             string PickHint(ReplayTextRequest text)
             {
                 if (text == null) return "Choose one window for a suggestion. Nothing will run until you approve.";
-                if (text.NeedsSource) return text.From == ReplayTextRequest.Input.Calculator ?
-                    "Choose Windows Calculator first." : "Choose the editor with the selection first.";
+                if (text.NeedsSource) return text.From switch
+                {
+                    ReplayTextRequest.Input.Calculator => "Choose Windows Calculator first.",
+                    ReplayTextRequest.Input.ExplorerNumber => "Choose File Explorer with one item selected. Only its displayed name is used.",
+                    _ => "Choose the editor with the selection first."
+                };
                 if (text.TeachLink) return "Choose the journal to teach. After Ready, drag over a code on the matching line.";
                 if (text.NeedsIndex) return $"Choose the lookup document with a {matchChoice.Field} number on the matching line.";
                 if (text.Trace) return $"Choose another editor to find that {matchChoice.Field} number. Nothing has been read yet.";
                 if (text.From == ReplayTextRequest.Input.Selection) return "Now choose a different editor to search. Nothing has been read yet.";
+                if (text.From == ReplayTextRequest.Input.ExplorerNumber)
+                    return "Choose an editor to search for the number in the selected name. No file will open.";
                 if (text.From == ReplayTextRequest.Input.Calculator)
                     return "Choose an editor to search for the integer on the Windows Calculator display. No clipboard access.";
                 return "Choose one editor to search its document locally. Text stays in memory. Selecting a match requires approval.";
@@ -408,6 +417,17 @@ public sealed partial class StudioWindow
                     { appStatus.Text = "The lesson changed. Request the task again."; return; }
                     ExcludeSource(text);
                     if (!HasDestination()) return;
+                }
+                else if (text?.NeedsSource == true && text.From == ReplayTextRequest.Input.ExplorerNumber)
+                {
+                    // Even a single open folder requires an explicit choice.
+                    appWindow.Items.Filter = item => item is VisionWindowSource window && ReplayTarget.ExplorerCandidate(window);
+                    if (appWindow.Items.Count == 0)
+                    {
+                        appWindow.Items.Filter = null;
+                        appStatus.Text = "Open a folder in File Explorer and select one item, then try again.";
+                        return;
+                    }
                 }
                 else if (text?.From == ReplayTextRequest.Input.Calculator)
                 {
@@ -510,7 +530,7 @@ public sealed partial class StudioWindow
                     appPreview?.Plan?.FollowUp != null ? "Apply both" :
                     appPreview?.Restore == null ? "Apply once" : "Undo move";
                 appCounts.Text = searching ? (document?.Plan ?? recentLookup.Plan).Description :
-                    skill == null ? hasField ? "Try Trace calculator result or Trace selection in Tasks." :
+                    skill == null ? hasField ? "Open Tasks and choose File Explorer, Calculator or Selected text." :
                         hasMatch ? "Add Match case or Whole word with Teach one action." :
                         "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +

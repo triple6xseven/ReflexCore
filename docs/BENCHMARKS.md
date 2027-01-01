@@ -1,5 +1,13 @@
 # Windows acceptance measurements
 
+## File Explorer and Calculator as interchangeable inputs
+
+In a supervised Windows run with generated files, the initial Explorer reader failed with two tabs. Both exposed item lists. Binding the active shell tab first recovered three literal matches for 36 on the same input. A name with two numbers was rejected.
+
+A desktop agent demonstrated a batch and its status using 36 in Calculator. With 36 still displayed, selecting the file numbered 18 in Explorer and choosing two Notepad windows led to journal line 5 and a 16-character status on shipment line 6. A second pair of documents reversed the columns and changed languages. Switching from 144 to 72 during review produced a new preview without moving the selection. After fresh approvals, Notepad exposed the expected nine characters on line 8 for 72 and seven on line 5 for 144.
+
+With a fresh store and the **Tasks** buttons, the agent taught the reverse route from Explorer at 144. Calculator at 72 and a new Explorer request at 144 produced the same two expected selections. Selecting six items left the previous answer unchanged. All eleven generated files retained their hashes. The operator picked windows, showed examples and approved each selection. These are individual checks of a bounded lookup, with no estimate of success on arbitrary applications.
+
 ## Calculator and two Windows Notepad windows
 
 **Two demonstrated selections.** With a fresh store, a desktop agent demonstrated a batch code on payment line 4 for 144 and a seven-character status beside its last exact occurrence on shipment line 5. After the preview expired, a fresh request with 72 highlighted the nine-character status on line 8. The payment selection remained unchanged.

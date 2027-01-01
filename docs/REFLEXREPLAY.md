@@ -24,6 +24,14 @@ After a result with a live source, **Check again** is available for one minute. 
 
 If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
 
+### Use a number from File Explorer
+
+Select one visible item such as `Invoice 036.txt`. Ask **Find Explorer number** or **Найди номер из Проводника** and pick the folder window, then an editor. **Count Explorer number** only counts matches. Replay reads the displayed name in the active tab. It keeps leading zeros and leaves the file closed. Use a simple name with one number of up to 16 digits. Extra numbers, paths and multiple selections are unsupported.
+
+For a linked lookup, open **Tasks** and choose **File Explorer**, **Calculator** or **Selected text**. The first time, show Replay the reference in your journal. With a saved key, these buttons use it on the new input. You can also ask **Teach Explorer link** or **Покажу связь с Проводником** to give another example, and **Trace Explorer number** or **Свяжи номер из Проводника** to apply it.
+
+Review the line in each document. Changing the selected item invalidates the previous approval. **Check again** can reuse the same view for a minute. [Try the same lesson in another app](../tests/replay_apps/README.md#switch-between-calculator-and-file-explorer).
+
 ### Teach a link by showing one record
 
 Open Calculator and two text editors. In Tasks, enter **Teach calculator link** or **Покажу связь с калькулятором** and pick the journal. After **Ready**, drag over the reference code on the payment line you would use. For example, with 144 on the display and a line containing **144 | Batch TX-9**, select only **TX-9**. Choose **Follow link**, then the other editor. Review the proposed line and select **Show match**. Change the amount and use **Check again** to try another payment.

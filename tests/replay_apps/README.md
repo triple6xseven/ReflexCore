@@ -57,6 +57,14 @@ Choose **Follow link** and the shipment window. Confirm the preview. Expect the 
 
 For the shipment sample below, use semicolons as shown. After **Follow link**, choose **Teach answer** instead of **Show match**. When Replay is ready, drag across `shipped` on line 2. Change 144 to 72 and use **Check again**. Approve with **Show answer**. Expect only `picked up` on line 5 to be selected. To try the reverse column order, use a fresh destination containing `ready for pickup ; RX-44` and start **Trace calculator result**. Expect only `ready for pickup`. With `ready ; RX-44 ; held`, expect no new selection. Choose **Forget answer** to return to finding codes.
 
+### Switch between Calculator and File Explorer
+
+Use the two sample columns below in separate Notepad windows. In a separate folder create two empty files named `Invoice 144.txt` and `Invoice 72.txt`. Keep one selected in the active Explorer tab.
+
+1. In a fresh exercise select the 144 file. In **Tasks → File Explorer**, choose the folder window and the journal. After **Ready**, select `RX-913` on journal line 2. Choose **Follow link**, then the shipment window. Use **Teach answer** and select `shipped` on line 2 after **Ready**.
+2. Leave 144 selected. Display 72 in Calculator. Use **Tasks → Calculator**, choose both editors, then **Show answer**. Expect only `picked up` on line 5.
+3. Use **Tasks → File Explorer** with the same editors. Expect line 2. Change the selected file to 72 before approval. The previous request must not select line 2. With both files selected expect a request to choose one. Neither file should open.
+
 ### Trace a reference
 
 1. Keep last match and whole word. In a separate example line `Batch 5217`, show **Teach key** by dragging over the four digits. Check that the summary says **Batch**.

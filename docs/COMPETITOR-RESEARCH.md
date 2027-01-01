@@ -1,5 +1,11 @@
 # Upstream engineering decisions
 
+## Transfer a lookup between applications
+
+[PowerToys Peek](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/peek/Peek.UI/Extensions/HWNDExtensions.cs#L17-L26) resolves the active tab before [matching the folder view](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/peek/Peek.UI/Helpers/FileExplorerHelper.cs#L77-L123). This addressed a real two-tab failure in [Replay](BENCHMARKS.md#file-explorer-and-calculator-as-interchangeable-inputs). Replay uses the chosen window and the folder list's [UI Automation selection](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.selectionpattern.selectionpatterninformation.getselection?view=windowsdesktop-9.0), checking the selected row's container. [FlaUI](https://github.com/FlaUI/FlaUI/blob/fd7cc64ab01908a0ae4cc7d05e704caa34f98d16/src/FlaUI.UIA3/Patterns/SelectionPattern.cs#L10-L23) illustrates the same selection pattern.
+
+The [PROSE text extraction example](https://github.com/microsoft/prose/blob/e04b29deac8ebda1be7edf9a7162d22bc29fbe62/dsl-samples/ProseSample/ProseSample.TextExtraction/WitnessFunctions.cs#L15-L41) constrains candidate lines using a demonstrated span. Replay keeps a small set of possible lookup rules and requires them to agree on the reference span. Reading a number from a new application leaves the learned rules unchanged. Neither PROSE nor a new automation framework is required at runtime.
+
 ## ReflexReplay and user control
 
 For the December 2026 desktop work we compared the [Skydive introduction](https://openai.com/index/meet-skydive/) and [interaction guide](https://learn.chatgpt.com/docs/features/skydive) with [Microsoft's exact focus check](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/ExactFocusSettlement.cs) and [OpenAdapt's readback interface](https://github.com/OpenAdaptAI/OpenAdapt/blob/469ba81c085ca7b25b06f9f2defa22431169d46e/packages/flow/openadapt_flow/agent_guard/readback.py).
