@@ -30,12 +30,15 @@ internal sealed partial class ReplayAppSurface
         internal readonly bool Selected, Visible;
         internal readonly bool? Direction;
         internal readonly ReplayField Field;
+        internal readonly ReplayLinkRule Rules;
         readonly Rect selectionBox;
         internal bool CanShow => count > 0 && !Plan.CountOnly && !(Selected && Visible);
         internal string Summary => count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
             $"{(Plan.Last ? "Last" : "First")} of {count} · line {line}";
         internal string Route => input.Route(Plan);
         internal RepeatSearch Repeat() => Plan.Request.Source == null ? null : new RepeatSearch(Plan, input, destination, Summary);
+        internal RepeatSearch Follow(VisionWindowSource journal, ReplayMatchChoice saved) =>
+            input.Source == null ? null : new RepeatSearch(Plan.Follow(journal, saved), input.Source, destination);
         internal string PreviewText => (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {Plan.Description}. " +
             (CanShow ? "Show match selects text without editing." : !Plan.CountOnly && count != 0 ? "Already selected." : "Read only.");
 
@@ -131,7 +134,11 @@ internal sealed partial class ReplayAppSurface
                 throw new Problem("The selection changed. Preview again.");
             if (plan.Teaching)
             {
-                if (plan.TeachingField) Field = ReplayReference.Infer(value, selectionStart, selectionLength);
+                if (plan.TeachingField)
+                {
+                    Field = ReplayReference.Infer(value, selectionStart, selectionLength);
+                    if (plan.Request.TeachLink) Rules = plan.Explain(value, input.Value, selectionStart, selectionLength, Field);
+                }
                 else Direction = plan.DirectionOf(value, selectionStart, selectionLength);
                 if (Direction.HasValue || Field != ReplayField.None)
                 {
@@ -201,7 +208,7 @@ internal sealed partial class ReplayAppSurface
                                       Document approved = null, uint mark = 0, Action dispatching = null, RepeatSearch repeat = null)
         {
             using var pixels = new ReplayTarget.Physical();
-            if (repeat != null && (!repeat.Fits(source) || repeat.Plan != plan || approved != null))
+            if (repeat != null && (!repeat.CanRead(source) || repeat.Plan != plan || approved != null))
                 throw new Problem("The previous search expired. Choose the windows again.");
             var input = SearchInput.Read(plan, source, stop, repeat?.Source ?? approved?.input.Source,
                 repeat?.Index ?? approved?.input.Index);

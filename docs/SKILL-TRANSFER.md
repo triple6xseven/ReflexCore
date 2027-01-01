@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**Record links.** The [Replay draft](REFLEXREPLAY.md#teach-a-link-by-showing-one-record) treats a deliberate reference selection as a labelled example. `ReplayLink.cs` removes incompatible rules from a set of four. A later example can narrow the set but cannot silently replace it with a disjoint set. A changed input can proceed only on agreement about the field location, even when two rows have identical codes. The destination has a separate match preference. Whole-word settings constrain application independently. Field labels, boundaries and the four alternatives are hand-written. The compatible set changes with examples. The encrypted local match store reads the earlier format and uses version 2 for a fitted link. Only the field category, compatible rules, preferences, counts and revision persist. The mechanism grants no input permission and updates no neural weights.
+
 The [Apps panel in the Replay draft](REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another) implements a separate, supervised path for desktop work. A user demonstrates a change, approves a preview in another window and gets a check of the resulting state. The saved goal can survive layout and language differences. The approval is specific to one window and expires in a minute.
 
 | Component | Responsibility |

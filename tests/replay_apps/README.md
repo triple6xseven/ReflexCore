@@ -47,6 +47,12 @@ In the exercise above, choose Notepad in **Apps**, click **Teach match** and wai
 
 Keep the last-match and whole-word lessons. In one Notepad window put each of `72`, `144`, `72`, `720`, `144` on its own line. Leave the caret at the start. In a separate window use `144`, `144A`, `144`. In Calculator compute 36 × 2. Ask **Find calculator result** and choose the first window. Expect line 3. Double the result before clicking **Show match**. Expect a new preview for line 5 and no selection. Approve once. Ask **Count selection** and choose both windows in order. Expect two and no change to the second window. No numbers belong in the request or the saved lessons.
 
+### Learn the lookup rule
+
+Start a fresh `-ManualWindows` exercise. Use the two Notepad windows in the example below. Leave both unselected, with no search options taught. Compute 12 squared. Enter **Teach calculator link**, choose the journal and drag across **RX-913** on the second line after **Ready**. The first 144 belongs to a different batch. A text search from the end would land inside 1440. Only the last whole amount explains the selection.
+
+Choose **Follow link** and the shipment window. Confirm the preview. Expect the first line, since you have given no preference for the destination. Divide by two and use **Check again**. After confirmation expect the fifth line. Check that the input selection in the journal and both files remain unchanged.
+
 ### Trace a reference
 
 1. Keep last match and whole word. In a separate example line `Batch 5217`, show **Teach key** by dragging over the four digits. Check that the summary says **Batch**.

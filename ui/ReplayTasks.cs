@@ -135,14 +135,14 @@ public sealed partial class StudioWindow
                 Space(shell, AppPane(), 12);
                 work.Visibility = Visibility.Collapsed;
                 Space(shell, work, 12);
-                inputs.Children.Add(Detail("Try Show “RETRY”, Find selection or Trace calculator result. Enter previews the task."));
+                inputs.Children.Add(Detail("Try Find selection, Teach calculator link or Trace calculator result. Enter opens the task."));
                 preview = desk.Button("Preview", Preview, true);
                 ask.MaxLength = 4096;
                 ask.AcceptsReturn = true;
                 ask.MaxLines = 3;
                 ask.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 Space(inputs, Row(ask, preview), 8);
-                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Find calculator result   ·   Найди выделенное   ·   Copy .ipa from Downloads to Desktop";
+                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Find calculator result   ·   Найди выделенное   ·   Покажу связь с калькулятором   ·   Свяжи результат калькулятора   ·   Copy .ipa from Downloads to Desktop";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
                 ask.TextChanged += (_, _) =>
                 {

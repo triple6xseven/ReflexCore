@@ -16,12 +16,16 @@ internal sealed partial class ReplayAppSurface
     // No original term, document, range or approval can flow into a repeat.
     internal sealed class SearchSite
     {
-        readonly VisionWindowSource window;
+        readonly VisionWindowSource window, content;
         readonly int[] control, tab;
 
-        internal SearchSite(VisionWindowSource window, AutomationElement edit, AutomationElement root, SearchSite expected)
+        internal SearchSite(VisionWindowSource window, AutomationElement edit, AutomationElement root, SearchSite expected,
+            VisionWindowSource frame = null)
         {
-            this.window = window;
+            // A packaged Calculator is picked by its frame, while its display
+            // belongs to the hosted CoreWindow. Recheck both identities.
+            this.window = frame ?? window;
+            content = window;
             control = Identity(edit);
             tab = root == null ? Array.Empty<int>() : Document.ActiveTab(root);
             if (expected != null && !Same(expected))
@@ -29,7 +33,7 @@ internal sealed partial class ReplayAppSurface
         }
 
         internal bool In(VisionWindowSource target) => window.SameWindow(target);
-        internal bool Same(SearchSite other) => other != null && In(other.window) &&
+        internal bool Same(SearchSite other) => other != null && In(other.window) && content.SameWindow(other.content) &&
             control.SequenceEqual(other.control) && tab.SequenceEqual(other.tab);
         internal bool OnTab(AutomationElement root) => tab.SequenceEqual(Document.ActiveTab(root));
     }
@@ -40,6 +44,7 @@ internal sealed partial class ReplayAppSurface
         internal readonly ReplayTextPlan Plan;
         internal readonly SearchSite Source, Index, Destination;
         internal readonly string Summary, Route;
+        internal bool PickingDestination => Destination == null;
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary)
         {
@@ -53,7 +58,24 @@ internal sealed partial class ReplayAppSurface
             Route = input.Route(plan);
         }
 
-        internal bool Fits(VisionWindowSource target) => age.ElapsedMilliseconds < 60000 && Destination.In(target);
+        // A live demonstration can lead directly to a destination picker.
+        // Re-read the current source and journal, without keeping the example.
+        internal RepeatSearch(ReplayTextPlan plan, SearchSite source, SearchSite index)
+        {
+            if (!plan.Request.Trace || !plan.LearnedLink || !source.In(plan.Request.Source) ||
+                !index.In(plan.Request.Through)) throw new ArgumentException("Expected a live link.");
+            Plan = plan;
+            Source = source;
+            Index = index;
+            Summary = $"Follow the {plan.Choice.Field} key";
+            Route = (plan.Request.From == ReplayTextRequest.Input.Calculator ? "Calculator" : "Selection") +
+                " → journal → choose a destination";
+        }
+
+        internal bool Fits(VisionWindowSource target) => age.ElapsedMilliseconds < 60000 && (Destination ?? Index).In(target);
+
+        internal bool CanRead(VisionWindowSource target) => !PickingDestination ? Fits(target) :
+            age.ElapsedMilliseconds < 60000 && target != null && !Source.In(target) && !Index.In(target);
     }
 
     // One transient, typed input for a document search. The source is read
@@ -88,6 +110,7 @@ internal sealed partial class ReplayAppSurface
                 _ => origin == null ? "Document" : "Query"
             };
             if (origin == null) return Source == null ? start : start + " → Editor";
+            if (plan.LearnedLink) return $"{start} → learned lookup · line {line} → exact {plan.Choice.Field} key";
             return $"{start} → {(plan.Last ? "last" : "first")} of {matches} · line {line} → exact {plan.Choice.Field} key";
         }
 
@@ -113,6 +136,11 @@ internal sealed partial class ReplayAppSurface
             var (root, edit, provider) = Document.Editor(index, client);
             var site = new SearchSite(index, edit, root, indexSite);
             var text = Document.ReadText(provider.DocumentRange);
+            if (plan.LearnedLink)
+            {
+                var record = plan.LinkedRecord(text, origin.Value);
+                return new SearchInput(record.Key, site, Document.Fingerprint(text), origin, 0, record.Line);
+            }
             var (count, at, line) = plan.LocateValue(text, origin.Value);
             if (count == 0) throw new Document.Problem("No matches in the lookup document. Nothing selected.");
             string key = ReplayReference.Resolve(text, at, origin.Value.Length, field);
@@ -156,7 +184,7 @@ internal sealed partial class ReplayAppSurface
                 bounds.Width <= 0 || bounds.Height <= 0 ||
                 !new Rect(client.X, client.Y, client.Width, client.Height).IntersectsWith(bounds))
                 throw new Document.Problem("The Calculator display is not visible.");
-            var screen = new SearchSite(app, result, null, expected);
+            var screen = new SearchSite(app, result, null, expected, source);
             string number = DisplayNumber(info.Name);
             if (number == null)
                 throw new Document.Problem("Use a nonnegative integer on the English or Russian Calculator display. No separators.");

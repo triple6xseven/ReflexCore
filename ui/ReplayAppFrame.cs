@@ -15,7 +15,7 @@ internal sealed partial class ReplayTarget
 
     // A packaged app may have its own CoreWindow immediately inside the
     // Windows frame process. Bind both lifetimes for tab-position lessons
-    // only. Other controls and ordinary coordinate replay stay single-PID.
+    // and Calculator reads. Ordinary coordinate replay stays single-PID.
     internal static VisionWindowSource FrameContent(VisionWindowSource frame)
     {
         const string core = "Windows.UI.Core.CoreWindow";

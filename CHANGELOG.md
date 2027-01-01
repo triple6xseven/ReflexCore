@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Teach a record link](docs/REFLEXREPLAY.md#teach-a-link-by-showing-one-record)** with a selection in a journal. Follow it into another editor and try a fresh input. Replay retains compatible lookup rules separately from the destination preference.
+
 - **[Check again](docs/REFLEXREPLAY.md#find-a-value-from-another-app)** reads new values in the same windows for up to a minute after a live search. A fresh preview lets you confirm the new match. The window picker shows relative positions when two windows share a process and have distinct centres.
 
 - **[Follow a reference across two documents](docs/REFLEXREPLAY.md#follow-a-reference-across-documents)** in the Replay draft. Show which field links the documents. One task can then find a value in a journal and locate its related code in a second window.

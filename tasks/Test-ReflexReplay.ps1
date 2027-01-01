@@ -396,6 +396,59 @@ try {
         $none = $infer.Invoke($null,@('unknown',0,7))
         $clearKey = Invoke-ReplayMember $pref ChangeField @($changed,$none)
         if (!$clearKey.Last -or $clearKey.FieldExamples -ne 0) { throw 'Forgetting a key affected direction.' }
+
+        # A link example is evidence about the journal, independent of the
+        # occurrence chosen in the destination or another search control.
+        $lessons = New-ReplayObject ReplayAppMemory
+        $blank = $pref.GetType().GetMethod('Change', $flags).Invoke($pref, @($clearKey.PSObject.BaseObject,$null))
+        function New-LinkPlan($prompt) {
+            $ask = $parse.Invoke($null,@($prompt))
+            Invoke-ReplayMember (Compose-Search $ask) WithChoice @((Invoke-ReplayMember $reopen Load))
+        }
+        function Assert-LinkStopped($plan,$journal,$amount) {
+            try { [void](Invoke-ReplayMember $plan LinkedRecord @($journal,$amount)) }
+            catch {
+                if ($_.Exception.GetBaseException().GetType().FullName -ceq 'ReflexCore.Studio.ReplayAppSurface+Document+Problem') { return }
+                throw
+            }
+            throw 'Conflicting lookup produced a record.'
+        }
+        $teach = New-LinkPlan 'Teach calculator link'
+        $all = Invoke-ReplayMember $teach Explain @('Batch AB-1 35','35',6,4,$batch)
+        if ($all.ToString() -cne 'All') { throw 'One example suggested a direction without evidence.' }
+        $one = Invoke-ReplayMember $pref LearnLink @($teach,$batch,$all)
+        $partial = New-LinkPlan 'Trace selection'
+        $agreed = Invoke-ReplayMember $partial LinkedRecord @('Batch 12 21','21')
+        if ($agreed.Item1 -cne '12' -or $agreed.Item2 -ne 1) { throw 'Compatible rules blocked a common result.' }
+        Assert-LinkStopped $partial $rows '72'
+        Assert-LinkStopped $partial "Batch A-1 72`nBatch A-1 72" '72'
+        Assert-Rejected { Invoke-ReplayMember $pref LearnLink @($teach,$batch,$all) }
+        $showLink = New-LinkPlan 'Teach link "72"'
+        $rule = Invoke-ReplayMember $showLink Explain @($rows,'72',$rows.IndexOf('RX-913'),6,$batch)
+        if ($rule.ToString() -cne 'LastWhole') { throw 'Expected the last whole amount.' }
+        $two = Invoke-ReplayMember $pref LearnLink @($showLink,$batch,$rule)
+        if ($two.Version -ne 2 -or $two.FieldExamples -ne 2 -or $null -ne $two.Last -or
+            (Invoke-ReplayMember $partial ChoiceCurrent @($dir))) { throw 'Link learning contaminated another lesson or kept a stale preview.' }
+        $fresh = New-LinkPlan 'Trace calculator result'
+        $live = "Batch J-4 144`n144 | Batch TX-9`nBatch J-8 1440"
+        $selected = Invoke-ReplayMember $fresh LinkedRecord @($live,'144')
+        $final = Invoke-ReplayMember $fresh LocateReference @("TX-9`nTX-9",'TX-9')
+        if ($selected.Item1 -cne 'TX-9' -or $selected.Item2 -ne 2 -or $final.Item3 -ne 1) {
+            throw 'The lookup rule leaked into destination order or missed the new value.'
+        }
+        $again = New-LinkPlan 'Teach selection link'
+        $conflict = Invoke-ReplayMember $again Explain @($live,'144',6,3,$batch)
+        Assert-Rejected { Invoke-ReplayMember $pref LearnLink @($again,$batch,$conflict) }
+        $wrong = Invoke-ReplayMember $again Explain @("Batch A-1 5`nBatch A-1 6",'5',18,3,$batch)
+        if ($wrong.ToString() -cne 'None') { throw 'Accepted identical code on a different row.' }
+        Assert-Rejected { Invoke-ReplayMember $pref LearnLink @($again,$order,$all) }
+        Assert-LinkStopped $fresh '144 | Batch A-1 | Batch A-2' '144'
+        [void](Invoke-ReplayMember $lessons Teach @($word,$false,773))
+        Assert-LinkStopped (New-LinkPlan 'Trace selection') $live '144'
+        $explicit = Invoke-ReplayMember $pref Change @($two,$true)
+        if ($explicit.Rules -ne $rule -or $explicit.FieldExamples -ne 2) { throw 'Direction reset the lookup rule.' }
+        $reset = Invoke-ReplayMember $pref ChangeField @($explicit,$none)
+        if (!$reset.Last -or $reset.Rules.ToString() -cne 'None' -or $reset.Version -ne 1) { throw 'Forgot the wrong skill.' }
     }
 
     $probe = Join-Path $PSScriptRoot '../tests/replay_apps/Test-PreferenceTransfer.ps1'

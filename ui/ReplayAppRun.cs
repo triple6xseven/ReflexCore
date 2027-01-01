@@ -145,6 +145,9 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool ReadingDocument => textPlan != null;
     internal ReplayTextPlan DocumentPlan => textPlan;
     internal ReplayField TaughtField { get; private set; }
+    internal ReplayLinkRule TaughtRules { get; private set; }
+    internal ReplayAppSurface.RepeatSearch FollowLink(ReplayMatchChoice saved) =>
+        Learned && textPlan.Request.TeachLink ? firstDocument.Follow(Source, saved) : null;
 
     static int providerBusy;
     internal static bool DispatchPending => Volatile.Read(ref providerBusy) == 2;
@@ -520,7 +523,8 @@ internal sealed class ReplayAppRun : IDisposable
                 beforeSelection = document;
                 firstDocument = null;
                 progressAt = now;
-                Status = textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
+                Status = textPlan.Request.TeachLink ? "Ready · Drag over the reference code on the matching line." :
+                    textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
                     "Ready · Drag over the first or last occurrence of a repeated word.";
                 return false;
             }
@@ -532,6 +536,12 @@ internal sealed class ReplayAppRun : IDisposable
                 return End("Choose the first or last match of a repeated word. Single or middle matches teach nothing.");
             if (!firstDocument.Demonstrated(down, selectionEnd) || !document.Demonstrated(down, selectionEnd))
                 return End("The drag did not line up with one highlighted word. Try a slower drag on a single line.");
+            if (textPlan.Request.TeachLink)
+            {
+                if (firstDocument.Rules != document.Rules) return End("The possible matches changed. Try again.");
+                if (textPlan.Conflict(document.Field, document.Rules) is string issue) return End(issue);
+                TaughtRules = document.Rules;
+            }
             TaughtField = document.Field;
             Desired = document.Direction == true;
             Learned = true;

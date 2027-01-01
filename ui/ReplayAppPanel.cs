@@ -70,7 +70,7 @@ public sealed partial class StudioWindow
             ReplayAppStart appStart;
             ReplayLocalFile<ReplayAppMemory> appStore, navigationStore;
             ReplayAppPreview appPreview;
-            ReplayAppSurface.RepeatSearch recentLookup;
+            ReplayAppSurface.RepeatSearch recentLookup, linkOnPick;
             ReplayAppPlan.ResultCheck resultCheck;
             long suggestedRevision;
             readonly DispatcherTimer appExpiry = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -106,6 +106,8 @@ public sealed partial class StudioWindow
                     suggestOnPick = false;
                     var text = textOnPick;
                     textOnPick = null;
+                    var link = linkOnPick;
+                    linkOnPick = null;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
                     if (SelectedApp == null) appStatus.Text = "No window chosen. Request cancelled.";
                     else if (text != null && (text.NeedsSource || text.NeedsIndex))
@@ -131,7 +133,7 @@ public sealed partial class StudioWindow
                             appWindow.IsDropDownOpen = true;
                         }));
                     }
-                    else if (text != null) RunApp(ReplayAppMode.Preview, text);
+                    else if (text != null) RunApp(text.TeachLink ? ReplayAppMode.Teach : ReplayAppMode.Preview, text, link);
                     else RunApp(ReplayAppMode.Suggest);
                 };
                 appSkills.SelectionChanged += (_, _) => NewAppSelection(true);
@@ -180,9 +182,12 @@ public sealed partial class StudioWindow
                 applyApp = desk.Button("Apply once", () => RunApp(ReplayAppMode.Apply), true);
                 repeatSearch = desk.Button("Check again", () =>
                 {
-                    if (recentLookup != null) RunApp(ReplayAppMode.Preview, recentLookup.Plan.Request, recentLookup);
+                    var recent = recentLookup;
+                    if (recent == null || !recent.Fits(SelectedApp)) return;
+                    if (recent.PickingDestination) OpenAppList(true, recent.Plan.Request, recent);
+                    else RunApp(ReplayAppMode.Preview, recent.Plan.Request, recent);
                 }, true);
-                repeatSearch.ToolTip = "Read the current value and preview a fresh result in these same windows. Available for one minute.";
+                repeatSearch.ToolTip = "Read the current value and preview a fresh result. Available for one minute.";
                 cancelDocument = desk.Button("Cancel", () => { ClearAppPreview(); RefreshApps(); });
                 Space(card, Row(actionHint, suggestApp, previewApp, repeatSearch, cancelDocument, applyApp), 10);
                 Space(appPane, desk.studio.LivingCard(card), 14);
@@ -290,6 +295,7 @@ public sealed partial class StudioWindow
                 if (!suggestOnPick) return;
                 suggestOnPick = false;
                 textOnPick = null;
+                linkOnPick = null;
                 appWindow.IsDropDownOpen = false;
                 appStatus.Text = "Request cancelled. Nothing changed.";
             }
@@ -337,6 +343,7 @@ public sealed partial class StudioWindow
                 if (text == null) return "Choose one window for a suggestion. Nothing will run until you approve.";
                 if (text.NeedsSource) return text.From == ReplayTextRequest.Input.Calculator ?
                     "Choose Windows Calculator first." : "Choose the editor with the selection first.";
+                if (text.TeachLink) return "Choose the journal to teach. After Ready, drag over a code on the matching line.";
                 if (text.NeedsIndex) return $"Choose the lookup document with a {matchChoice.Field} number on the matching line.";
                 if (text.Trace) return $"Choose another editor to find that {matchChoice.Field} number. Nothing has been read yet.";
                 if (text.From == ReplayTextRequest.Input.Selection) return "Now choose a different editor to search. Nothing has been read yet.";
@@ -345,7 +352,7 @@ public sealed partial class StudioWindow
                 return "Choose one editor to search its document locally. Text stays in memory. Selecting a match requires approval.";
             }
 
-            internal void OpenAppList(bool suggest, ReplayTextRequest text = null)
+            internal void OpenAppList(bool suggest, ReplayTextRequest text = null, ReplayAppSurface.RepeatSearch link = null)
             {
                 if (!desk.CanSwitch) return;
                 CancelAppRequest();
@@ -377,7 +384,7 @@ public sealed partial class StudioWindow
                 if (!suggest || !appReady || appWindow.Items.Count == 0) return;
                 if (text?.Trace == true && (matchChoice == null || matchChoice.Field == ReplayField.None))
                 {
-                    appStatus.Text = "First choose a document and use Teach key. For Batch 123, drag over just 123.";
+                    appStatus.Text = "Show how to find the key first. Try Teach calculator link in Tasks or choose a window and use Teach key.";
                     return;
                 }
                 if (text == null && !CanSuggest)
@@ -388,7 +395,14 @@ public sealed partial class StudioWindow
                 // A request owns just this picker opening. Never reuse a previous
                 // window or inspect intermediate items while the user browses.
                 if (!desk.panel.IsActive) { appStatus.Text = "Return to Tasks and preview the request again."; return; }
-                if (text?.From == ReplayTextRequest.Input.Calculator)
+                if (link != null)
+                {
+                    if (!link.PickingDestination || link.Plan.Request != text || !link.Plan.Choice.Same(matchChoice))
+                    { appStatus.Text = "The lesson changed. Request the task again."; return; }
+                    ExcludeSource(text);
+                    if (!HasDestination()) return;
+                }
+                else if (text?.From == ReplayTextRequest.Input.Calculator)
                 {
                     // Labels only narrow the picker. Verify the actual Windows package
                     // on the UIA worker before reading anything from the display.
@@ -404,6 +418,7 @@ public sealed partial class StudioWindow
                 appStatus.Text = PickHint(text);
                 appWindow.Focus();
                 textOnPick = text;
+                linkOnPick = link;
                 suggestOnPick = true;
                 appWindow.IsDropDownOpen = true;
             }
@@ -441,7 +456,8 @@ public sealed partial class StudioWindow
                 forgetField.Visibility = hasField ? Visibility.Visible : Visibility.Collapsed;
                 matchRow.Visibility = hasMatch || hasField ? Visibility.Visible : Visibility.Collapsed;
                 matchDetail.Text = (hasMatch ? matchChoice.Description : "") +
-                    (hasField ? (hasMatch ? "  ·  " : "") + $"Key · {matchChoice.Field}" : "");
+                    (hasField ? (hasMatch ? "  ·  " : "") + $"Key · {matchChoice.Field}" : "") +
+                    (hasField && matchChoice.Rules != ReplayLinkRule.None ? $" · {ReplayLink.Describe(matchChoice.Rules)}" : "");
                 stopApp.IsEnabled = desk.UsingApp;
                 var skill = SelectedSkill;
                 appSkills.IsEnabled = forgetApp.IsEnabled = idle && appReady && skill != null;
@@ -465,17 +481,21 @@ public sealed partial class StudioWindow
                 routeDetail.Text = document?.Route ?? recentLookup?.Route ?? "";
                 previewApp.Visibility = suggestApp.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
                 cancelDocument.Content = recentLookup == null ? "Cancel" : "Done";
+                bool following = recentLookup?.PickingDestination == true;
+                repeatSearch.Content = following ? "Follow link" : "Check again";
                 repeatSearch.Visibility = recentLookup != null ? Visibility.Visible : Visibility.Collapsed;
                 repeatSearch.IsEnabled = selected && recentLookup?.Fits(SelectedApp) == true;
                 applyApp.Visibility = recentLookup == null ? Visibility.Visible : Visibility.Collapsed;
                 cardTitle.Text = document?.Summary ?? recentLookup?.Summary ?? "Learned actions";
-                actionHint.Text = recentLookup != null ? "New value? Check the same windows for 1 min." :
+                actionHint.Text = following ? "Pick a different editor within 1 min." :
+                    recentLookup != null ? "New value? Check the same windows for 1 min." :
                     document != null ? "Select and reveal. No edits." : "Review before applying.";
                 applyApp.Content = document != null ? "Show match" :
                     appPreview?.Plan?.FollowUp != null ? "Apply both" :
                     appPreview?.Restore == null ? "Apply once" : "Undo move";
                 appCounts.Text = searching ? (document?.Plan ?? recentLookup.Plan).Description :
-                    skill == null ? matchChoice?.Last != null ? "Add Match case or Whole word with Teach one action." :
+                    skill == null ? hasField ? "Try Trace calculator result or Trace selection in Tasks." :
+                        hasMatch ? "Add Match case or Whole word with Teach one action." :
                         "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +
                     (skill.SuggestedVerifications == 0 ? "" : $"  ·  {skill.SuggestedVerifications} from suggestions");
@@ -546,7 +566,7 @@ public sealed partial class StudioWindow
                         if (repeat != null)
                         {
                             textPlan = repeat.Plan;
-                            if (mode != ReplayAppMode.Preview || !repeat.Fits(SelectedApp) ||
+                            if (mode != ReplayAppMode.Preview || !repeat.CanRead(SelectedApp) ||
                                 !textPlan.Current(memory) || !textPlan.ChoiceCurrent(desk.choiceFolder))
                             { appStatus.Text = "The search or its lessons changed. Request it again."; RefreshApps(); return; }
                         }
@@ -558,7 +578,7 @@ public sealed partial class StudioWindow
                             if (text.UsesChoice)
                             {
                                 var choice = matchStore.Load();
-                                if (text.Trace && !choice.Same(matchChoice))
+                                if ((text.Trace || text.TeachLink) && !choice.Same(matchChoice))
                                 { appStatus.Text = "The key or match choice changed. Preview the task again."; RefreshApps(); return; }
                                 textPlan = textPlan.WithChoice(choice);
                             }
@@ -605,15 +625,25 @@ public sealed partial class StudioWindow
                         try
                         {
                             if (!run.DocumentPlan.Current(appStore.Load())) return "Search options changed. No preference saved.";
-                            if (run.DocumentPlan.TeachingField)
+                            if (run.DocumentPlan.Request.TeachLink)
+                                matchChoice = matchStore.LearnLink(run.DocumentPlan, run.TaughtField, run.TaughtRules);
+                            else if (run.DocumentPlan.TeachingField)
                             {
                                 matchChoice = matchStore.ChangeField(run.DocumentPlan.Choice, run.TaughtField);
                                 return $"Learned · {matchChoice.Field} key. Try Trace calculator result or Trace “paid”. No value saved.";
                             }
-                            matchChoice = matchStore.Change(run.DocumentPlan.Choice, run.Desired);
-                            return $"Learned · {matchChoice.Description}. Try Show “RETRY” in Tasks. No text saved.";
+                            else
+                            {
+                                matchChoice = matchStore.Change(run.DocumentPlan.Choice, run.Desired);
+                                return $"Learned · {matchChoice.Description}. Try Show “RETRY” in Tasks. No text saved.";
+                            }
                         }
                         catch (Exception) { LoadMatch(); return "Could not save this match preference. Try again."; }
+                        string learned = $"Learned · {matchChoice.Field} · {ReplayLink.Describe(matchChoice.Rules)}. ";
+                        try { recentLookup = run.FollowLink(matchChoice); }
+                        catch (ArgumentException) { return learned + "Choose the windows again in Tasks."; }
+                        if (recentLookup != null) appExpiry.Start();
+                        return learned + (recentLookup != null ? "Use Follow link to find the current record." : "Try Trace “paid” in Tasks.");
                     }
                     OfferAppPreview(run.Preview);
                     recentLookup = run.NextSearch;

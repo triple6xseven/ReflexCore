@@ -24,6 +24,14 @@ After a result with a live source, **Check again** is available for one minute. 
 
 If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
 
+### Teach a link by showing one record
+
+Open Calculator and two text editors. In Tasks, enter **Teach calculator link** or **Покажу связь с калькулятором** and pick the journal. After **Ready**, drag over the reference code on the payment line you would use. For example, with 144 on the display and a line containing **144 | Batch TX-9**, select only **TX-9**. Choose **Follow link**, then the other editor. Review the proposed line and select **Show match**. Change the amount and use **Check again** to try another payment.
+
+Replay compares the first and last text matches and the first and last whole words. If the example fits several rules, the next lookup must lead to the same field on the same line under every remaining rule. Show a more informative example to narrow them down. A conflicting demonstration keeps the previous lesson. **Forget key** clears the field and the rules. A **Teach match** lesson can independently select the first or last copy of the exact key in the destination.
+
+You can also teach from a selection in another editor with **Teach selection link** or **Покажу связь с выделенным**. For a one-off value use **Teach link “144”** or **Покажу связь «144»**. Only live sources offer **Follow link**. For a new task after teaching, use **Trace calculator result**, **Trace selection** or **Trace “72”**. [Try the example](../tests/replay_apps/README.md#learn-the-lookup-rule).
+
 ### Follow a reference across documents
 
 Suppose one journal lists payments with batch numbers and another lists shipments by batch. In **Apps**, choose a journal and click **Teach key**. After **Ready**, drag across just the number in a line such as **Batch 5217**. Replay remembers the Batch field. You can show a different field later or click **Forget key**. This leaves your first or last match preference intact.

@@ -86,13 +86,16 @@ internal static class ReplayReference
 
     // Only the matched line can supply a key. Never substitute a nearby ID
     // or loop back to the very value used to find the line.
-    internal static string Resolve(string text, int at, int length, ReplayField field)
+    internal static string Resolve(string text, int at, int length, ReplayField field) =>
+        KeyAt(text, at, length, field).Value;
+
+    internal static (int Offset, string Value) KeyAt(string text, int at, int length, ReplayField field)
     {
         var (row, left) = Row(text, at);
-        if (row == null || field == ReplayField.None || length < 1 || length > left + row.Length - at) return null;
+        if (row == null || field == ReplayField.None || length < 1 || length > left + row.Length - at) return default;
         var (offset, value) = Unique(row, field);
         if (value == null || (at < left + offset + value.Length && left + offset < at + length) ||
-            (length == value.Length && string.Compare(text, at, value, 0, length, StringComparison.OrdinalIgnoreCase) == 0)) return null;
-        return value;
+            (length == value.Length && string.Compare(text, at, value, 0, length, StringComparison.OrdinalIgnoreCase) == 0)) return default;
+        return (left + offset, value);
     }
 }
