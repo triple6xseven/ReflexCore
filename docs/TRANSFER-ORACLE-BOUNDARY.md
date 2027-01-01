@@ -107,6 +107,8 @@ settled action; verified does not mean winning.
 
 ## Provenance and independent effect admission
 
+The [owned Replay exercise](REPLAY-DECISIONS.md) implements a Windows desktop instance of this lifecycle. Its source is a demonstrated search setting. Its verifier reads counters maintained by the two example applications. Neither those counters nor the exercise package identify a Game X profile.
+
 A future real-data acquisition layer must run before the synthetic
 `Episode::training_sample` gate. The P0 numeric `Observation.id` and a
 candidate's `u8` ID are local identifiers, not global identity or authorization.

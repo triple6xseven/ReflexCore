@@ -1,6 +1,8 @@
 //! Explicit, bounded synthetic transfer experiment. No live adapter, input
 //! dispatch, existing experience-store mutation, or model admission.
 mod contract;
+#[cfg(any(test, feature = "owned-replay"))]
+pub(crate) use contract::{Candidate, Episode, Observation, Outcome, Panel, Sample, Witness};
 mod evaluation;
 mod fixtures;
 mod model;

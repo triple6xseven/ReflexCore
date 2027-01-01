@@ -20,6 +20,8 @@ test = false
 
 [features]
 composition-benchmark = []
+# Developer qualification only. No desktop launcher in normal packages.
+owned-replay = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

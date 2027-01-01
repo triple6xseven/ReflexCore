@@ -2,6 +2,8 @@
 //! live execution authority, provider calls, or legacy store migrations.
 mod capsule;
 mod contract;
+#[cfg(all(windows, any(test, feature = "owned-replay")))]
+pub(crate) use contract::{canonical_digest, sha256};
 mod corpus;
 mod desktop;
 mod evaluation;

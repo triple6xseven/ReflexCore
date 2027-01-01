@@ -415,6 +415,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         ["admission", "revoke"] => skill_registry::admission::revoke(),
         ["admission", "reuse"] => skill_registry::admission::reuse(),
         ["sdk", args @ ..] => skill_registry::admission::sdk::run(args),
+        ["replay", args @ ..] => skill_registry::replay::run(args),
         ["memory", "recover"] => skill_registry::admission::recover_experience(),
         ["memory"] => skill_registry::admission::inspect_experience(),
         ["registry"] => {
@@ -424,6 +425,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                 "compositions": skill_registry::composition::catalog(),
                 "fixture_admission": skill_registry::admission::catalog(),
                 "fixture_experience": skill_registry::admission::experience_catalog(),
+                "replay_qualification": skill_registry::replay::catalog(),
                 "sdk_packages": skill_registry::admission::sdk::catalog(),
                 "skills": skill_registry::SKILLS.iter().map(|s| s.catalog_entry()).collect::<Vec<_>>(),
                 "bounded_replay_statistics": reliability.into_iter().map(|(environment, skill, trials, verified)| {

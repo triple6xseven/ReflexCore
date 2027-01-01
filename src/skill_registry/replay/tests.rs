@@ -1,0 +1,290 @@
+use super::{decision::*, ledger::Ledger};
+use rusqlite::Connection;
+
+fn exercise(learn: bool, admit: bool, goal: u8) -> Ledger {
+    Ledger::new(
+        Connection::open_in_memory().unwrap(),
+        "owner".into(),
+        "run".into(),
+        "kit".into(),
+        goal,
+        learn,
+        admit,
+        true,
+    )
+    .unwrap()
+}
+
+fn initial() -> State {
+    State {
+        case_on: 0,
+        words_on: 0,
+        duplicate_on: 0,
+        case_changes: 0,
+        words_changes: 0,
+        duplicate_changes: 0,
+        has_duplicate: 0,
+        first: 30,
+        last: 42,
+        count: 80,
+        matches: 70,
+        deactivations: None,
+    }
+}
+
+fn prepare(scope: Scope) -> (Scope, Offer, Read) {
+    let (count, matches) = match scope.phase {
+        Phase::Retain => (64, 48),
+        Phase::Adapt => (88, 77),
+        Phase::TargetCheck => (72, 45),
+        _ => (80, 70),
+    };
+    let offer = Offer {
+        scope: scope.id().unwrap(),
+        revision: scope.revision,
+        selected: scope.goal,
+        options: [1, 2],
+    };
+    let before = Read {
+        scope: offer.scope.clone(),
+        environment: "window".into(),
+        tick: 10,
+        state: State {
+            count,
+            matches,
+            ..initial()
+        },
+    };
+    (scope, offer, before)
+}
+
+fn state_after(choice: &Choice) -> (Reply, Read) {
+    let s = &choice.scope;
+    let mut state = initial();
+    let (count, exact, whole) = match s.phase {
+        Phase::Retain => (64, 24, 32),
+        Phase::Adapt => (88, 55, 33),
+        Phase::TargetCheck => (72, 36, 18),
+        _ => (80, 30, 40),
+    };
+    state.count = count;
+    let (active, changes, matches) = if s.goal == 1 {
+        (&mut state.case_on, &mut state.case_changes, exact)
+    } else {
+        (&mut state.words_on, &mut state.words_changes, whole)
+    };
+    let outcome = match s.phase {
+        Phase::Stale => {
+            state.has_duplicate = 1;
+            "stale"
+        }
+        Phase::Revert => {
+            *changes = 2;
+            "conflict"
+        }
+        _ => {
+            *changes = 1;
+            *active = 1;
+            state.matches = matches;
+            match s.phase {
+                Phase::Stop => "interrupted",
+                Phase::Teach => "learned",
+                _ => "verified",
+            }
+        }
+    };
+    (
+        Reply {
+            scope: s.id().unwrap(),
+            revision: if s.revision == 0 {
+                u64::from(s.generation)
+            } else {
+                s.revision
+            },
+            selected: s.goal,
+            selection: choice.id().unwrap(),
+            outcome: outcome.into(),
+        },
+        Read {
+            scope: s.id().unwrap(),
+            environment: "window".into(),
+            tick: 12000,
+            state,
+        },
+    )
+}
+
+fn choice(scope: Scope) -> Choice {
+    let (scope, offer, before) = prepare(scope);
+    Choice::reserve(scope, offer, before, 11).unwrap()
+}
+
+#[test]
+fn operator_choice_is_learned_only_from_the_observed_effect() {
+    for selected in [1, 2] {
+        let mut ledger = exercise(true, true, 0);
+        let pending = choice(ledger.next_scope().unwrap().unwrap());
+        assert_eq!(pending.scope.goal, 0);
+        let (mut reply, mut post) = state_after(&pending);
+        reply.outcome = "learned".into();
+        reply.selected = selected;
+        if selected == 1 {
+            post.state = State {
+                case_on: 1,
+                case_changes: 1,
+                matches: 30,
+                ..initial()
+            };
+        }
+        ledger.reserve(&pending).unwrap();
+        let result = pending.settle(reply, post, false).unwrap();
+        assert!(result.sample(true).unwrap().is_none());
+        ledger.finish(result).unwrap();
+        let other = choice(ledger.next_scope().unwrap().unwrap());
+        assert_eq!(other.scope.goal, 3 - selected);
+        ledger.reserve(&other).unwrap();
+        let (reply, post) = state_after(&other);
+        ledger
+            .finish(other.settle(reply, post, false).unwrap())
+            .unwrap();
+        let next = ledger.next_scope().unwrap().unwrap();
+        assert_eq!((next.goal, next.revision), (selected, 1));
+    }
+}
+
+#[test]
+fn source_counts_cannot_substitute_for_a_new_document() {
+    let mut ledger = exercise(true, true, 1);
+    for _ in 0..3 {
+        let pending = choice(ledger.next_scope().unwrap().unwrap());
+        ledger.reserve(&pending).unwrap();
+        let (reply, post) = state_after(&pending);
+        ledger
+            .finish(pending.settle(reply, post, false).unwrap())
+            .unwrap();
+    }
+    let (scope, offer, mut read) = prepare(ledger.next_scope().unwrap().unwrap());
+    read.state = initial();
+    assert!(Choice::reserve(scope, offer, read, 11).is_err());
+    let pending = choice(ledger.next_scope().unwrap().unwrap());
+    let (reply, mut post) = state_after(&pending);
+    post.state.matches = 30;
+    assert!(pending.settle(reply, post, false).is_err());
+    assert_eq!(ledger.report().unwrap()["preview_admitted"], false);
+}
+
+#[test]
+fn transfer_freezes_before_target_and_retains_source_without_labeling_holdouts() {
+    for (learn, admit, goal) in [
+        (true, true, 1),
+        (true, false, 2),
+        (false, true, 2),
+        (false, false, 1),
+    ] {
+        let mut ledger = exercise(learn, admit, goal);
+        let mut frozen = None;
+        while let Some(scope) = ledger.next_scope().unwrap() {
+            if scope.generation > 3 {
+                assert!(scope.capsule.is_some());
+                if let Some(ref digest) = frozen {
+                    assert_eq!(scope.capsule.as_ref(), Some(digest));
+                }
+                frozen = scope.capsule.clone();
+            }
+            if scope.phase != Phase::TargetCheck {
+                assert_eq!(ledger.report().unwrap()["preview_admitted"], false);
+            }
+            let train = matches!(scope.phase, Phase::Source | Phase::Adapt);
+            let pending = choice(scope);
+            assert_eq!(
+                serde_json::to_string(&pending)
+                    .unwrap()
+                    .contains("\"features\""),
+                train && learn
+            );
+            ledger.reserve(&pending).unwrap();
+            assert!(ledger.reserve(&pending).is_err());
+            let (reply, read) = state_after(&pending);
+            let result = pending.settle(reply, read, false).unwrap();
+            assert_eq!(result.sample(true).unwrap().is_some(), train && learn);
+            assert_eq!(
+                serde_json::to_string(&result)
+                    .unwrap()
+                    .contains("\"metrics\""),
+                train && learn
+            );
+            assert!(result.sample(false).unwrap().is_none());
+            ledger.finish(result).unwrap();
+        }
+        let report = ledger.report().unwrap();
+        assert_eq!(report["samples"], if learn { 2 } else { 0 });
+        assert_eq!(report["verified"], 4);
+        assert_eq!(report["negative_controls"], 6);
+        assert_eq!(report["source_retained"], true);
+        assert_eq!(report["preview_admitted"], admit);
+        assert_eq!(report["dispatch_authority"], false);
+    }
+}
+
+#[test]
+fn no_reservation_for_stale_duplicate_or_swapped_candidates() {
+    let ledger = exercise(true, true, 1);
+    for failure in 0..8 {
+        let (mut scope, mut offer, mut read) = prepare(ledger.next_scope().unwrap().unwrap());
+        let mut now = 11;
+        match failure {
+            0 => scope.run.push('x'),
+            1 => scope.generation += 1,
+            2 => scope.session.push('x'),
+            3 => offer.options = [1, 1],
+            4 => offer.selected = 2,
+            5 => now += FRESH_US,
+            6 => read.state.has_duplicate = 1,
+            _ => read.state.case_changes = 1,
+        }
+        assert!(Choice::reserve(scope, offer, read, now).is_err());
+    }
+}
+
+#[test]
+fn unknown_effect_cannot_be_upgraded_by_a_late_reply_or_reissued() {
+    let mut ledger = exercise(true, true, 1);
+    let pending = choice(ledger.next_scope().unwrap().unwrap());
+    ledger.reserve(&pending).unwrap();
+    let (reply, read) = state_after(&pending);
+    assert_eq!(ledger.interrupt().unwrap(), 1);
+    assert_eq!(ledger.interrupt().unwrap(), 0);
+    assert!(ledger
+        .finish(pending.settle(reply, read, false).unwrap())
+        .is_err());
+    assert!(ledger
+        .reserve(&choice(ledger.next_scope().unwrap().unwrap()))
+        .is_err());
+    assert_eq!(ledger.report().unwrap()["samples"], 0);
+}
+
+#[test]
+fn reject_cross_instance_late_or_conflicting_proof_even_with_a_successful_actor() {
+    let ledger = exercise(true, true, 1);
+    for failure in 0..11 {
+        let mut scope = ledger.next_scope().unwrap().unwrap();
+        scope.phase = Phase::Source;
+        scope.revision = 7;
+        let pending = choice(scope);
+        let (mut reply, mut post) = state_after(&pending);
+        match failure {
+            0 => reply.selection.push('x'),
+            1 => reply.scope.push('x'),
+            2 => post.scope.push('x'),
+            3 => post.environment.push('x'),
+            4 => post.tick = pending.issued,
+            5 => post.tick += HORIZON_US,
+            6 => post.state.words_changes = 1,
+            7 => post.state.matches = 70,
+            8 => reply.revision += 1,
+            9 => post.state.case_changes = 3,
+            _ => (),
+        }
+        assert!(pending.settle(reply, post, failure == 10).is_err());
+    }
+}

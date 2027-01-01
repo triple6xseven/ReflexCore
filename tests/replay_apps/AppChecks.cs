@@ -25,7 +25,7 @@ internal sealed partial class ReplayLab
 {
     internal static int CheckApps(string[] args)
     {
-        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
+        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--decision" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
                 "--position" or "--tabs" or "--edges" or "--pairs" or "--correction" or "--extend" or
                 "--choices" or "--manual-choices" or "--manual-windows" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
             !Directory.Exists(args[2]) || Directory.EnumerateFileSystemEntries(args[2]).Any()) return 2;
@@ -48,7 +48,8 @@ internal sealed partial class ReplayLab
                 else
                 {
                     await host.Consent();
-                    if (args[0] == "--position") { host.PressApp("apps"); await host.PositionCases(); }
+                    if (args[0] == "--decision") { host.PressApp("apps"); await host.Decisions(); }
+                    else if (args[0] == "--position") { host.PressApp("apps"); await host.PositionCases(); }
                     else if (args[0] == "--tabs") await host.TabCases();
                     else if (args[0] == "--edges") { host.PressApp("apps"); await host.TabEdgeCases(); }
                     else if (args[0] == "--pairs") { host.PressApp("apps"); await host.PairCases(); }
@@ -184,7 +185,7 @@ internal sealed partial class ReplayLab
     async Task OpenAppFixture(string name, string mode)
     {
         CloseAppFixture();
-        Evidence = Path.Combine(scratch, (++appId).ToString() + ".json");
+        Evidence = Path.Combine(scratch, (decisionScope ?? (++appId).ToString()) + ".json");
         fixture = Process.Start(new ProcessStartInfo(Bin(name), "\"" + Evidence + "\" " + mode)
             { UseShellExecute = false, WorkingDirectory = scratch });
         await WaitFor(() =>

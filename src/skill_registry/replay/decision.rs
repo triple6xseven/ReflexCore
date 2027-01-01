@@ -1,0 +1,321 @@
+//! Mint and consume an in-process choice. The only deserializable values are
+//! the actor's small replies and a different process's search statistics.
+use crate::{
+    skill_transfer::canonical_digest,
+    transfer_lab::{Candidate, Episode, Observation, Outcome, Panel, Witness},
+    Result,
+};
+use serde::{Deserialize, Serialize};
+
+pub(super) const FRESH_US: u64 = 1_500_000;
+pub(super) const HORIZON_US: u64 = 30_000_000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub(super) enum Phase {
+    Demonstrate,
+    Teach,
+    Source,
+    Adapt,
+    Retain,
+    TargetCheck,
+    Stop,
+    Stale,
+    Revert,
+}
+impl Phase {
+    pub fn teaching(self) -> bool {
+        matches!(self, Self::Teach | Self::Demonstrate)
+    }
+
+    pub fn panel(self) -> Option<Panel> {
+        match self {
+            Self::Source => Some(Panel::SourceTrain),
+            Self::Adapt => Some(Panel::TargetAdapt),
+            Self::Retain => Some(Panel::SourceTest),
+            Self::TargetCheck => Some(Panel::TargetTest),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub(super) enum App {
+    Forms,
+    Wpf,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct Scope {
+    pub session: String,
+    pub run: String,
+    pub compatibility: String,
+    pub generation: u8,
+    pub app: App,
+    pub phase: Phase,
+    pub goal: u8,
+    pub revision: u64,
+    pub capsule: Option<String>,
+    pub collect: bool,
+}
+
+impl Scope {
+    pub fn id(&self) -> Result<String> {
+        Ok(canonical_digest("reflexcore.replay.scope.v1", self)?)
+    }
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Offer {
+    pub scope: String,
+    pub revision: u64,
+    pub options: [u8; 2],
+    pub selected: u8,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Reply {
+    pub scope: String,
+    pub selection: String,
+    pub revision: u64,
+    pub selected: u8,
+    pub outcome: String,
+}
+
+// The application counts matches with its own search implementation. The
+// UIA actor neither computes these counts nor sends them over the pipe.
+#[derive(Deserialize, Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct State {
+    pub case_on: u8,
+    pub words_on: u8,
+    pub duplicate_on: u8,
+    pub case_changes: u8,
+    pub words_changes: u8,
+    pub duplicate_changes: u8,
+    pub has_duplicate: u8,
+    pub first: i32,
+    pub last: i32,
+    pub count: u8,
+    pub matches: u8,
+    #[serde(default, skip_serializing)]
+    pub deactivations: Option<u32>,
+}
+
+impl State {
+    // Independent counts for the four generated documents. No transcript or
+    // filter text needs to cross the actor boundary.
+    fn corpus(phase: Phase) -> (u8, u8, u8, u8) {
+        match phase {
+            Phase::Adapt => (88, 77, 55, 33),
+            Phase::Retain => (64, 48, 24, 32),
+            Phase::TargetCheck => (72, 45, 36, 18),
+            _ => (80, 70, 30, 40),
+        }
+    }
+
+    fn initial(&self, phase: Phase) -> bool {
+        let (count, matches, _, _) = Self::corpus(phase);
+        self.count == count
+            && self.matches == matches
+            && self.case_on == 0
+            && self.words_on == 0
+            && self.case_changes == 0
+            && self.words_changes == 0
+            && self.duplicate_on == 0
+            && self.duplicate_changes == 0
+            && self.has_duplicate == 0
+            && 0 <= self.first
+            && self.first <= self.last
+            && self.last < i32::from(count)
+    }
+    fn changed(mut self, id: u8, phase: Phase) -> Self {
+        if phase == Phase::Stale {
+            self.has_duplicate = 1;
+        } else {
+            let reverted = phase == Phase::Revert;
+            let (_, _, exact, whole) = Self::corpus(phase);
+            let (on, changes, matches) = if id == 1 {
+                (&mut self.case_on, &mut self.case_changes, exact)
+            } else {
+                (&mut self.words_on, &mut self.words_changes, whole)
+            };
+            *changes = if reverted { 2 } else { 1 };
+            if !reverted {
+                *on = 1;
+                self.matches = matches;
+            }
+        }
+        self
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub(super) struct Read {
+    pub scope: String,
+    pub environment: String,
+    pub tick: u64,
+    pub state: State,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct Choice {
+    pub scope: Scope,
+    offer: Offer,
+    before: Read,
+    observation: Option<Observation>,
+    pub issued: u64,
+}
+
+impl Choice {
+    pub fn reserve(scope: Scope, offer: Offer, before: Read, now: u64) -> Result<Self> {
+        // A live demonstration reserves observation only. The operator's
+        // choice is unknown until the hook and independent outcome agree.
+        let valid_offer = if scope.phase == Phase::Demonstrate {
+            scope.generation == 1 && offer.selected == 0
+        } else {
+            offer.options.contains(&offer.selected)
+        };
+        if scope.id()? != offer.scope
+            || before.scope != offer.scope
+            || scope.generation == 0
+            || scope.goal != offer.selected
+            || offer.options != [1, 2]
+            || !valid_offer
+            || scope.revision != offer.revision
+            || (scope.revision == 0) != scope.phase.teaching()
+            || !before.state.initial(scope.phase)
+            || now < before.tick
+            || now - before.tick >= FRESH_US
+        {
+            return Err("unbound or stale replay choice".into());
+        }
+        // A fresh instance has no earlier progress or stalls. One toggle is
+        // one unit of the two-filter effort and mutation budget. The user's
+        // demonstrated intent resolves uncertainty, not the eventual result.
+        let observation = scope
+            .phase
+            .panel()
+            .filter(|panel| scope.collect && panel.is_training())
+            .map(|panel| Observation {
+                id: u64::from(scope.generation),
+                panel,
+                candidates: offer
+                    .options
+                    .iter()
+                    .map(|&id| Candidate {
+                        id,
+                        legal: true,
+                        features: [
+                            1.,
+                            0.,
+                            0.,
+                            1. - (now - before.tick) as f32 / FRESH_US as f32,
+                            0.5,
+                            0.5,
+                            1.,
+                            if id == scope.goal { 0. } else { 1. },
+                        ],
+                    })
+                    .collect(),
+            });
+        if let Some(obs) = &observation {
+            obs.validate()?;
+        }
+        Ok(Self {
+            scope,
+            offer,
+            before,
+            observation,
+            issued: now,
+        })
+    }
+
+    pub fn id(&self) -> Result<String> {
+        Ok(canonical_digest("reflexcore.replay.selection.v1", self)?)
+    }
+
+    // Consume this selection. Nothing read from disk can reconstruct it.
+    pub fn settle(self, reply: Reply, after: Read, stopped: bool) -> Result<Settlement> {
+        let phase = self.scope.phase;
+        let selection = self.id()?;
+        let expected = match phase {
+            Phase::Teach | Phase::Demonstrate => "learned",
+            Phase::Stale => "stale",
+            Phase::Stop => "interrupted",
+            Phase::Revert => "conflict",
+            _ => "verified",
+        };
+        let mut expected_state = self.before.state.changed(reply.selected, phase);
+        // Moving focus between Replay and the fixture is not a search effect.
+        expected_state.deactivations = after.state.deactivations;
+        if stopped
+            || self.offer.scope != reply.scope
+            || after.scope != reply.scope
+            || selection != reply.selection
+            || !self.offer.options.contains(&reply.selected)
+            || (phase != Phase::Demonstrate && reply.selected != self.offer.selected)
+            || reply.revision == 0
+            || (!phase.teaching() && reply.revision != self.scope.revision)
+            || reply.outcome != expected
+            || after.environment != self.before.environment
+            || after.tick <= self.issued
+            || after.tick - self.issued > HORIZON_US
+            || after.state != expected_state
+        {
+            return Err("replay reply and independent effect did not agree".into());
+        }
+        let elapsed = after.tick - self.issued;
+        let changes = after.state.case_changes + after.state.words_changes;
+        let episode = self.observation.map(|observation| Episode {
+            observation,
+            chosen_id: reply.selected,
+            witness: Witness::Verified(Outcome {
+                metrics: [
+                    f32::from(self.before.state.matches - after.state.matches)
+                        / f32::from(self.before.state.matches),
+                    elapsed as f32 / HORIZON_US as f32,
+                    f32::from(changes) / 2.,
+                    0., // requested filter settled, no pending operation
+                ],
+            }),
+        });
+        Ok(Settlement {
+            selection,
+            selected: reply.selected,
+            scope: self.scope,
+            revision: reply.revision,
+            disposition: reply.outcome,
+            after,
+            episode,
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct Settlement {
+    pub selection: String,
+    pub selected: u8,
+    pub scope: Scope,
+    pub revision: u64,
+    pub disposition: String,
+    after: Read,
+    episode: Option<Episode>,
+}
+
+impl Settlement {
+    pub fn effect(&self) -> Result<String> {
+        Ok(canonical_digest("reflexcore.replay.effect.v1", self)?)
+    }
+
+    pub fn sample(&self, opted_in: bool) -> Result<Option<crate::transfer_lab::Sample>> {
+        let Some(episode) = &self.episode else {
+            return Ok(None);
+        };
+        if !opted_in || !episode.observation.panel.is_training() {
+            return Ok(None);
+        }
+        Ok(episode.training_sample()?)
+    }
+}

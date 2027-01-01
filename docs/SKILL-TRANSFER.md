@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+[Replay decision qualification](REPLAY-DECISIONS.md) binds a live UI choice to independently observed effects on generated search documents. A separate, non-executable search capsule can reach a preview slot after the target transfer, interruption controls and source retention pass.
+
 **[Size by file](REFLEXREPLAY.md#resize-by-file-code)** shares one first or last exact code preference between status selection and a Paint resize. [The size reader](../ui/ReplaySizeSource.cs) uses the other cell on the chosen row. On ambiguity, a demonstration must select that complete size in the original document with the same original Explorer item. Only after learning can a fresh preview use a new item. The Paint adapter accepts exact proportional dimensions and rechecks the item, displayed name, editor tab, document fingerprint and lesson during the operation. The panel retains the verified window and control identities for repeats. Only the order and the optional scale can persist. The route between apps is programmed.
 
 **Correcting a size** uses the original item and list fingerprints. A duplicate code can offer a correction even when the chosen dimensions cannot scale the current canvas. Starting a correction drops the pending resize. A drag over the opposite endpoint updates the shared order. Replay never infers a preference from a failed resize or applies the alternative automatically.

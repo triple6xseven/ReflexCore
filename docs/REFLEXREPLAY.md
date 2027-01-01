@@ -1,5 +1,7 @@
 # ReflexReplay
 
+**Developer exercise** · [Show a search filter once](REPLAY-DECISIONS.md) and check what transfers when the language, control order and search results change. This requires the branch source.
+
 **[Windows Build 35](WINDOWS-DOWNLOADS.md)** includes recording, playback and optional result checks. Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**. [Comparing exports](#compare-exports-from-different-apps) and [teaching Export](#teach-export-in-two-test-apps) require a build from this branch.
 
 ## Search an open document

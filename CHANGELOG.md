@@ -1,5 +1,7 @@
 ## Unreleased
 
+- [Replay decision qualification](docs/REPLAY-DECISIONS.md) now connects an observed search option to a frozen lesson, an independent result from a second Windows application and a return to the original app. Training examples and local preview admission are separate opt-ins in this developer exercise.
+
 - **Preview next file** and **Preview next size** open a new Paint preview from the result. A corrected selection can reuse the same windows. A changed editor tab requires a new choice.
 
 - Replay now waits briefly when Windows still reports the old selection after a drag or the old canvas size after a Paint resize. It reads the result again without repeating the action.

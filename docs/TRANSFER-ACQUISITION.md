@@ -1,5 +1,7 @@
 # ReflexCore skill transfer: P4 label-blind evidence acquisition
 
+For live Windows decision receipts see [Replay decision qualification](REPLAY-DECISIONS.md). Those observations use a separate search task and have no place in this synthetic sampling comparison.
+
 **Status: predeclared synthetic study; measurements pending.** Source:
 P3 at `8cfbbf6c238edbd5d50779648362d5ae559865f1`, tree
 `a23015270eba4ad0e5d688333a7841b72d210a2b`.

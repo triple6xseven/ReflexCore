@@ -21,6 +21,7 @@ internal sealed class FindWpf : Window
     bool SearchPages { get { return mode.StartsWith("pages", StringComparison.Ordinal); } }
     readonly Canvas page = new Canvas { Width = 540, Height = 410 };
     readonly ListBox results = new ListBox { Width = 504, Height = 272 };
+    ScrollViewer listViewport;
     readonly TextBlock summary = new TextBlock();
     TextBlock previewNote;
     readonly CheckBox match, words, wrap;
@@ -43,7 +44,8 @@ internal sealed class FindWpf : Window
         if (mode == "try-notes") mode = "showcase";
         switch (mode)
         {
-            case "normal": case "case-on": case "duplicate": case "late-duplicate": case "revert":
+            case "normal": case "adapt": case "challenge":
+            case "case-on": case "duplicate": case "late-duplicate": case "revert":
             case "position": case "tabs": case "showcase": case "late-scroll": case "late-list": case "option-overlay":
             case "normal-plus": case "simple-plus": case "edges": case "edges-reorder":
             case "edges-stale": case "edges-bounce": case "edges-overlay":
@@ -86,15 +88,21 @@ internal sealed class FindWpf : Window
         AutomationProperties.SetAutomationId(results, "SearchResults");
         AutomationProperties.SetName(results, "\u0421\u0442\u0440\u043e\u043a\u0438 \u0437\u0430\u043c\u0435\u0442\u043e\u043a");
         string[] samples = { "owl", "FOXTROT", "foxes", "foxglove", "FoX", "FOX", "Fox", "fox" };
+        if (mode == "adapt") samples = new[] {
+            "Fox", "fox", "a fox!", "foxtrot", "foxes", "FOXRUN", "fox2", "cat" };
+        if (mode == "challenge") samples = new[] {
+            "fox12", "microfox", "XfoxY", "red fox.", "silver Fox", "fog", "goose", "ice" };
         if (mode == "showcase") samples = new[] {
             "\u0423 \u043e\u0437\u0435\u0440\u0430 \u0441\u043b\u044b\u0448\u043d\u0430 \u0441\u043e\u0432\u0430 (owl).", "\u041d\u0430 \u0440\u0430\u0434\u0438\u043e \u0437\u0432\u0443\u0447\u0438\u0442 FOXTROT.", "\u0421\u043b\u0435\u0434\u044b \u0434\u0432\u0443\u0445 \u043b\u0438\u0441 (foxes).",
             "\u0426\u0432\u0435\u0442\u0451\u0442 \u043d\u0430\u043f\u0435\u0440\u0441\u0442\u044f\u043d\u043a\u0430 (foxglove).", "\u0423 \u0442\u0440\u043e\u043f\u044b \u0437\u043d\u0430\u043a FoX.", "\u041d\u0430 \u0431\u0435\u0440\u0435\u0433\u0443 \u043c\u0435\u0442\u043a\u0430 FOX.",
             "\u0421\u043b\u0435\u0434\u044b \u043b\u0438\u0441\u044b \u0443 \u0432\u043e\u0434\u044b (Fox).", "\u041b\u0438\u0441\u0430 \u0443 \u043a\u0430\u043c\u044b\u0448\u0435\u0439 (fox)." };
-        for (int i = 0; i < 80; i++)
+        int lines = mode == "adapt" ? 88 : mode == "challenge" ? 72 : 80;
+        for (int i = 0; i < lines; i++)
             results.Items.Add(string.Format("\u0421\u0442\u0440\u043e\u043a\u0430 {0:00}    {1}", i + 1, samples[i % samples.Length]));
         if (!Simple) Place(results, 18, 42);
         words = Option("WholeToken", WordCaption, 18, 333, mode == "pair-on" || mode == "pair-loss");
         match = Option("RespectCase", CaseCaption, 280, 333, mode == "case-on" || mode == "pair-on" || mode == "pages-on");
+        if (mode == "challenge") { Canvas.SetLeft(match, 18); Canvas.SetLeft(words, 240); }
         if (mode == "option-overlay")
         {
             // A preset button overlaps the right end of the label. It also
@@ -112,7 +120,10 @@ internal sealed class FindWpf : Window
         if (mode == "try-choices" || mode == "try-windows") ChoiceControls();
         if (mode == "duplicate") AddDuplicate();
         CountMatches();
-        results.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(delegate { dirty = true; }));
+        results.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(delegate(object sender, ScrollChangedEventArgs e) {
+            listViewport = e.OriginalSource as ScrollViewer;
+            dirty = true;
+        }));
         if (SearchPages) { ShowSearchPages(); return; }
         if (mode == "showcase") { ShowPages(); return; }
         revert.Tick += delegate {
@@ -487,8 +498,12 @@ internal sealed class FindWpf : Window
         bool showList = tabCode == 0 && !Simple && results.Visibility == Visibility.Visible;
         for (int i = 0; showList && i < results.Items.Count; i++)
         {
+            // A recycled container can retain a visible Y from the *previous*
+            // arrangement. Use the actual logical offset when it counts rows.
+            if (listViewport != null && listViewport.CanContentScroll &&
+                listViewport.ExtentHeight == results.Items.Count && i < Math.Floor(listViewport.VerticalOffset)) continue;
             var item = results.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem;
-            if (item == null || !item.IsVisible || item.ActualHeight <= 0) continue;
+            if (item == null || !item.IsVisible || !item.IsArrangeValid || item.ActualHeight <= 0) continue;
             double y = item.TranslatePoint(new Point(), results).Y;
             if (y + item.ActualHeight <= 1 || y >= results.ActualHeight - 1) continue;
             if (first < 0) first = i;
