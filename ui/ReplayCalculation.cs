@@ -57,6 +57,33 @@ internal sealed class ReplayCalculation
         return true;
     }
 
+    // Notepad can include a single line ending when the user selects to
+    // the end of a line. Keep all other characters significant.
+    internal static string SelectedNumber(string text)
+    {
+        if (text == null || text.Length > 11) return null;
+        int length = text.Length;
+        if (text.EndsWith("\r\n", StringComparison.Ordinal)) length -= 2;
+        else if (length > 0 && text[length - 1] is '\r' or '\n') length--;
+        var digits = text.Substring(0, length);
+        return Whole(digits, out _) ? digits : null;
+    }
+
+    internal string FailureHint(string input)
+    {
+        if (!Whole(input, out int value)) return "Use 1–9 digits with no leading zero.";
+        int divisor = Operator == "÷" ? Operand : 1;
+        if (Operator == "%")
+        {
+            int a = 100, b = Operand;
+            while (b != 0) (a, b) = (b, a % b);
+            divisor = 100 / a;
+        }
+        return divisor > 1 && value % divisor != 0 ?
+            $"Use a multiple of {divisor} for {Label}. Replay does not round." :
+            "Choose a number that gives a result from 0 to 999999999.";
+    }
+
     internal string Apply(string input)
     {
         if (!Valid || !Saved || !Whole(input, out int parsed)) return null;

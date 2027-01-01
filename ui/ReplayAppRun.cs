@@ -236,6 +236,8 @@ internal sealed class ReplayAppRun : IDisposable
     ReplayAppSurface observed, partner;
     ReplayStep down;
     int began, lastGesture = -1, nextRead, confirmedAt = -1, attempted, progressAt;
+    int scaleReadyAt = -1;
+    const string PaintExpired = "Paint lesson expired. Nothing saved. Check the canvas or click Read scale again if the dialog is still open.";
     double bestScroll;
     bool started, sent;
     uint mark;
@@ -749,7 +751,8 @@ internal sealed class ReplayAppRun : IDisposable
         if (answerExample != null && !answerExample.Fits(null, Source)) return End("Result preview expired. Nothing saved.");
         if (CorrectingMatch && !repeat.Fits(Source)) return End("Search expired. No correction saved.");
         if (teaching && TeachingExpired(now, progressAt)) return End("Lesson timed out. Nothing saved.");
-        if (!teaching && now > 30000) return End("Window check timed out. No retry.");
+        if (!teaching && now > WindowLimit(Mode, scaleReadyAt, readback: true))
+            return End(Mode == ReplayAppMode.ReadScale ? PaintExpired : "Window check timed out. No retry.");
         if (started && mark != ControlWindow.InputMark())
             return End("Input changed. Result unknown. No retry.");
         if (teaching && (down != null || beforeSelection != null) && lastGesture < 0) return false;
@@ -799,7 +802,20 @@ internal sealed class ReplayAppRun : IDisposable
         {
             sent = paint.Applying;
             Status = paint.Status;
-            nextRead = now + (paint.Watching ? 350 : 200);
+            nextRead = now + 200;
+            if (paint.Watching && !reading.PaintDone)
+            {
+                if (scaleReadyAt < 0) scaleReadyAt = now;
+                if (paint.ReadingResult) Status = "Checking the resulting canvas dimensions in Paint…";
+                else
+                {
+                    int deadline = WindowLimit(Mode, scaleReadyAt, readback: false);
+                    if (now >= deadline) return End(PaintExpired);
+                    int left = (deadline - now + 999) / 1000;
+                    Status = $"{paint.Status} {left}s left.";
+                    nextRead = Math.Min(deadline, now + (left > 10 ? 700 : 250));
+                }
+            }
             if (!reading.PaintDone) return false;
             Verified = paint.Verified;
             if (paint.Preview != null) Preview = paint.Watching ?
@@ -964,6 +980,11 @@ internal sealed class ReplayAppRun : IDisposable
     // A long list can take more than 30 seconds. Only an observed advance
     // or a verified step can extend the idle allowance, never pointer noise.
     internal static bool TeachingExpired(int now, int progress) => now > 120000 || now - progress > 30000;
+
+    // Extend only passive observation of a recognized Paint dialog. Repeated
+    // identical samples must not restart the clock or extend an approval.
+    internal static int WindowLimit(ReplayAppMode mode, int readyAt, bool readback) =>
+        mode == ReplayAppMode.ReadScale && readyAt >= 0 ? readyAt + (readback ? 95000 : 90000) : 30000;
 
     public void Dispose()
     {

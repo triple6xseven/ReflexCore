@@ -243,6 +243,7 @@ internal sealed partial class ReplayAppSurface
             bool waiting, confirming, closing;
             internal string Status { get; private set; }
             internal bool Watching => approved == null && saved == null;
+            internal bool ReadingResult => closing || waiting || confirming;
             internal bool Applying => approved != null;
             internal PaintScale Preview { get; private set; }
             internal bool Verified { get; private set; }
@@ -280,7 +281,7 @@ internal sealed partial class ReplayAppSurface
                         plan = new PaintScale(view, rule);
                         dialog = fields.Id;
                         modal = fields.Handle;
-                        Status = $"Ready · Press OK in Paint for {plan.Summary}. Waiting for the new canvas.";
+                        Status = $"Ready · Click OK in Paint for {plan.Summary}.";
                     }
                     else
                     {

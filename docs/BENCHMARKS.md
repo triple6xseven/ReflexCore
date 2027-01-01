@@ -2,6 +2,8 @@
 
 ## Transferring a percentage
 
+In a follow-up on the same PC, Paint accepted a demonstration about 55 seconds after **Ready**. The canvas went from **180 × 90** to **270 × 135**. For **35** the resulting **150%** rule suggested an even number. Selecting the line with **12** through its line break and using **Check again** selected **18** on line 2. A separate **200%** observation expired after 90 seconds. Paint still showed the open dialog, the canvas dimensions were unchanged and Replay retained **150%**.
+
 In [one supervised Windows exercise](../tests/replay_apps/README.md#transfer-a-percentage), Replay learned **75%** from two Notepad pairs, selected **27** for a new **36** and resized a blank Paint canvas from **160 × 80** to **120 × 60**. In the reverse direction, one observation expired while the dialog stayed open. The previous operation survived. On a fresh observation, pressing **OK** changed the canvas to **180 × 90**. Replay offered **150%** and then selected **54** for **36**. A fractional result left the selection alone. A separate UI Automation read checked the two ranges and pixel sizes. No file was saved. This checks exact calculations and dimensions only.
 
 ## Reusing a log and guide

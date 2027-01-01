@@ -935,6 +935,7 @@ public sealed partial class StudioWindow
                     appPreview?.Position?.Neighbor != null ? "Move once" : "Apply once";
                 appCounts.Text = searching ? document?.SearchDescription ?? recentLookup.SearchDescription ?? recentLookup.Plan.Description :
                     skill == null ? hasField ? "Open Tasks and choose File Explorer, Calculator or Selected text." :
+                        calculation?.Saved == true ? $"Saved {calculation.Label}. Open Tasks to apply it to a new input." :
                         hasMatch ? "Add Match case or Whole word with Teach one action." :
                         "No lessons yet. Teach one action to start." :
                     $"{ReplayTake.Count(skill.Demonstrations, "example")}  ·  {ReplayTake.Count(skill.Verified, "verified change")}" +

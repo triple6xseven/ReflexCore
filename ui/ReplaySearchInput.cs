@@ -211,8 +211,7 @@ internal sealed partial class ReplayAppSurface
         SearchInput(string value, SearchSite source = null) { Value = value; Source = source; }
 
         SearchInput(ReplayCalculation rule, SearchInput number) : this(rule.Apply(number.Value) ??
-            throw new Document.Problem("Use 1–9 digits with no leading zero and an exact nonnegative result of up to 9 digits.",
-                number.Source),
+            throw new Document.Problem(rule.FailureHint(number.Value), number.Source),
             number.Source) => origin = number;
 
         SearchInput(string key, SearchSite index, byte[] digest,
@@ -349,13 +348,15 @@ internal sealed partial class ReplayAppSurface
                 if (selection.Length != 1 || !selection[0].GetBoundingRectangles().Any(r =>
                     !r.IsEmpty && r.Width > 0 && r.Height > 0 && edit.Current.BoundingRectangle.IntersectsWith(r)))
                     throw new Document.Problem("Select text in the source editor and keep it in view.", site);
-                string term = selection[0].GetText(97);
+                bool numeric = wholeNumber || request.Calculation != null;
+                string selected = selection[0].GetText(numeric ? 12 : 97);
+                string term = numeric ? ReplayCalculation.SelectedNumber(selected) : selected;
+                if (numeric && !CompleteSelection(selection[0], selected, term, code: false))
+                    throw new Document.Problem("Select one complete number of 1–9 digits without a sign, leading zero, decimals or units.", site);
                 if (!ReplayTextRequest.Literal(term))
                     throw new Document.Problem("Select a single phrase of 1–96 characters, without quotes or outer spaces.", site);
-                if (request.Status && !CompleteSelection(selection[0], term, code: true))
+                if (request.Status && !CompleteSelection(selection[0], selected, term, code: true))
                     throw new Document.Problem("Select one complete code with letters and digits, such as B-43.", site);
-                if ((wholeNumber || request.Calculation != null) && !CompleteSelection(selection[0], term, code: false))
-                    throw new Document.Problem("Select the entire number without a sign, decimals or units.", site);
                 return new SearchInput(term, site);
             }
 

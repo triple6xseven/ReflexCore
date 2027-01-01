@@ -102,6 +102,8 @@ Use separate Notepad windows. Put **12**, **24**, **36**, **35** on separate lin
 
 Open a blank **160 × 80** canvas and choose **Tasks → Paint… → Resize once**. Check **120 × 60** in Paint. Now demonstrate **150%** with **Read scale**. After **Ready**, click **OK** in Paint, check **180 × 90** and save the proposed rule. Use **Selected number** with **36** to verify the two-digit match on line 6. Select **35** and choose **Check again**. Confirm that there is no new approval and the old selection stays put. Undo the canvas changes.
 
+Repeat the lookup with a selection that includes exactly one trailing line break. When demonstrating in Paint, also leave the dialog open for more than 30 seconds. Confirm that the countdown continues from **Ready**, click **OK** before it runs out and verify both axes. With a saved operation, let a second observation expire. It must leave the dialog untouched and the previous operation available.
+
 ## Follow a pack count
 
 Use three separate Notepad windows. Put the following lines in the journal, history and guide respectively. Use plain text. Prepare four empty files in a folder with the names below.

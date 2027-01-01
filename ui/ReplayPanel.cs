@@ -217,7 +217,12 @@ public sealed partial class StudioWindow
             ReplayAppPosition.SelfTest();
             ReplayAppSurface.CheckTabOrder();
             if (ReplayAppRun.TeachingExpired(39000, 25000) || !ReplayAppRun.TeachingExpired(39000, 8000) ||
-                !ReplayAppRun.TeachingExpired(120001, 119000))
+                !ReplayAppRun.TeachingExpired(120001, 119000) ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.ReadScale, -1, true) != 30000 ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.ReadScale, 1100, false) != 91100 ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.ReadScale, 1100, true) != 96100 ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.Apply, 1100, true) != 30000 ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.PreviewScale, 1100, false) != 30000)
                 throw new InvalidOperationException("Replay lesson progress limits failed.");
             var desk = new ReplayDesk(shell);
             var sample = desk.library.Selected.Take = new ReplayTake { Width = 960, Height = 540 };

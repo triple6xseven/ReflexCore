@@ -346,6 +346,16 @@ try {
                 !(Invoke-ReplayMember $rule Same @($learned))) { throw "Different scale for $value%." }
         }
         $threeQuarters = $ratio.Invoke($null,@(75))
+        $number = $read.DeclaringType.GetMethod('SelectedNumber',$flags)
+        foreach ($ending in '',"`r","`n","`r`n") {
+            if ($number.Invoke($null,@("123456789$ending")) -cne '123456789') { throw 'Whole numeric line rejected.' }
+        }
+        foreach ($bad in '',"`n","35`r`n`r`n","15`n5","35 `r","`n35","035`r","35.5`n",'1234567890') {
+            if ($null -ne $number.Invoke($null,@($bad))) { throw 'Non-numeric or multiple lines accepted.' }
+        }
+        if ((Invoke-ReplayMember $threeQuarters FailureHint @('35')) -notlike '*multiple of 4 *' -or
+            (Invoke-ReplayMember $divide FailureHint @('7')) -notlike '*multiple of 2 *' -or
+            (Invoke-ReplayMember $minus FailureHint @('3')) -like '*multiple*') { throw 'Incorrect numeric guidance.' }
         if ($options.Invoke($null,@('12','9')).Length -ne 2 -or
             (Invoke-ReplayMember $threeQuarters get_Label) -cne '75%' -or
             !$scale.Invoke($null,@($first,$threeQuarters)).Equals([Drawing.Size]::new(240,135)) -or
