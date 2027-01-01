@@ -184,9 +184,9 @@ public sealed partial class StudioWindow
                 previewScale = desk.Button("Preview scale", () => RunApp(ReplayAppMode.PreviewScale));
                 previewScale.ToolTip = "Calculate both dimensions from the current canvas. Resize once changes Paint without saving.";
                 Space(appPane, Row(Detail("Teach"), teachMatch, teachField, readCalculation, readScale, previewScale, teachTabEdge, rememberPosition), 8);
-                forgetMatch = desk.Button("Forget match", () => ForgetMatch(false));
-                forgetField = desk.Button("Forget key", () => ForgetMatch(true));
-                forgetAnswer = desk.Button("Forget answer", () => ForgetMatch(false, true));
+                forgetMatch = desk.Button("Forget match", ForgetOrder);
+                forgetField = desk.Button("Forget key", () => ForgetMatch(Part.Key));
+                forgetAnswer = desk.Button("Forget answer", () => ForgetMatch(Part.Answer));
                 Space(appPane, matchRow = Row(matchDetail, forgetMatch, forgetField, forgetAnswer), 4);
 
                 var card = new StackPanel { Margin = new Thickness(14) };
@@ -318,22 +318,41 @@ public sealed partial class StudioWindow
                 catch (Exception) { matchChoice = null; }
             }
 
-            void ForgetMatch(bool field, bool answer = false)
+            enum Part { Match, Code, Key, Answer }
+
+            void ForgetOrder()
             {
-                if (!desk.CanSwitch || !appReady || matchChoice == null ||
-                    (answer ? matchChoice.Answer == ReplayAnswer.None :
-                     field ? matchChoice.Field == ReplayField.None : matchChoice.Last == null)) return;
+                if (matchChoice?.CodeLast == null) { ForgetMatch(Part.Match); return; }
+                if (matchChoice.Last == null) { ForgetMatch(Part.Code); return; }
+                var menu = ChoiceMenu(forgetMatch);
+                menu.Items.Add(WindowItem("Forget exact code order", () => ForgetMatch(Part.Code)));
+                menu.Items.Add(WindowItem("Forget general match order", () => ForgetMatch(Part.Match)));
+                ShowChoices(menu);
+            }
+
+            void ForgetMatch(Part part)
+            {
+                if (!desk.CanSwitch || !appReady || matchChoice == null) return;
                 ClearAppPreview();
                 try
                 {
-                    matchChoice = answer ? matchStore.ChangeAnswer(matchChoice, ReplayAnswer.None) :
-                        field ? matchStore.ChangeField(matchChoice, ReplayField.None) : matchStore.Change(matchChoice, null);
+                    matchChoice = part switch
+                    {
+                        Part.Answer => matchStore.ChangeAnswer(matchChoice, ReplayAnswer.None),
+                        Part.Key => matchStore.ChangeField(matchChoice, ReplayField.None),
+                        Part.Code => matchStore.ChangeCode(matchChoice, null),
+                        _ => matchStore.Change(matchChoice, null)
+                    };
                     layoutLesson = null;
                     guideRoles = null;
                     guideWindows = null;
-                    appStatus.Text = answer ? "Forgot the answer. The lookup is unchanged." :
-                        field ? "Forgot the key and its answer. Other search lessons are unchanged." :
-                            "Forgot the match preference. Search options are unchanged.";
+                    appStatus.Text = part switch
+                    {
+                        Part.Answer => "Forgot the answer. The lookup is unchanged.",
+                        Part.Key => "Forgot the key and its answer. Other search lessons are unchanged.",
+                        Part.Code => "Forgot exact code order. Other searches are unchanged.",
+                        _ => "Forgot the general match preference. Search options are unchanged."
+                    };
                 }
                 catch (Exception) { LoadMatch(); appStatus.Text = "Preference changed or unavailable. Refresh and try again."; }
                 RefreshApps();
@@ -480,17 +499,28 @@ public sealed partial class StudioWindow
                 return item;
             }
 
-            void WindowMenu(FrameworkElement button, VisionWindowSource[] windows, string empty,
-                Func<VisionWindowSource, string, MenuItem> create)
+            ContextMenu ChoiceMenu(FrameworkElement button)
             {
                 var menu = new ContextMenu { PlacementTarget = button,
                     Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
                 menu.Resources.MergedDictionaries.Add(desk.studio.Resources);
                 menu.SetResourceReference(StyleProperty, "HistoryMenu");
+                return menu;
+            }
+
+            void WindowMenu(FrameworkElement button, VisionWindowSource[] windows, string empty,
+                Func<VisionWindowSource, string, MenuItem> create)
+            {
+                var menu = ChoiceMenu(button);
                 var labels = new SearchLabels(windows);
                 foreach (var window in windows)
                     if (create(window, labels.Describe(window)) is MenuItem item) menu.Items.Add(item);
                 if (menu.Items.Count == 0) { appStatus.Text = empty; return; }
+                ShowChoices(menu);
+            }
+
+            void ShowChoices(ContextMenu menu)
+            {
                 inputMenu = menu;
                 menu.Closed += (_, _) => { if (inputMenu == menu) inputMenu = null; };
                 menu.IsOpen = true;
@@ -770,7 +800,9 @@ public sealed partial class StudioWindow
                 readCalculation.IsEnabled = selected && calculation != null;
                 ShowScales(selected);
                 teachMatch.Visibility = teachField.Visibility = calculator || PaintSelected ? Visibility.Collapsed : Visibility.Visible;
-                bool hasMatch = matchChoice?.Last != null, hasField = matchChoice != null && matchChoice.Field != ReplayField.None;
+                bool hasCode = matchChoice?.CodeLast != null;
+                bool hasMatch = matchChoice?.Last != null || hasCode, hasField = matchChoice != null && matchChoice.Field != ReplayField.None;
+                forgetMatch.Content = !hasCode ? "Forget match" : matchChoice.Last == null ? "Forget codes" : "Forget match…";
                 bool hasAnswer = hasField && matchChoice.Answer != ReplayAnswer.None;
                 forgetAnswer.IsEnabled = idle && appReady && hasAnswer;
                 forgetAnswer.Visibility = hasAnswer ? Visibility.Visible : Visibility.Collapsed;
@@ -779,7 +811,8 @@ public sealed partial class StudioWindow
                 forgetMatch.Visibility = hasMatch ? Visibility.Visible : Visibility.Collapsed;
                 forgetField.Visibility = hasField ? Visibility.Visible : Visibility.Collapsed;
                 matchRow.Visibility = hasMatch || hasField ? Visibility.Visible : Visibility.Collapsed;
-                matchDetail.Text = (hasMatch ? matchChoice.Description : "") +
+                matchDetail.Text = (matchChoice?.Last != null ? matchChoice.Description + (hasCode ? "  ·  " : "") : "") +
+                    (hasCode ? matchChoice.CodeDescription : "") +
                     (hasField ? (hasMatch ? "  ·  " : "") + $"Key · {matchChoice.Field}" : "") +
                     (hasField && matchChoice.Rules != ReplayLinkRule.None ? $" · {ReplayLink.Describe(matchChoice.Rules)}" : "") +
                     (hasAnswer ? $" · {matchChoice.Answer} record → answer" : "");
@@ -804,7 +837,7 @@ public sealed partial class StudioWindow
                 bool correct = document?.Correctable != null || recentLookup?.Correctable != null;
                 teachMatch.Content = correct ? "Correct match" : "Teach match";
                 teachMatch.ToolTip = correct ?
-                    "After Ready, drag over the other end of this search. This changes your first or last preference for future searches." :
+                    "After Ready, drag over the other end of this search. For a selected code, you can show the first or last complete, case-sensitive copy." :
                     "After Ready, drag over the first or last repeated word or standalone number. Only the direction is saved.";
                 bool canTeach = document?.CanTeachAnswer == true;
                 bool needsOrder = document?.NeedsOrder == true;
@@ -865,7 +898,7 @@ public sealed partial class StudioWindow
                     appPreview?.Plan?.FollowUp != null ? "Apply both" :
                     appPreview?.Restore != null ? "Undo move" :
                     appPreview?.Position?.Neighbor != null ? "Move once" : "Apply once";
-                appCounts.Text = searching ? (document?.Plan ?? recentLookup.Plan).Description :
+                appCounts.Text = searching ? document?.SearchDescription ?? recentLookup.SearchDescription ?? recentLookup.Plan.Description :
                     skill == null ? hasField ? "Open Tasks and choose File Explorer, Calculator or Selected text." :
                         hasMatch ? "Add Match case or Whole word with Teach one action." :
                         "No lessons yet. Teach one action to start." :
@@ -1119,11 +1152,12 @@ public sealed partial class StudioWindow
                             {
                                 if (run.CorrectingMatch && !run.DocumentPlan.ChoiceCurrent(desk.choiceFolder))
                                     return "The lesson changed. No correction saved.";
-                                matchChoice = matchStore.Change(run.DocumentPlan.Choice, run.Desired);
+                                matchChoice = run.TaughtCode ? matchStore.ChangeCode(run.DocumentPlan.Choice, run.Desired) :
+                                    matchStore.Change(run.DocumentPlan.Choice, run.Desired);
                                 if (run.CorrectingMatch)
                                 {
                                     ResumeLookup(run.RecheckLesson(matchChoice));
-                                    return $"Learned · {matchChoice.Description}. Change the input and use Check again.";
+                                    return $"Learned · {(run.TaughtCode ? matchChoice.CodeDescription : matchChoice.Description)}. Use Check again for a new preview.";
                                 }
                                 return $"Learned · {matchChoice.Description}. Try Show “RETRY” in Tasks. No text saved.";
                             }

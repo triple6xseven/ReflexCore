@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Exact identifier correction
+
+With the same generated [shipment list](../tests/replay_apps/README.md#correct-an-identifier), literal Last again offered the lowercase code on line 7. A single drag over **RX-913** on line 5 taught **Last exact code**. Replay then selected **RX-44** on line 8 and **RX-913** on line 5. Replacing both tabs rejected the old repeat. With a fresh pair of documents, **B-43** on the right of a Russian status was selected on line 4, skipping **B-430** and **B-43-1**.
+
+Switching focus before the next demonstration settled cancelled it. After choosing the windows again, a drag over the first **Q-75** changed code order to **First**. **B-43** then selected line 1. All four approved selections passed Replay verification and a separate Windows UI Automation readback. Forgetting code order preserved general Last. These are guided examples in Notepad. The learned rule resolves identifiers by spelling, boundaries and order. It does not interpret shipment status.
+
 ## Correcting a live match
 
 In the Windows [two-example exercise](../tests/replay_apps/README.md#correct-the-proposed-row) a drag over an unrelated repeated word failed. Selecting the last **36** instead of the proposed first taught **Last**. All three approved selections verified. Calculator **38** led to **19** on line 2, a Notepad selection of **72** to **36** on line 3, and a correction after verification to **36** on line 1. Changing the source before correction refused the lesson but hid **Check again**.

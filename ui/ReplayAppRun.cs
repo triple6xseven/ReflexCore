@@ -197,6 +197,7 @@ internal sealed class ReplayAppRun : IDisposable
     readonly ReplayAppPreview answerExample;
     internal ReplayAnswer TaughtAnswer { get; private set; }
     internal bool CorrectingMatch => Mode == ReplayAppMode.Teach && repeat?.Correctable != null;
+    internal bool TaughtCode => Learned && CorrectingMatch && firstDocument.TeachingCode;
     internal ReplayAppSurface.RepeatSearch RecheckLesson(ReplayMatchChoice saved) =>
         Learned && (answerExample != null || CorrectingMatch) ? firstDocument.RecheckLesson(saved) : null;
     internal ReplayAppSurface.RepeatSearch FollowLink(ReplayMatchChoice saved) =>
@@ -658,7 +659,7 @@ internal sealed class ReplayAppRun : IDisposable
                 firstDocument = null;
                 progressAt = now;
                 Status = answerExample != null ? "Ready · Drag over the answer beside the first or last copy of the key." :
-                    CorrectingMatch ? $"Ready · Drag over the {(textPlan.Last ? "first" : "last")} copy of this result." :
+                    CorrectingMatch ? document.CorrectionHint :
                     textPlan.Request.TeachLink ? "Ready · Drag over the reference code on the matching line." :
                     textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
                     "Ready · Drag over the first or last copy of a word or standalone number.";
@@ -670,10 +671,11 @@ internal sealed class ReplayAppRun : IDisposable
                 return End("Select one complete labelled reference, like the digits in Batch 123. No field saved.");
             if (answerExample != null && (document.Answer == ReplayAnswer.None || document.Answer != firstDocument.Answer))
                 return End("Select the entire value next to the key. Use two cells separated by |, a tab or a semicolon.");
-            if (!textPlan.TeachingField && answerExample == null && (document.Direction == null || firstDocument.Direction != document.Direction))
+            if (!textPlan.TeachingField && answerExample == null && (document.Direction == null ||
+                firstDocument.Direction != document.Direction || firstDocument.TeachingCode != document.TeachingCode))
             {
                 if (CorrectingMatch) NextSearch = repeat;
-                return End(CorrectingMatch ? "That selection is not the other end of this search. Nothing learned." :
+                return End(CorrectingMatch ? "Choose a different first or last match. Exact codes need two complete copies. Nothing learned." :
                     "Choose the first or last copy of a repeated word or standalone number.");
             }
             if (!firstDocument.Demonstrated(down, selectionEnd) || !document.Demonstrated(down, selectionEnd))

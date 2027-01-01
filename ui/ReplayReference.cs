@@ -32,6 +32,12 @@ internal static class ReplayReference
         (start == 0 || Delimiter(text[start - 1]) || text[start - 1] is ':' or '=' or '#' or '№') &&
         (end == text.Length || Delimiter(text[end]));
 
+    static bool IsCode(string value) => value?.Length is >= 1 and <= 32 &&
+        LetterOrDigit(value[0]) && LetterOrDigit(value[value.Length - 1]) && value.Any(Digit) &&
+        value.All(c => LetterOrDigit(c) || c is '-' or '_');
+
+    internal static bool MixedCode(string value) => IsCode(value) && value.Any(c => !Digit(c) && LetterOrDigit(c));
+
     internal static (string Line, int Start) Row(string text, int at)
     {
         if (at < 0 || at >= text.Length || text[at] is '\r' or '\n') return default;
@@ -50,10 +56,9 @@ internal static class ReplayReference
         if (i < row.Length && row[i] is '#' or '№') { i++; Spaces(); }
         int start = i;
         while (i < row.Length && !Delimiter(row[i])) i++;
-        if (i - start is < 1 or > 32 || !LetterOrDigit(row[start]) || !LetterOrDigit(row[i - 1])) return default;
+        if (i - start is < 1 or > 32) return default;
         string value = row.Substring(start, i - start);
-        if (!value.Any(Digit) || value.Any(c => !LetterOrDigit(c) && c is not ('-' or '_'))) return default;
-        return (start, value);
+        return IsCode(value) ? (start, value) : default;
     }
 
     internal static ReplayField Infer(string text, int start, int length)

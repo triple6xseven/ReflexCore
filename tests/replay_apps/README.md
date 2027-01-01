@@ -11,6 +11,24 @@ $scratch = Join-Path $env:TEMP ("ReplayApps-" + [guid]::NewGuid().ToString("N"))
 
 Use a new scratch path for each run. **Manual** opens the Apps panel and two sample notebooks in `showcase` mode. You supply the mouse input. Keep the selected window visible. **Esc** stops an attempt.
 
+## Correct an identifier
+
+In a clean **ManualWindows** run, select **RX-913** in one Notepad window. In the other, put these rows on separate lines.
+
+```text
+RX-913 | waiting
+RX-913-A | ignore
+RX-44 | in review
+Returned to stock
+RX-913 | shipped
+RX-9130 | ignore
+rx-913 | ignore
+RX-44 | picked up
+RX-44_B | ignore
+```
+
+In Tasks, ask **Find selection**. Choose the source and the second document. Use **Correct match** and drag over **RX-913** on line 5 after **Ready**. Wait for **Last exact code**. Change the source to **RX-44**. Use **Check again** and **Show match**. Expect line 8, with exactly two matches. A new pair of documents with the code on the right should work too. To reverse the order, demonstrate the first complete code after **Correct match**. Forgetting just this preference should leave an existing text order intact.
+
 ## Teach from two examples
 
 ### Correct the proposed row

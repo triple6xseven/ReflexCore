@@ -77,7 +77,8 @@ internal sealed class ReplayTextRequest
         from is Input.ExplorerNumber or Input.Calculator or Input.Selection
             ? new(teach ? Target.TeachLink : Target.Trace, null, from)
             : throw new ArgumentOutOfRangeException(nameof(from));
-    internal bool UsesChoice => TeachLink || Destination is Target.Teach or Target.Preferred or Target.TeachField or Target.Trace;
+    internal bool UsesChoice => TeachLink || Destination is Target.Teach or Target.Preferred or Target.TeachField or Target.Trace ||
+        Destination == Target.Count && From == Input.Selection;
 
     internal static bool Literal(string term) => term?.Length is >= 1 and <= 96 && term.Trim() == term &&
         !term.Any(c => c is '"' or '«' or '»' or '“' or '”' || char.IsControl(c) || char.IsSurrogate(c) ||
@@ -229,8 +230,20 @@ internal sealed partial class ReplayTextPlan
     internal (int Count, int Offset, int Line) LocateValue(string text, string term)
     {
         if (!ReplayTextRequest.Literal(term)) throw new ArgumentException("Expected a literal.");
-        return Search(text, term, Last);
+        return ExactOrder(term) is bool last ? Search(text, term, last, reference: true) : Search(text, term, Last);
     }
+
+    // Code order belongs to live identifiers. It never tightens a free text
+    // query, a calculation, a trace or an explicit option to ignore case.
+    internal bool CanCorrectCode(string term) => Request.From == ReplayTextRequest.Input.Selection &&
+        Request.Source != null && Request.Calculation == null && matchCase != false && whole != false &&
+        Request.Destination is ReplayTextRequest.Target.Preferred or ReplayTextRequest.Target.Count &&
+        ReplayReference.MixedCode(term);
+
+    internal bool? ExactOrder(string term) => Choice?.CodeLast != null && CanCorrectCode(term) ? Choice.CodeLast : null;
+
+    internal string DescribeValue(string term) => ExactOrder(term).HasValue ?
+        $"Exact code · Match case on · Complete field · Learned {(Choice.CodeLast.Value ? "last" : "first")}" : Description;
 
     // Infer only an unambiguous edge. The demonstrated word never becomes
     // the next query, and a single occurrence cannot teach a preference.
@@ -250,9 +263,30 @@ internal sealed partial class ReplayTextPlan
     internal bool? CorrectionOf(string text, string term, int start, int length)
     {
         if (Request.Destination != ReplayTextRequest.Target.Preferred || Request.Source == null ||
-            length != term.Length || start < 0 || start > text.Length - length) return null;
+            length != term.Length || start < 0 || start > text.Length - length || ExactOrder(term).HasValue) return null;
         var other = Search(text, term, !Last);
         return other.Count > 1 && other.Offset == start ? !Last : null;
+    }
+
+    // A middle literal can still be the first or last complete identifier.
+    // Require two distinct exact hits. An ordinary endpoint alone supplies
+    // no evidence for switching from text to codes.
+    internal bool? CodeCorrection(string text, string term, int start, int length)
+    {
+        if (Request.Destination != ReplayTextRequest.Target.Preferred || !CanCorrectCode(term) ||
+            length != term.Length || start < 0 || start > text.Length - length ||
+            !ReplayReference.Bounded(text, start, start + length) ||
+            string.CompareOrdinal(text, start, term, 0, length) != 0) return null;
+        if (Choice?.CodeLast is bool last)
+        {
+            var other = Search(text, term, !last, reference: true);
+            return other.Count > 1 && other.Offset == start ? !last : null;
+        }
+        if (Search(text, term, false).Offset == start || Search(text, term, true).Offset == start) return null;
+        var first = Search(text, term, false, reference: true);
+        if (first.Count < 2) return null;
+        if (first.Offset == start) return false;
+        return Search(text, term, true, reference: true).Offset == start ? true : null;
     }
 
     internal (int Count, int Offset, int Line) LocateReference(string text, string key) =>

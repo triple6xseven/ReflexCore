@@ -4,6 +4,8 @@
 
 ## Transferring a demonstrated Windows action
 
+**Distinguish a code from a fragment.** A correction can select an interior literal when it is the first or last of two or more complete, case-sensitive identifiers. [ReplayTextPlan](../ui/ReplayTextRequest.cs) uses the same boundaries as reference lookups. [Match memory](../ui/ReplayMatchChoice.cs) v4 adds a separate nullable direction to the encrypted file. The value of the code stays out of that file. Forgetting the direction restores the earlier schema appropriate to the remaining lessons. [New documents and a reversed preference](BENCHMARKS.md#exact-identifier-correction).
+
 **Correct a live match.** [ReplayDocument](../ui/ReplayDocument.cs) binds a correction to the same controls and temporary digests of the document and search value. [ReplayTextPlan](../ui/ReplayTextRequest.cs) resolves the other end with the original search options and numeric boundaries. A deliberate drag can update the existing direction preference. A changed input cancels the correction and leaves a new preview available for the rest of the original minute. [Windows observations](BENCHMARKS.md#correcting-a-live-match).
 
 **Continue in the same windows.** When a text editor supplied the answers, [NumberSites](../ui/ReplayNumberLesson.cs) carries the two checked controls into a one-minute lookup. **Check next** reads the live input, applies the approved rule and uses the demonstrated first or last match. Saving the operation grants no selection. Changing the tab invalidates the lookup. The saved rule contains no window handles or sample values.

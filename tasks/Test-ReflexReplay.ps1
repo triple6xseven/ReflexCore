@@ -468,6 +468,45 @@ try {
         $empty = Invoke-ReplayMember $pref Load
         $lastChoice = Invoke-ReplayMember $pref Change @($empty,$true)
         $reopen = New-ReplayObject ReplayMatchStore @($dir)
+        # A literal Last returns a lowercase decoy. A correction to an
+        # interior result teaches only the order among complete codes.
+        $codes = "RX-913 | waiting`nRX-913-A`nRX-913 | shipped`nRX-9130`nrx-913"
+        $lookup = Invoke-ReplayMember $selection Compose @((New-ReplayObject ReplayAppMemory))
+        $initial = Invoke-ReplayMember $lookup WithChoice @($lastChoice)
+        $at = $codes.IndexOf('RX-913 | shipped')
+        $wrong = Invoke-ReplayMember $initial LocateValue @($codes,'RX-913')
+        if ($wrong.Item1 -ne 5 -or $wrong.Item3 -ne 5 -or
+            $true -ne (Invoke-ReplayMember $initial CodeCorrection @($codes,'RX-913',$at,6)) -or
+            $null -ne (Invoke-ReplayMember $repeated CodeCorrection @($codes,'RX-913',$at,6))) {
+            throw 'Lost the exact identifier correction or overrode an explicit option.'
+        }
+        foreach ($skip in 0,$codes.IndexOf('RX-913-A'),$codes.IndexOf('RX-9130'),$codes.IndexOf('rx-913')) {
+            if ($null -ne (Invoke-ReplayMember $initial CodeCorrection @($codes,'RX-913',$skip,6))) {
+                throw 'Ordinary edge, partial code or wrong case taught a code lesson.'
+            }
+        }
+        foreach ($id in '9','abc','A-','1-3','AB/30','1.2','A 42',('A' * 32 + '1')) {
+            if (Invoke-ReplayMember $initial CanCorrectCode @($id)) { throw 'Unrelated search classified as an identifier.' }
+        }
+        $savedCode = Invoke-ReplayMember $pref ChangeCode @($lastChoice,$true)
+        $strict = Invoke-ReplayMember $lookup WithChoice @((Invoke-ReplayMember $reopen Load))
+        $otherCodes = "AB_7`nAB_7-X`ncode=#AB_7 | sent`nAB_70`nab_7"
+        $actual = Invoke-ReplayMember $strict LocateValue @($otherCodes,'AB_7')
+        if ($actual.Item1 -ne 2 -or $actual.Item3 -ne 3 -or
+            $false -ne (Invoke-ReplayMember $strict CodeCorrection @($otherCodes,'AB_7',0,4)) -or
+            $null -ne (Invoke-ReplayMember $strict CorrectionOf @($otherCodes,'AB_7',0,4)) -or
+            (Invoke-ReplayMember $strict LocateValue @('RX-913-A rx-913','RX-913')).Item1 -ne 0 -or
+            (Invoke-ReplayMember $strict LocateValue @('task TASK','task')).Item2 -ne 5 -or
+            (Invoke-ReplayMember $initial ChoiceCurrent @($dir))) { throw 'A code correction leaked, went stale or matched a decoy.' }
+        $firstCode = Invoke-ReplayMember $pref ChangeCode @($savedCode,$false)
+        $strict = Invoke-ReplayMember $lookup WithChoice @($firstCode)
+        if ((Invoke-ReplayMember $strict LocateValue @($codes,'RX-913')).Item3 -ne 1 -or !$firstCode.Last) {
+            throw 'Reversing code order changed the general direction.'
+        }
+        $lastChoice = $pref.GetType().GetMethod('ChangeCode',$flags).Invoke($pref,@($firstCode.PSObject.BaseObject,$null))
+        if ($null -ne $lastChoice.CodeLast -or !$lastChoice.Last -or $lastChoice.Version -ne 1) {
+            throw 'Forgetting code order did not restore the original format.'
+        }
         $lastPlan = Invoke-ReplayMember $auto WithChoice @((Invoke-ReplayMember $reopen Load))
         Check-Match $lastPlan $text 3 ($text.LastIndexOf('Retry')) 4
         $display = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+SearchInput',$true).GetMethod('DisplayNumber',$flags)

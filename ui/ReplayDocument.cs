@@ -29,6 +29,8 @@ internal sealed partial class ReplayAppSurface
         internal readonly ReplayTextPlan Plan;
         internal readonly bool Selected, Visible;
         internal readonly bool? Direction;
+        internal readonly bool TeachingCode;
+        internal string SearchDescription => Plan.DescribeValue(input.Value);
         internal readonly ReplayField Field;
         internal readonly ReplayLinkRule Rules;
         internal readonly ReplayAnswer Answer;
@@ -54,7 +56,10 @@ internal sealed partial class ReplayAppSurface
             NeedsOrder ? $"{count} records · which answer?" :
             count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
             (Plan.Answer == ReplayAnswer.None ? "" : "Answer · ") +
-            $"{(Plan.DestinationLast ? "Last" : "First")} of {count} · line {line}";
+            $"{((Plan.ExactOrder(input.Value) ?? Plan.DestinationLast) ? "Last" : "First")} of {count} · line {line}";
+        internal string CorrectionHint => Plan.CanCorrectCode(input.Value) ?
+            "Ready · Drag over the first or last complete code you wanted." :
+            $"Ready · Drag over the {(Plan.Last ? "first" : "last")} copy of this result.";
         internal string Route => input.Route(Plan);
         internal RepeatSearch Repeat(System.Diagnostics.Stopwatch started = null) => Plan.Request.Source == null ? null :
             new RepeatSearch(Plan, input, destination, Summary, count > 0 && !NeedsOrder, started, savedGuide, LinkLine, Correctable);
@@ -62,12 +67,12 @@ internal sealed partial class ReplayAppSurface
             input.Source == null ? null : new RepeatSearch(Plan.Follow(journal, saved), input.Source, destination);
         internal RepeatSearch RecheckLesson(ReplayMatchChoice saved) =>
             input.Source == null ? null : new RepeatSearch(Plan.WithChoice(saved), input, destination,
-                Plan.Request.Trace ? "Answer learned" : saved.Description, true,
+                Plan.Request.Trace ? "Answer learned" : TeachingCode ? saved.CodeDescription : saved.Description, true,
                 savedGuide: savedGuide);
         internal string PreviewText => input.OrderPending ?
             "Several records. Choose Review history to teach the order and return to this guide. Nothing selected." : NeedsOrder ?
             "Your example had one record. Choose Teach order to show the answer beside the first or last key. Nothing selected." :
-            (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {Plan.Description}. " +
+            (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {SearchDescription}. " +
             (CanShow ? $"{RevealLabel} selects text without editing." : !Plan.CountOnly && count != 0 ? "Already selected." : "Read only.");
 
         internal sealed class Problem : InvalidOperationException
@@ -184,7 +189,15 @@ internal sealed partial class ReplayAppSurface
                 throw new Problem("The selection changed. Preview again.");
             if (plan.Teaching || teachingAnswer || correction != null)
             {
-                if (correction != null) Direction = plan.CorrectionOf(value, input.Value, selectionStart, selectionLength);
+                if (correction != null)
+                {
+                    Direction = plan.CorrectionOf(value, input.Value, selectionStart, selectionLength);
+                    if (Direction == null)
+                    {
+                        Direction = plan.CodeCorrection(value, input.Value, selectionStart, selectionLength);
+                        TeachingCode = Direction.HasValue;
+                    }
+                }
                 else if (teachingAnswer) Answer = plan.AnswerOf(value, input.Value, selectionStart, selectionLength);
                 else if (plan.TeachingField)
                 {

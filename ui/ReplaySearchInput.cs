@@ -52,6 +52,7 @@ internal sealed partial class ReplayAppSurface
             (Plan.Request.Calculation != null || Index != null && Plan.Request.Trace);
         internal readonly bool CanUseAnswer, OrderPending, CanCompare, FromExamples;
         internal readonly Document.Match Correctable;
+        internal readonly string SearchDescription;
         internal readonly int LinkLine;
 
         internal RepeatSearch(ReplayTextPlan plan, SearchInput input, SearchSite destination, string summary,
@@ -68,6 +69,7 @@ internal sealed partial class ReplayAppSurface
             SavedGuide = savedGuide;
             OrderPending = input.OrderPending;
             Correctable = correctable;
+            SearchDescription = plan.DescribeValue(input.Value);
             CanUseAnswer = found && plan.CanUseAnswer;
             LinkLine = found ? linkLine : 0;
             CanCompare = found && !plan.CountOnly && Source != null && Destination != null;
