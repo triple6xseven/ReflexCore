@@ -326,6 +326,11 @@ try {
         }
         $minus = $read.Invoke($null,@('7 - 4 =','3'))
         $paint = $studio.GetType('ReflexCore.Studio.ReplayAppSurface+PaintScale',$true)
+        $appPrompt = $studio.GetType('ReflexCore.Studio.StudioWindow+ReplayDesk',$true).GetMethod('AppRequest',$flags)
+        foreach ($sample in @('  Size from text  ','SizeFromText'),@('Resize Paint from selection','SizeFromText'),
+            @('Next size','NextSize'),@('Next size and save','None'),@('Size from text 200x100','None')) {
+            if ([string]$appPrompt.Invoke($null,@($sample[0])) -cne $sample[1]) { throw 'Incorrect Paint request route.' }
+        }
         $canvas = $paint.GetMethod('Parse',$flags)
         $scale = $paint.GetMethod('Scale',$flags)
         $ratio = $studio.GetType('ReflexCore.Studio.ReplayCalculation',$true).GetMethod('FromPercent',$flags)

@@ -13,6 +13,7 @@ internal sealed partial class ReplayTarget
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, int relation);
 
     internal static bool IsAppFrame(VisionWindowSource frame) => ClassName(frame.Window) == "ApplicationFrameWindow";
 
@@ -76,6 +77,30 @@ internal sealed partial class ReplayTarget
         if (group.Length < 2) return null;
         var frames = Frames(group);
         return frames == null ? null : Labels(frames);
+    }
+
+    // Identically placed editors can share a process and dimensions. Show
+    // the stack at picker creation only. Stacking must never assign a role
+    // in a later task. Give up on a changing or incomplete snapshot.
+    internal static string[] EditorStack(VisionWindowSource[] group)
+    {
+        if (group.Length < 2 || !group.All(IsEditor)) return null;
+        var labels = new string[group.Length];
+        int next = 0;
+        var current = GetWindow(group[0].Window, 0 /* GW_HWNDFIRST */);
+        for (int count = 0; count < 512 && current != IntPtr.Zero; ++count)
+        {
+            int index = Array.FindIndex(group, w => w.Window == current);
+            if (index >= 0)
+            {
+                if (labels[index] != null || !WindowPresent(group[index])) return null;
+                labels[index] = next == 0 ? "Front" : next == group.Length - 1 ? "Back" :
+                    group.Length == 3 ? "Middle" : $"{next + 1} of {group.Length} from front";
+                if (++next == group.Length) return labels;
+            }
+            current = GetWindow(current, 2 /* GW_HWNDNEXT */);
+        }
+        return null;
     }
 
     static System.Drawing.Rectangle[] Frames(VisionWindowSource[] group)

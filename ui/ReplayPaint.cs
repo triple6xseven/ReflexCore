@@ -97,13 +97,13 @@ internal sealed partial class ReplayAppSurface
         internal string Goal => $"{result.Width} × {result.Height} px";
         internal string Summary => $"{original.Width} × {original.Height} → {Goal}  ·  {Rule.ScalePercent}%";
 
-        PaintScale(View view, ReplayCalculation rule, VisionWindowSource editor = null)
+        PaintScale(View view, ReplayCalculation rule, VisionWindowSource editor = null, SearchSite previous = null)
         {
             Basis = rule;
             original = view.Size;
-            if (editor != null)
+            if (editor != null || previous != null)
             {
-                var size = ReadRequest(editor, null, out request);
+                var size = ReadRequest(editor ?? previous.Window, previous, out request);
                 if (size == original) throw new Problem("Paint already matches the selected size. No resize needed.");
                 rule = Fit(original, size) ??
                     throw new Problem("Both sides must use the same whole percentage from 10% to 800%. Check the aspect ratio and pixel sizes.");
@@ -297,6 +297,7 @@ internal sealed partial class ReplayAppSurface
             readonly ReplayCalculation saved;
             readonly PaintScale approved;
             readonly VisionWindowSource editor;
+            readonly SearchSite previous;
             PaintScale plan;
             int[] dialog;
             IntPtr modal;
@@ -308,8 +309,10 @@ internal sealed partial class ReplayAppSurface
             internal PaintScale Preview { get; private set; }
             internal bool Verified { get; private set; }
 
-            internal Session(ReplayCalculation saved, PaintScale approved, VisionWindowSource editor)
-            { this.saved = saved; this.approved = approved; this.editor = editor; }
+            internal SearchSite VerifiedEditor => Verified ? plan.request : null;
+
+            internal Session(ReplayCalculation saved, PaintScale approved, VisionWindowSource editor, SearchSite previous)
+            { this.saved = saved; this.approved = approved; this.editor = editor; this.previous = previous; }
 
             internal bool Read(VisionWindowSource source)
             {
@@ -346,7 +349,7 @@ internal sealed partial class ReplayAppSurface
                     else
                     {
                         if (view.Dialog != null) throw new Problem("Close the Paint dialog first, then preview the whole canvas.");
-                        plan = new PaintScale(view, saved, editor);
+                        plan = new PaintScale(view, saved, editor, previous);
                         Status = "Checking the canvas dimensions again…";
                     }
                     return false;
@@ -378,7 +381,11 @@ internal sealed partial class ReplayAppSurface
                     if (!confirming) { confirming = true; return false; }
                     if (Applying)
                     {
-                        plan.CheckRequest();
+                        try { plan.CheckRequest(); }
+                        catch (Problem)
+                        {
+                            throw new Problem($"Paint reached {plan.Goal}, but the size request could not be confirmed. Check the canvas. No scale offered.");
+                        }
                         Verified = true;
                         Status = "Verified · " + plan.Summary + ". Canvas size checked twice. File not saved.";
                         if (plan.FromSelection && plan.Rule.ScalePercent != plan.Basis.ScalePercent)

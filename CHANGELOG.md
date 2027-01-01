@@ -1,5 +1,7 @@
 ## Unreleased
 
+- In Replay **Tasks**, request **Size from text** or **Размер из текста**. After a successful resize, **Next size** checks a fresh selection in the same editor tab and previews it in Paint. Front and back labels help distinguish stacked Notepad windows.
+
 - **[Size from text](docs/REFLEXREPLAY.md#resize-from-selected-text)** reads a pixel size selected in an editor, calculates a proportional resize for the current Paint canvas and checks the result twice. Choose whether to keep the percentage for future tasks.
 
 - Replay gives you 90 seconds to confirm a demonstrated resize in Paint, starting at **Ready**. Numeric lessons accept a selected line ending. If a number needs rounding, Replay suggests which multiples to use instead.

@@ -22,10 +22,13 @@ public sealed partial class StudioWindow
         bool DoingTask => taskJob != null;
         bool CanSwitch => !Busy && !DoingTask && !choosingOutput && fileJob == null && !disposed;
 
-        enum AppPrompt { None, Open, Suggest, Document }
+        enum AppPrompt { None, Open, Suggest, Document, SizeFromText, NextSize }
         static AppPrompt AppRequest(string text) => text?.Trim().ToLowerInvariant() switch
         {
             "app skills" or "навыки программ" or "навыки приложений" => AppPrompt.Open,
+            "size from text" or "resize from text" or "resize paint from selection" or
+                "размер из текста" or "подгони размер в paint" => AppPrompt.SizeFromText,
+            "next size" or "следующий размер" => AppPrompt.NextSize,
             "suggest an app skill" or "do what i showed you" or "подбери навык" or
                 "сделай как я показывал" or "сделай как я показывала" => AppPrompt.Suggest,
             _ => ReplayTextRequest.Parse(text) != null ? AppPrompt.Document : AppPrompt.None
@@ -48,7 +51,9 @@ public sealed partial class StudioWindow
             {
                 if (!CanSwitch) { studio.ShowLimitNotice("Finish the current Replay action first."); return true; }
                 Show();
-                taskPanel?.OpenAppList(prompt != AppPrompt.Open,
+                if (prompt is AppPrompt.SizeFromText or AppPrompt.NextSize)
+                    taskPanel?.OpenSizeRequest(prompt == AppPrompt.NextSize);
+                else taskPanel?.OpenAppList(prompt != AppPrompt.Open,
                     prompt == AppPrompt.Document ? ReplayTextRequest.Parse(text) : null);
                 return true;
             }
@@ -151,7 +156,7 @@ public sealed partial class StudioWindow
                 ask.MaxLines = 3;
                 ask.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 Space(inputs, Row(ask, preview), 8);
-                ask.ToolTip = "Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Find calculator result   ·   Найди выделенное   ·   Find file code   ·   Статус файла   ·   Покажу связь с калькулятором   ·   Свяжи номер из Проводника   ·   Copy .ipa from Downloads to Desktop";
+                ask.ToolTip = "Size from text   ·   Размер из текста   ·   Suggest an app skill   ·   Подбери навык   ·   Show last “RETRY”   ·   Посчитай «ошибка»   ·   Find calculator result   ·   Найди выделенное   ·   Find file code   ·   Статус файла   ·   Покажу связь с калькулятором   ·   Свяжи номер из Проводника   ·   Copy .ipa from Downloads to Desktop";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
                 ask.TextChanged += (_, _) =>
                 {
@@ -178,6 +183,10 @@ public sealed partial class StudioWindow
                 var openTask = desk.Button("Open task…", () => OpenTaskFile(null));
                 openTask.ToolTip = "Review a task saved as a .txt file. You can also drop the file on the task box.";
                 examples.Children.Add(openTask);
+                nextSize = desk.Button("Next size", () => OpenSizeRequest(true));
+                nextSize.ToolTip = "Read a new size from the last verified editor tab and preview it in the same Paint window.";
+                nextSize.Visibility = Visibility.Collapsed;
+                examples.Children.Add(nextSize);
                 AcceptDrop(ask, OpenTaskFile, "Drop one ReflexReplay .txt task here.");
                 useNearby = desk.Button("Use task folder", UseNearby);
                 examples.Children.Add(useNearby);

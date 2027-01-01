@@ -1,3 +1,4 @@
+using ReflexCore.Vision;
 using System;
 using System.Linq;
 using System.Windows;
@@ -15,7 +16,11 @@ public sealed partial class StudioWindow
             ReplayCalculationStore calculationStore;
             readonly TextBlock calculationHint = Detail("");
             readonly DockPanel calculationSources;
-            Button readCalculation, readScale, previewScale, sizeFromText, paintTask, teachNumbers;
+            Button readCalculation, readScale, previewScale, sizeFromText, paintTask, teachNumbers, nextSize;
+            // These live only in this panel. No dimensions, labels from the
+            // document, formula or approval are carried to the next request.
+            VisionWindowSource sizePaint;
+            ReplayAppSurface.SearchSite sizeEditor;
             readonly TextBlock teachHint = Detail("");
             const string GeneralTeaching = "Wait for Ready. Click a search option, switch tabs or scroll to an edge. For two steps, start with a search option or open Settings.";
             bool PaintSelected => SelectedApp?.Label.StartsWith("mspaint ", StringComparison.OrdinalIgnoreCase) == true;
@@ -62,6 +67,43 @@ public sealed partial class StudioWindow
                     {
                         if (paint.SameWindow(SelectedApp)) RunApp(ReplayAppMode.PreviewScale, inputWindow: editor);
                     }) : null);
+            }
+
+            internal void OpenSizeRequest(bool repeat)
+            {
+                if (!desk.CanSwitch) return;
+                OpenApps();
+                if (!appReady || !InApps) return;
+                if (calculation == null) { appStatus.Text = "Could not read the saved operation."; return; }
+                var windows = appWindow.Items.Cast<VisionWindowSource>().ToArray();
+                var canvases = windows.Where(w => w.Label.StartsWith("mspaint ", StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (repeat)
+                {
+                    var paint = sizePaint == null ? null : canvases.FirstOrDefault(w => w.SameWindow(sizePaint));
+                    if (paint == null || sizeEditor == null || !windows.Any(sizeEditor.In))
+                    {
+                        sizeEditor = null;
+                        sizePaint = null;
+                        appStatus.Text = "No verified pair of windows here. Choose Paint and use Size from text.";
+                        return;
+                    }
+                    appWindow.SelectedItem = paint;
+                    if (paint.SameWindow(SelectedApp)) RunApp(ReplayAppMode.PreviewScale, previousSize: sizeEditor);
+                    return;
+                }
+
+                void ChooseEditor(VisionWindowSource paint)
+                {
+                    appWindow.SelectedItem = paint;
+                    // Finish any open picker and let the Paint controls appear.
+                    sizeFromText.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
+                    {
+                        if (desk.panel?.IsActive == true && paint.SameWindow(SelectedApp)) PickSizeSource();
+                    }));
+                }
+                if (canvases.Length == 1) ChooseEditor(canvases[0]);
+                else WindowMenu(appWindow, canvases, "Open a canvas in Windows Paint and request Size from text again.",
+                    (paint, label) => WindowItem(label, () => ChooseEditor(paint)));
             }
 
             void PickPaint()
@@ -141,7 +183,12 @@ public sealed partial class StudioWindow
                 var forget = desk.Button("Forget operation", () =>
                 {
                     if (!desk.CanSwitch || calculation?.Saved != true) return;
-                    try { calculation = calculationStore.Replace(calculation, null); }
+                    try
+                    {
+                        calculation = calculationStore.Replace(calculation, null);
+                        sizeEditor = null;
+                        sizePaint = null;
+                    }
                     catch (Exception) { LoadCalculation(); desk.Say("The operation changed or could not be cleared."); }
                     ShowCalculation();
                 });
@@ -155,6 +202,7 @@ public sealed partial class StudioWindow
 
             void ShowCalculation()
             {
+                nextSize.Visibility = sizeEditor != null ? Visibility.Visible : Visibility.Collapsed;
                 bool active = calculation?.Saved == true;
                 calculationHint.Text = active ? $"Apply {calculation.Label} to" : "";
                 paintTask.Visibility = calculation?.ScalePercent > 0 ? Visibility.Visible : Visibility.Collapsed;

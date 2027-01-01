@@ -387,7 +387,7 @@ public sealed partial class StudioWindow
                     foreach (var group in windows.GroupBy(w => w.Pid))
                     {
                         var items = group.ToArray();
-                        var positions = ReplayTarget.WindowHints(items);
+                        var positions = ReplayTarget.WindowHints(items) ?? ReplayTarget.EditorStack(items);
                         if (positions == null) continue;
                         for (int i = 0; i < items.Length; i++) hints.Add(items[i], positions[i]);
                     }
@@ -1031,7 +1031,8 @@ public sealed partial class StudioWindow
             }
 
             void RunApp(ReplayAppMode mode, ReplayTextRequest text = null, ReplayAppSurface.RepeatSearch repeat = null,
-                VisionWindowSource avoid = null, bool showBeside = false, VisionWindowSource inputWindow = null)
+                VisionWindowSource avoid = null, bool showBeside = false, VisionWindowSource inputWindow = null,
+                ReplayAppSurface.SearchSite previousSize = null)
             {
                 if (!desk.CanSwitch || !InApps || !appReady || SelectedApp == null) return;
                 var skill = SelectedSkill;
@@ -1057,7 +1058,8 @@ public sealed partial class StudioWindow
                     if (mode != ReplayAppMode.ReadScale)
                     {
                         scale = mode == ReplayAppMode.Apply ? preview.Paint.Basis : calculation;
-                        if (scale == null || mode == ReplayAppMode.PreviewScale && inputWindow == null && scale.ScalePercent == 0) return;
+                        if (scale == null || mode == ReplayAppMode.PreviewScale && inputWindow == null &&
+                            previousSize == null && scale.ScalePercent == 0) return;
                         try
                         {
                             if (!scale.Same(new ReplayCalculationStore(desk.choiceFolder).Load()) ||
@@ -1123,7 +1125,7 @@ public sealed partial class StudioWindow
                 }
                 desk.appRun = new ReplayAppRun(mode, SelectedApp, skill, preview, desk.choiceFolder, examples, memory,
                     mode == ReplayAppMode.Preview && skill?.CanSuggest == true && skill.Revision == suggestedRevision, start, recheck,
-                    textPlan, repeat, avoid, showBeside, scale, inputWindow);
+                    textPlan, repeat, avoid, showBeside, scale, inputWindow, previousSize);
                 ResumeLookup(lookup);
                 desk.Begin(AppTransfer, SelectedApp);
                 if (!desk.Busy) desk.ReleaseApp();
@@ -1143,6 +1145,11 @@ public sealed partial class StudioWindow
             {
                 if (run.Resizing)
                 {
+                    if (run.VerifiedSizeEditor is { } editor)
+                    {
+                        sizeEditor = editor;
+                        sizePaint = run.Source;
+                    }
                     OfferAppPreview(run.Preview);
                     return run.Status;
                 }

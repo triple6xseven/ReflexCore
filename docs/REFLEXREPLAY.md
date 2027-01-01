@@ -119,11 +119,15 @@ If **New source…** sees part of a number, a missing selection or a file name w
 
 ### Resize from selected text
 
-1. Select **324 × 162 px** in Notepad. In Replay, choose **Apps → mspaint → Size from text…** and pick that editor. Start with an unselected, disposable **270 × 135** canvas in Windows Paint.
+1. Select **324 × 162 px** in Notepad. In **Tasks**, enter **Size from text** or **Размер из текста**. Choose the Paint window if several are open, then pick the editor. You can also use **Apps → mspaint → Size from text…**. Start with a blank **270 × 135** canvas and no selected region in Windows Paint.
 2. Check the preview of **120%**. **Resize once** changes the whole open image. Replay checks that the same editor tab still supplies the requested size before operating Paint. It reads the new canvas size twice and never saves the image.
 3. Optionally choose **Save 120%**. This replaces the previous calculation. Select **35** in another editor and use **Tasks → Selected number** to find **42** among **420**, **42.5** and **42**. Use **Undo** in Paint to revert the canvas.
 
 Use an exact width and height in pixels. A line ending with **324x162** works too. Include the unit when selecting a size with **px** or **пикс.**. The requested dimensions must use one whole percentage on both axes. **324 × 161** would distort this example and **320 × 160** would require a fractional percentage. Neither offers a resize.
+
+After a verified change, select another size in the same document. Choose **Tasks → Next size** or enter **Следующий размер**. Replay checks that the original editor tab and Paint window are still present, reads the current dimensions and offers a new preview. Each change needs its own **Resize once**. Closing Replay clears the pair. **Forget operation** also clears it when deleting a saved calculation.
+
+If identical Notepad windows overlap, the picker may label them **Front**, **Middle** and **Back**. This describes their stacking when the list opened. Bring your editor to the front before starting the task.
 
 ### Reuse a scale in Paint
 

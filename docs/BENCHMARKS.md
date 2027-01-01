@@ -2,6 +2,8 @@
 
 ## Resize from selected text
 
+In a second session, **Размер из текста** led to a preview from **162х81** with a Cyrillic separator. Three stacked Notepad windows had the same dimensions and process ID. The picker distinguished them by stacking order. Paint went from **324 × 162** to **162 × 81**. A tab change blocked **Next size**. Restoring the tab and selecting the original size produced a fresh **200%** preview without another window choice. An independent status bar read confirmed **324 × 162** after approval. Declining to save the new scale preserved **÷ 2**. A repeated request for the current size offered no change, and forgetting the operation cleared the window pair.
+
 In [one supervised Windows exercise](../tests/replay_apps/README.md#resize-from-selected-text), a blank **270 × 135** Paint canvas stayed unchanged after two checks. A **324 × 161** request had incompatible proportions. Changing the selected size after a **324 × 162** preview invalidated that approval. A fresh request for **324 × 162 px** produced **120%**. After approval, Replay verified the canvas twice. An independent UI Automation read confirmed the Paint status bar.
 
 Saving the rule and supplying **35** in another Notepad window selected **42** on line 7, skipping **420** and **42.5**. The independent read confirmed two selected characters. This exercise checks explicit dimension transfer and exact arithmetic on one machine. It does not measure image quality or training of model weights. No image was saved.
