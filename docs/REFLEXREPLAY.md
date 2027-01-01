@@ -22,6 +22,14 @@ For text, select a short visible phrase in another editor, ask **Find selection*
 
 If the value changes before approval, Replay discards the old selection request. When both windows and the destination text still match, it can offer a fresh preview. Review the new line before choosing **Show match**. Changing the source tab or editing the destination requires starting again.
 
+### Follow a reference across documents
+
+Suppose one journal lists payments with batch numbers and another lists shipments by batch. In **Apps**, choose a journal and click **Teach key**. After **Ready**, drag across just the number in a line such as **Batch 5217**. Replay remembers the Batch field. You can show a different field later or click **Forget key**. This leaves your first or last match preference intact.
+
+Ask **Trace calculator result** or **Свяжи результат калькулятора**. Choose the payment journal, then the shipment log in another editor window. Replay reads the amount in Calculator, uses your search options to find a payment, takes the batch code from that line and looks for the exact code in the shipment log. It shows the two line numbers. **Show match** selects only the final code. You can also start with **Trace “paid”** or **Проследи выделенное**.
+
+The draft recognises ID, Order, Ticket, Batch, Invoice and Build with common Russian equivalents. Codes have 1–32 ASCII letters, digits, hyphens or underscores, contain a digit and start and end with a letter or digit. Put references on one line of up to 1,024 characters. Separate fields with spaces, tabs, pipes or semicolons. Missing or repeated labels stop the lookup. The final code is case sensitive. [Try the three-window exercise](../tests/replay_apps/README.md#trace-a-reference).
+
 ## Teach an action in one app and use it in another
 
 **Windows draft.** In **ReflexReplay → Apps**, show Replay what you want to change in a window. For example, two editors can both search for whole words even if the option is in a different place and uses another language. [Try two sample notebooks](../tests/replay_apps/README.md) with local test data.

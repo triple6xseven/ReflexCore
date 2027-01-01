@@ -9,18 +9,24 @@ namespace ReflexCore.Studio;
 // belongs in the lesson store. Only filters and match direction transfer.
 internal sealed class ReplayTextRequest
 {
-    internal enum Target { Count, First, Last, Preferred, Teach }
+    internal enum Target { Count, First, Last, Preferred, Teach, TeachField, Trace }
     internal enum Input { Literal, Calculator, Selection }
     internal readonly Target Destination;
     internal readonly Input From;
-    internal readonly VisionWindowSource Source;
+    internal readonly VisionWindowSource Source, Through;
     internal readonly string Term;
 
-    ReplayTextRequest(Target destination, string term, Input from = Input.Literal, VisionWindowSource source = null)
-    { Destination = destination; Term = term; From = from; Source = source; }
-    internal ReplayTextRequest Bind(VisionWindowSource source) => new(Destination, Term, From, source);
+    ReplayTextRequest(Target destination, string term, Input from = Input.Literal, VisionWindowSource source = null,
+        VisionWindowSource through = null)
+    { Destination = destination; Term = term; From = from; Source = source; Through = through; }
+    internal bool Trace => Destination == Target.Trace;
+    internal bool NeedsSource => From != Input.Literal && Source == null;
+    internal bool NeedsIndex => Trace && Through == null;
+    internal ReplayTextRequest Bind(VisionWindowSource picked) => NeedsSource ? new(Destination, Term, From, picked) :
+        NeedsIndex ? new(Destination, Term, From, Source, picked) : throw new InvalidOperationException();
     internal static ReplayTextRequest Demonstration => new(Target.Teach, null);
-    internal bool UsesChoice => Destination is Target.Teach or Target.Preferred;
+    internal static ReplayTextRequest FieldExample => new(Target.TeachField, null);
+    internal bool UsesChoice => Destination is Target.Teach or Target.Preferred or Target.TeachField or Target.Trace;
 
     internal static bool Literal(string term) => term?.Length is >= 1 and <= 96 && term.Trim() == term &&
         !term.Any(c => c is '"' or '«' or '»' or '“' or '”' || char.IsControl(c) || char.IsSurrogate(c) ||
@@ -32,6 +38,10 @@ internal sealed class ReplayTextRequest
         text = text.Trim();
         var link = text.ToLowerInvariant() switch
         {
+            "trace calculator result" or "проследи результат калькулятора" or "свяжи результат калькулятора" =>
+                new ReplayTextRequest(Target.Trace, null, Input.Calculator),
+            "trace selection" or "проследи выделенное" or "свяжи выделенное" =>
+                new ReplayTextRequest(Target.Trace, null, Input.Selection),
             "find calculator result" or "find the calculator result" or "найди результат калькулятора" =>
                 new ReplayTextRequest(Target.Preferred, null, Input.Calculator),
             "count calculator result" or "посчитай совпадения результата калькулятора" =>
@@ -49,6 +59,7 @@ internal sealed class ReplayTextRequest
         Target? goal = text.Substring(0, open - 1).ToLowerInvariant() switch
         {
             "count" or "count matches" or "посчитай" or "сколько раз" => Target.Count,
+            "trace" or "свяжи" or "проследи" => Target.Trace,
             "show" or "find" or "покажи" or "найди" => Target.Preferred,
             "show first" or "find first" or "покажи первое" or "найди первое" => Target.First,
             "show last" or "find last" or "покажи последнее" or "найди последнее" => Target.Last,
@@ -91,10 +102,11 @@ internal sealed class ReplayTextPlan
     readonly bool? matchCase, whole;
     readonly long[] evidence;
     internal readonly ReplayMatchChoice Choice;
-    internal bool Teaching => Request.Destination == ReplayTextRequest.Target.Teach;
+    internal bool TeachingField => Request.Destination == ReplayTextRequest.Target.TeachField;
+    internal bool Teaching => TeachingField || Request.Destination == ReplayTextRequest.Target.Teach;
     internal bool CountOnly => Request.Destination == ReplayTextRequest.Target.Count;
     internal bool Last => Request.Destination == ReplayTextRequest.Target.Last ||
-        Request.Destination == ReplayTextRequest.Target.Preferred && Choice?.Last == true;
+        (Request.Destination == ReplayTextRequest.Target.Preferred || Request.Trace) && Choice?.Last == true;
 
     internal ReplayTextPlan(ReplayTextRequest request, bool? matchCase, bool? whole, long[] evidence, ReplayMatchChoice choice = null)
     { Request = request; this.matchCase = matchCase; this.whole = whole; this.evidence = evidence; Choice = choice; }
@@ -136,16 +148,20 @@ internal sealed class ReplayTextPlan
         return Search(text, term, true).Offset == start ? true : null;
     }
 
-    (int Count, int Offset, int Line) Search(string text, string term, bool last)
+    internal (int Count, int Offset, int Line) LocateReference(string text, string key) =>
+        Search(text, key, Last, true);
+
+    (int Count, int Offset, int Line) Search(string text, string term, bool last, bool reference = false)
     {
         int count = 0, offset = -1;
-        var comparison = matchCase == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var comparison = reference || matchCase == true ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         for (int i = 0; i <= text.Length - term.Length;)
         {
             int at = text.IndexOf(term, i, comparison);
             if (at < 0) break;
             int end = at + term.Length;
-            if (whole == true && (at > 0 && Word(text[at - 1]) || end < text.Length && Word(text[end])))
+            if (reference ? !ReplayReference.Bounded(text, at, end) :
+                whole == true && (at > 0 && Word(text[at - 1]) || end < text.Length && Word(text[end])))
             { i = at + 1; continue; }
             if (count++ == 0 || last) offset = at;
             i = end;
@@ -162,7 +178,7 @@ internal sealed class ReplayTextPlan
         {
             string flag(bool? value) => value == null ? "off (default)" : value.Value ? "on" : "off";
             string source = evidence.Length == 0 ? "Literal search" : "From your lessons";
-            string direction = Request.Destination != ReplayTextRequest.Target.Preferred ? "" :
+            string direction = Request.Destination != ReplayTextRequest.Target.Preferred && !Request.Trace ? "" :
                 Choice?.Last == null ? " · First by default" : Last ? " · Learned last" : " · Learned first";
             return $"{source} · Match case {flag(matchCase)} · Whole word {flag(whole)}{direction}";
         }

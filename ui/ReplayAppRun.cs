@@ -142,6 +142,7 @@ internal sealed class ReplayAppRun : IDisposable
     ReplayStep selectionEnd;
     internal bool ReadingDocument => textPlan != null;
     internal ReplayTextPlan DocumentPlan => textPlan;
+    internal ReplayField TaughtField { get; private set; }
 
     static int providerBusy;
     internal static bool DispatchPending => Volatile.Read(ref providerBusy) == 2;
@@ -514,23 +515,28 @@ internal sealed class ReplayAppRun : IDisposable
                 beforeSelection = document;
                 firstDocument = null;
                 progressAt = now;
-                Status = "Ready · Drag over the first or last occurrence of a repeated word.";
+                Status = textPlan.TeachingField ? "Ready · Drag over the code after ID, Order, Batch, Build, Invoice or Ticket." :
+                    "Ready · Drag over the first or last occurrence of a repeated word.";
                 return false;
             }
             if (!beforeSelection.Same(document)) return End("The editor or text changed. No preference saved.");
             if (beforeSelection.SameSelection(document)) return End("Show a different selection. No preference saved.");
-            if (document.Direction == null || firstDocument.Direction != document.Direction)
+            if (textPlan.TeachingField && (document.Field == ReplayField.None || document.Field != firstDocument.Field))
+                return End("Select one complete labelled reference, like the digits in Batch 123. No field saved.");
+            if (!textPlan.TeachingField && (document.Direction == null || firstDocument.Direction != document.Direction))
                 return End("Choose the first or last match of a repeated word. Single or middle matches teach nothing.");
             if (!firstDocument.Demonstrated(down, selectionEnd) || !document.Demonstrated(down, selectionEnd))
                 return End("The drag did not line up with one highlighted word. Try a slower drag on a single line.");
-            Desired = document.Direction.Value;
+            TaughtField = document.Field;
+            Desired = document.Direction == true;
             Learned = true;
             return true;
         }
         if (sent)
         {
             Verified = true;
-            return End($"Verified · {document.Summary}. Selection visible. Text unchanged." +
+            return End("Verified · " + (textPlan.Request.Trace ? document.Route + " → " : "") +
+                $"{document.Summary}. Selection visible. Text unchanged." +
                 (textPlan.Request.Source == null ? "" : " Source rechecked."));
         }
         if (document.CanShow) Preview = new ReplayAppPreview(Source, document);

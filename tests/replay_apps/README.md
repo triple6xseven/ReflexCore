@@ -47,6 +47,21 @@ In the exercise above, choose Notepad in **Apps**, click **Teach match** and wai
 
 Keep the last-match and whole-word lessons. In one Notepad window put each of `72`, `144`, `72`, `720`, `144` on its own line. Leave the caret at the start. In a separate window use `144`, `144A`, `144`. In Calculator compute 36 × 2. Ask **Find calculator result** and choose the first window. Expect line 3. Double the result before clicking **Show match**. Expect a new preview for line 5 and no selection. Approve once. Ask **Count selection** and choose both windows in order. Expect two and no change to the second window. No numbers belong in the request or the saved lessons.
 
+### Trace a reference
+
+1. Keep last match and whole word. In a separate example line `Batch 5217`, show **Teach key** by dragging over the four digits. Check that the summary says **Batch**.
+2. Open two different Notepad windows. In the first put the left sample below, one entry per line. Put the right sample in the second.
+
+   | Journal | Shipments |
+   | --- | --- |
+   | Партия K-100 сумма 144 | RX-913 waiting |
+   | сумма 144 Партия № RX-913 | RX-913 shipped |
+   | Партия J-8 сумма 1440 | RX-913-A ignore |
+   | Сумма 38 Партия 414 Партия 704 | rx-913 ignore |
+
+3. Compute 12 squared in Calculator. Ask **Trace calculator result** and choose the journal followed by the shipment log. Expect line 2 in both documents. Approve once. Check the selection in the shipment log and the unchanged caret in the journal.
+4. Ask **Trace “38”**. Expect an ambiguous reference on line 4. The shipment selection should stay unchanged.
+
 ## Ask for a suggestion
 
 After teaching a single action in one sample window, choose **Tasks** and type **Suggest an app skill**. You can also use **Do what I showed you**, **Подбери навык**, **Сделай как я показывал** or **Сделай как я показывала**. Use these exact phrases. They also work in the Studio Overview composer.

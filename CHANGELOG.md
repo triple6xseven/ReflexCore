@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Follow a reference across two documents](docs/REFLEXREPLAY.md#follow-a-reference-across-documents)** in the Replay draft. Show which field links the documents. One task can then find a value in a journal and locate its related code in a second window.
+
 - **[Search with a value from another app](docs/REFLEXREPLAY.md#find-a-value-from-another-app)** in the Replay draft. Use a Calculator result or a selection from another editor. Replay reuses your match preferences, checks both windows and requests a fresh review when the source value changes.
 
 - **[Teach Replay which match to show](docs/REFLEXREPLAY.md#teach-which-match-to-show)**. Demonstrate a first or last selection in one document and reuse the preference with another query. Override it once, correct it by example or forget it on this PC.

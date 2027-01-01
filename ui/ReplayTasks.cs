@@ -135,7 +135,7 @@ public sealed partial class StudioWindow
                 Space(shell, AppPane(), 12);
                 work.Visibility = Visibility.Collapsed;
                 Space(shell, work, 12);
-                inputs.Children.Add(Detail("Try “Suggest an app skill” or Show “RETRY”. Enter previews the task."));
+                inputs.Children.Add(Detail("Try Show “RETRY”, Find selection or Trace calculator result. Enter previews the task."));
                 preview = desk.Button("Preview", Preview, true);
                 ask.MaxLength = 4096;
                 ask.AcceptsReturn = true;

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Automation;
 using Rect = System.Windows.Rect;
 
@@ -18,6 +19,9 @@ internal sealed partial class ReplayAppSurface
         internal readonly string Value;
         readonly VisionWindowSource owner, content;
         readonly int[] control, tab;
+        readonly SearchInput origin;
+        readonly byte[] fingerprint;
+        readonly int matches, line;
 
         SearchInput(string value, VisionWindowSource owner = null, VisionWindowSource content = null,
             int[] control = null, int[] tab = null)
@@ -29,12 +33,60 @@ internal sealed partial class ReplayAppSurface
             this.tab = tab;
         }
 
-        internal bool Same(SearchInput other) => SameOrigin(other) && Value == other.Value;
+        SearchInput(string key, VisionWindowSource through, int[] control, int[] tab, byte[] digest,
+            SearchInput origin, int matches, int line) : this(key, through, through, control, tab)
+        {
+            this.origin = origin;
+            fingerprint = digest;
+            this.matches = matches;
+            this.line = line;
+        }
+
+        internal string Route(ReplayTextPlan plan)
+        {
+            int n = (origin ?? this).Value.Length;
+            string start = plan.Request.From switch
+            {
+                ReplayTextRequest.Input.Calculator => $"Calculator · {ReplayTake.Count(n, "digit")}",
+                ReplayTextRequest.Input.Selection => $"Selection · {ReplayTake.Count(n, "character")}",
+                _ => origin == null ? "Document" : "Query"
+            };
+            if (origin == null) return owner == null ? start : start + " → Editor";
+            return $"{start} → {(plan.Last ? "last" : "first")} of {matches} · line {line} → exact {plan.Choice.Field} key";
+        }
+
+        internal bool Same(SearchInput other) => SameOrigin(other) && Value == other.Value &&
+            (origin == null || origin.Value == other.origin.Value);
         internal bool SameOrigin(SearchInput other) => other != null &&
+            (origin == null ? other.origin == null :
+                origin.SameOrigin(other.origin) && fingerprint.SequenceEqual(other.fingerprint)) &&
             (owner == null ? other.owner == null : owner.SameWindow(other.owner) && content.SameWindow(other.content) &&
                 control.SequenceEqual(other.control) && tab.SequenceEqual(other.tab));
 
-        internal static SearchInput Read(ReplayTextRequest request, VisionWindowSource destination)
+        internal static SearchInput Read(ReplayTextPlan plan, VisionWindowSource destination, CancellationToken stop)
+        {
+            var request = plan.Request;
+            if (!request.Trace) return ReadSource(request, destination);
+            var index = request.Through;
+            var field = plan.Choice?.Field ?? ReplayField.None;
+            if (field == ReplayField.None) throw new Document.Problem("Use Teach key to show a reference number first.");
+            if (index == null || index.SameWindow(destination) || index.SameWindow(request.Source))
+                throw new Document.Problem("Choose a separate lookup document and destination.");
+            var origin = ReadSource(request, destination);
+            stop.ThrowIfCancellationRequested();
+            var client = Geometry(index, out _);
+            var (root, edit, provider) = Document.Editor(index, client);
+            var text = Document.ReadText(provider.DocumentRange);
+            var (count, at, line) = plan.LocateValue(text, origin.Value);
+            if (count == 0) throw new Document.Problem("No matches in the lookup document. Nothing selected.");
+            string key = ReplayReference.Resolve(text, at, origin.Value.Length, field);
+            if (key == null)
+                throw new Document.Problem($"No single usable {field} reference on line {line}. Nothing selected.");
+            return new SearchInput(key, index, Identity(edit), Document.ActiveTab(root),
+                Document.Fingerprint(text), origin, count, line);
+        }
+
+        static SearchInput ReadSource(ReplayTextRequest request, VisionWindowSource destination)
         {
             if (request.From == ReplayTextRequest.Input.Literal) return new SearchInput(request.Term);
             var source = request.Source;

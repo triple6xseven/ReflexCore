@@ -362,6 +362,40 @@ try {
         Check-Match (Compose-Search $request) $text 3 ($text.LastIndexOf('Retry')) 4
         $forgot = $pref.GetType().GetMethod('Change', $flags).Invoke($pref, @($newChoice.PSObject.BaseObject,$null))
         if ($forgot.Examples -ne 0 -or $null -ne $forgot.Last) { throw 'Preference was not forgotten.' }
+
+        # A field example and the match preference survive separate corrections.
+        $ref = $studio.GetType('ReflexCore.Studio.ReplayReference',$true)
+        $infer = $ref.GetMethod('Infer',$flags)
+        $resolve = $ref.GetMethod('Resolve',$flags)
+        $batch = $infer.Invoke($null,@('Batch 5217 / paid',6,4))
+        if ($batch.ToString() -cne 'Batch') { throw 'Expected a batch lesson.' }
+        foreach ($sample in @(@('Batch 5217',6,3),@('Batch 5217 Batch 8000',6,4),@('Text 123',5,3),
+                              @('Order 44.99',6,2),@('Batch 1,200',6,1),@('ID abc',3,3))) {
+            if ($infer.Invoke($null,$sample).ToString() -cne 'None') { throw 'Ambiguous key accepted.' }
+        }
+        $key = Invoke-ReplayMember $pref ChangeField @($forgot,$batch)
+        $both = Invoke-ReplayMember $pref Change @($key,$true)
+        $trace = Compose-Search ($parse.Invoke($null,@([regex]::Unescape('\u0421\u0432\u044f\u0436\u0438 \u00ab72\u00bb'))))
+        $linkedPlan = Invoke-ReplayMember $trace WithChoice @((Invoke-ReplayMember $reopen Load))
+        $rows = [regex]::Unescape('Batch 18    72\r\npaid 72 | \u041f\u0430\u0440\u0442\u0438\u044f \u2116 RX-913\nBatch 44    720')
+        Check-Match $linkedPlan $rows 2 ($rows.IndexOf('paid') + 5) 2
+        $field = $both.Field
+        $code = $resolve.Invoke($null,@($rows,($rows.IndexOf('paid') + 5),2,$field.PSObject.BaseObject))
+        if ($code -cne 'RX-913') { throw 'Field did not transfer to a different position and language.' }
+        $dest = [regex]::Unescape('RX-913\nrx-913\n#RX-913\nRX-913-A\nRX-9134\nXX-RX-913')
+        $hit = Invoke-ReplayMember $linkedPlan LocateReference @($dest,$code)
+        if ($hit.Item1 -ne 2 -or $hit.Item3 -ne 3) { throw 'Unexpected reference match.' }
+        foreach ($sample in '72 Batch 2 Batch 3','72 Batch missing','72 Batch 72','72 Order 9',
+            ([regex]::Unescape('72\nBatch 555')),('72' + (' ' * 1024) + 'Batch 4')) {
+            if ($null -ne $resolve.Invoke($null,@($sample,0,2,$field.PSObject.BaseObject))) { throw 'Unsafe field fallback.' }
+        }
+        $order = $infer.Invoke($null,@('Order #R-9',7,3))
+        $changed = Invoke-ReplayMember $pref ChangeField @($both,$order)
+        if ($changed.Field.ToString() -cne 'Order' -or $changed.FieldExamples -ne 1 -or !$changed.Last -or
+            (Invoke-ReplayMember $linkedPlan ChoiceCurrent @($dir))) { throw 'Key change did not expire an old plan.' }
+        $none = $infer.Invoke($null,@('unknown',0,7))
+        $clearKey = Invoke-ReplayMember $pref ChangeField @($changed,$none)
+        if (!$clearKey.Last -or $clearKey.FieldExamples -ne 0) { throw 'Forgetting a key affected direction.' }
     }
 
     $probe = Join-Path $PSScriptRoot '../tests/replay_apps/Test-PreferenceTransfer.ps1'

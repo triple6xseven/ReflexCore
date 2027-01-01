@@ -2,6 +2,10 @@
 
 ## Calculator and two Windows Notepad windows
 
+In a subsequent three-window exercise a desktop agent demonstrated a Batch field using four digits in English, last match with a different word in Russian, and whole-word search in the Windows Find dialog. A single Russian request supplied no numbers. Replay read 144 from Calculator, chose the last of two matching payments on line 4 of a new Russian journal, and resolved its alphanumeric batch code. It highlighted the six characters on shipment line 5 in a second Notepad window. The journal caret stayed on line 1. A separate query with two different batch numbers on line 7 stopped at that line and preserved the shipment selection. An operator chose both windows and approved the final highlight. The exercise used generated data, a known bilingual field vocabulary and local UI Automation.
+
+### Direct transfer before adding the lookup step
+
 In an isolated draft session a desktop agent demonstrated whole-word search and last match in separate windows. With 144 on the Windows Calculator display, Replay found three whole numbers among 46 literal matches in a generated 260-line ledger. It selected the third on line 217. After a later change to 72, the original build cancelled a stale preview. A fresh request found the last match on line 222. Using that selection as the next input located 72 on line 5 in a second window, skipping 72B, 1722 and 720.
 
 After adding preview refresh, a reverse change from 72 to 144 produced a new preview for line 217. Notepad stayed at line 1 until a new approval. Its status bar then reported three selected characters at line 217. A count in the second window returned three and preserved its selection. Both generated files retained their original hashes. The operator chose the windows and approved highlights. These are individual Windows observations with generated data.

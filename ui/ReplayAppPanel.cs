@@ -62,7 +62,7 @@ public sealed partial class StudioWindow
             readonly TextBlock routeDetail = Detail("", 13);
             readonly TextBlock windowHint = Detail("Select an app window…", 13);
             Button teachApp, teachPair, teachTabEdge, rememberPosition, previewApp, suggestApp, applyApp, forgetApp, refreshApp, stopApp;
-            Button extendApp, cancelDocument, teachMatch, forgetMatch;
+            Button extendApp, cancelDocument, teachMatch, forgetMatch, teachField, forgetField;
             DockPanel matchRow;
             readonly TextBlock matchDetail = Detail("", 12);
             ReplayMatchChoice matchChoice;
@@ -104,7 +104,7 @@ public sealed partial class StudioWindow
                     textOnPick = null;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
                     if (SelectedApp == null) appStatus.Text = "No window chosen. Request cancelled.";
-                    else if (text != null && text.From != ReplayTextRequest.Input.Literal && text.Source == null)
+                    else if (text != null && (text.NeedsSource || text.NeedsIndex))
                     {
                         var bound = text.Bind(SelectedApp);
                         textOnPick = bound;
@@ -122,7 +122,7 @@ public sealed partial class StudioWindow
                             if (!ReferenceEquals(textOnPick, bound)) return;
                             if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) { CancelAppRequest(); return; }
                             if (!HasDestination()) return;
-                            appStatus.Text = "Now choose a different editor to search. Nothing has been read yet.";
+                            appStatus.Text = PickHint(bound);
                             appWindow.Focus();
                             appWindow.IsDropDownOpen = true;
                         }));
@@ -151,9 +151,12 @@ public sealed partial class StudioWindow
                 teachTabEdge.ToolTip = "Click the leftmost or rightmost tab. The other app can use different names and have more tabs.";
                 teachMatch = desk.Button("Teach match", () => RunApp(ReplayAppMode.Teach, ReplayTextRequest.Demonstration));
                 teachMatch.ToolTip = "After Ready, drag over the first or last copy of a repeated word in the editor. Only the direction is saved.";
-                Space(appPane, Row(Detail("By position"), teachMatch, teachTabEdge, rememberPosition), 8);
-                forgetMatch = desk.Button("Forget match", ForgetMatch);
-                Space(appPane, matchRow = Row(matchDetail, forgetMatch), 4);
+                teachField = desk.Button("Teach key", () => RunApp(ReplayAppMode.Teach, ReplayTextRequest.FieldExample));
+                teachField.ToolTip = "Highlight a code after ID, Order, Batch, Ticket, Invoice or Build. Replay remembers only the field type.";
+                Space(appPane, Row(Detail("Teach"), teachMatch, teachField, teachTabEdge, rememberPosition), 8);
+                forgetMatch = desk.Button("Forget match", () => ForgetMatch(false));
+                forgetField = desk.Button("Forget key", () => ForgetMatch(true));
+                Space(appPane, matchRow = Row(matchDetail, forgetMatch, forgetField), 4);
 
                 var card = new StackPanel { Margin = new Thickness(14) };
                 card.Children.Add(cardTitle);
@@ -257,14 +260,16 @@ public sealed partial class StudioWindow
                 catch (Exception) { matchChoice = null; }
             }
 
-            void ForgetMatch()
+            void ForgetMatch(bool field)
             {
-                if (!desk.CanSwitch || !appReady || matchChoice?.Last == null) return;
+                if (!desk.CanSwitch || !appReady || matchChoice == null ||
+                    (field ? matchChoice.Field == ReplayField.None : matchChoice.Last == null)) return;
                 ClearAppPreview();
                 try
                 {
-                    matchChoice = matchStore.Change(matchChoice, null);
-                    appStatus.Text = "Forgot the match preference. Search options are unchanged.";
+                    matchChoice = field ? matchStore.ChangeField(matchChoice, ReplayField.None) : matchStore.Change(matchChoice, null);
+                    appStatus.Text = field ? "Forgot the reference field. Other lessons are unchanged." :
+                        "Forgot the match preference. Search options are unchanged.";
                 }
                 catch (Exception) { LoadMatch(); appStatus.Text = "Preference changed or unavailable. Refresh and try again."; }
                 RefreshApps();
@@ -282,7 +287,7 @@ public sealed partial class StudioWindow
             void ExcludeSource(ReplayTextRequest text)
             {
                 appWindow.ItemsSource = appWindow.Items.Cast<VisionWindowSource>()
-                    .Where(w => !w.SameWindow(text.Source)).ToList();
+                    .Where(w => !w.SameWindow(text.Source) && !w.SameWindow(text.Through)).ToList();
                 appWindow.SelectedItem = null;
                 windowHint.Visibility = Visibility.Visible;
             }
@@ -293,6 +298,19 @@ public sealed partial class StudioWindow
                 CancelAppRequest();
                 appStatus.Text = "Open a different editor to search, then try again.";
                 return false;
+            }
+
+            string PickHint(ReplayTextRequest text)
+            {
+                if (text == null) return "Choose one window for a suggestion. Nothing will run until you approve.";
+                if (text.NeedsSource) return text.From == ReplayTextRequest.Input.Calculator ?
+                    "Choose Windows Calculator first." : "Choose the editor with the selection first.";
+                if (text.NeedsIndex) return $"Choose the lookup document with a {matchChoice.Field} number on the matching line.";
+                if (text.Trace) return $"Choose another editor to find that {matchChoice.Field} number. Nothing has been read yet.";
+                if (text.From == ReplayTextRequest.Input.Selection) return "Now choose a different editor to search. Nothing has been read yet.";
+                if (text.From == ReplayTextRequest.Input.Calculator)
+                    return "Choose an editor to search for the integer on the Windows Calculator display. No clipboard access.";
+                return "Choose one editor to search its document locally. Text stays in memory. Selecting a match requires approval.";
             }
 
             internal void OpenAppList(bool suggest, ReplayTextRequest text = null)
@@ -324,6 +342,11 @@ public sealed partial class StudioWindow
                 catch (Exception) { appStatus.Text = "Could not load the app list or local lessons. Nothing changed."; }
                 finally { changingApp = false; RefreshMode(); }
                 if (!suggest || !appReady || appWindow.Items.Count == 0) return;
+                if (text?.Trace == true && (matchChoice == null || matchChoice.Field == ReplayField.None))
+                {
+                    appStatus.Text = "First choose a document and use Teach key. For Batch 123, drag over just 123.";
+                    return;
+                }
                 if (text == null && !CanSuggest)
                 {
                     appStatus.Text = "No suggestions yet. Choose a window and teach an action first.";
@@ -345,14 +368,7 @@ public sealed partial class StudioWindow
                         if (!HasDestination()) return;
                     }
                 }
-                appStatus.Text = text?.From switch
-                {
-                    null => "Choose one window for a suggestion. Nothing will run until you approve.",
-                    ReplayTextRequest.Input.Selection => "Choose the editor with the selection first. Then choose another window to search.",
-                    ReplayTextRequest.Input.Calculator => text.Source == null ? "Choose Windows Calculator first. Then choose an editor." :
-                        "Choose an editor to search for the integer on the Windows Calculator display. No clipboard access.",
-                    _ => "Choose one editor to search its document locally. Text stays in memory. Selecting a match requires approval."
-                };
+                appStatus.Text = PickHint(text);
                 appWindow.Focus();
                 textOnPick = text;
                 suggestOnPick = true;
@@ -384,10 +400,15 @@ public sealed partial class StudioWindow
                 windowHint.Visibility = SelectedApp == null ? Visibility.Visible : Visibility.Collapsed;
                 refreshApp.IsEnabled = idle;
                 teachApp.IsEnabled = teachPair.IsEnabled = teachTabEdge.IsEnabled = rememberPosition.IsEnabled = selected;
-                teachMatch.IsEnabled = selected && matchChoice != null;
-                forgetMatch.IsEnabled = idle && appReady && matchChoice?.Last != null;
-                matchRow.Visibility = matchChoice?.Last != null ? Visibility.Visible : Visibility.Collapsed;
-                matchDetail.Text = matchChoice?.Last != null ? $"{matchChoice.Description} · Try Show “RETRY” in Tasks." : "";
+                teachMatch.IsEnabled = teachField.IsEnabled = selected && matchChoice != null;
+                bool hasMatch = matchChoice?.Last != null, hasField = matchChoice != null && matchChoice.Field != ReplayField.None;
+                forgetMatch.IsEnabled = idle && appReady && hasMatch;
+                forgetField.IsEnabled = idle && appReady && hasField;
+                forgetMatch.Visibility = hasMatch ? Visibility.Visible : Visibility.Collapsed;
+                forgetField.Visibility = hasField ? Visibility.Visible : Visibility.Collapsed;
+                matchRow.Visibility = hasMatch || hasField ? Visibility.Visible : Visibility.Collapsed;
+                matchDetail.Text = (hasMatch ? matchChoice.Description : "") +
+                    (hasField ? (hasMatch ? "  ·  " : "") + $"Key · {matchChoice.Field}" : "");
                 stopApp.IsEnabled = desk.UsingApp;
                 var skill = SelectedSkill;
                 appSkills.IsEnabled = forgetApp.IsEnabled = idle && appReady && skill != null;
@@ -489,7 +510,13 @@ public sealed partial class StudioWindow
                             textPlan = text.Compose(memory);
                             if (textPlan == null)
                             { appStatus.Text = "Your search lessons disagree. Review Match case and Whole word before searching."; RefreshApps(); return; }
-                            if (text.UsesChoice) textPlan = textPlan.WithChoice(matchStore.Load());
+                            if (text.UsesChoice)
+                            {
+                                var choice = matchStore.Load();
+                                if (text.Trace && !choice.Same(matchChoice))
+                                { appStatus.Text = "The key or match choice changed. Preview the task again."; RefreshApps(); return; }
+                                textPlan = textPlan.WithChoice(choice);
+                            }
                         }
                         else if (!preview.Fits(skill, SelectedApp) || !preview.Current(memory) ||
                             !preview.Document.Plan.ChoiceCurrent(desk.choiceFolder))
@@ -532,6 +559,11 @@ public sealed partial class StudioWindow
                         try
                         {
                             if (!run.DocumentPlan.Current(appStore.Load())) return "Search options changed. No preference saved.";
+                            if (run.DocumentPlan.TeachingField)
+                            {
+                                matchChoice = matchStore.ChangeField(run.DocumentPlan.Choice, run.TaughtField);
+                                return $"Learned · {matchChoice.Field} key. Try Trace calculator result or Trace “paid”. No value saved.";
+                            }
                             matchChoice = matchStore.Change(run.DocumentPlan.Choice, run.Desired);
                             return $"Learned · {matchChoice.Description}. Try Show “RETRY” in Tasks. No text saved.";
                         }

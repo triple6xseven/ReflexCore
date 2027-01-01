@@ -2,25 +2,37 @@ using System.IO;
 
 namespace ReflexCore.Studio;
 
-// Match direction is independent of tabs, scroll and search filters.
-// An older app-lesson reader must never see a direction in its v1 file.
+// Document lessons live outside the app-control store. Correcting a field
+// keeps the match direction, and vice versa. A new revision expires a plan.
 internal sealed class ReplayMatchChoice
 {
     public int Version { get; set; }
     public long Revision { get; set; }
     public bool? Last { get; set; }
     public int Examples { get; set; }
+    public ReplayField Field { get; set; }
+    public int FieldExamples { get; set; }
 
     internal bool Same(ReplayMatchChoice other) => other != null && Revision == other.Revision &&
-        Last == other.Last && Examples == other.Examples;
+        Last == other.Last && Examples == other.Examples && Field == other.Field && FieldExamples == other.FieldExamples;
 
     internal ReplayMatchChoice Update(bool? last)
     {
         if (Revision == long.MaxValue) throw new InvalidDataException();
         return new ReplayMatchChoice
         {
-            Version = 1, Revision = Revision + 1, Last = last,
+            Version = 1, Revision = Revision + 1, Last = last, Field = Field, FieldExamples = FieldExamples,
             Examples = last == null ? 0 : last == Last ? System.Math.Min(1000000, Examples + 1) : 1
+        };
+    }
+
+    internal ReplayMatchChoice WithField(ReplayField field)
+    {
+        if (Revision == long.MaxValue) throw new InvalidDataException();
+        return new ReplayMatchChoice
+        {
+            Version = 1, Revision = Revision + 1, Last = Last, Examples = Examples, Field = field,
+            FieldExamples = field == ReplayField.None ? 0 : field == Field ? System.Math.Min(1000000, FieldExamples + 1) : 1
         };
     }
 
@@ -35,14 +47,20 @@ internal sealed class ReplayMatchStore : ReplayLocalFile<ReplayMatchChoice>
     protected override void Validate(ReplayMatchChoice value)
     {
         if (value.Version != 1 || value.Revision < 1 || value.Examples < 0 || value.Examples > 1000000 ||
-            value.Examples > value.Revision || value.Last.HasValue != (value.Examples > 0))
+            !System.Enum.IsDefined(typeof(ReplayField), value.Field) || value.FieldExamples is < 0 or > 1000000 ||
+            (value.Field != ReplayField.None) != (value.FieldExamples > 0) ||
+            value.Examples + value.FieldExamples > value.Revision || value.Last.HasValue != (value.Examples > 0))
             throw new InvalidDataException();
     }
 
-    internal ReplayMatchChoice Change(ReplayMatchChoice previous, bool? last)
+    internal ReplayMatchChoice Change(ReplayMatchChoice previous, bool? last) => Commit(previous, previous.Update(last));
+
+    internal ReplayMatchChoice ChangeField(ReplayMatchChoice previous, ReplayField field) =>
+        Commit(previous, previous.WithField(field));
+
+    ReplayMatchChoice Commit(ReplayMatchChoice previous, ReplayMatchChoice next)
     {
         if (!previous.Same(Load())) throw new IOException("Match preference changed.");
-        var next = previous.Update(last);
         Save(next);
         return next;
     }

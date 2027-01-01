@@ -28,17 +28,13 @@ internal sealed partial class ReplayAppSurface
         internal readonly ReplayTextPlan Plan;
         internal readonly bool Selected, Visible;
         internal readonly bool? Direction;
+        internal readonly ReplayField Field;
         readonly Rect selectionBox;
         internal bool CanShow => count > 0 && !Plan.CountOnly && !(Selected && Visible);
         internal string Summary => count == 0 ? "No matches" : Plan.CountOnly ? (count == 1 ? "1 match" : $"{count} matches") :
             $"{(Plan.Last ? "Last" : "First")} of {count} · line {line}";
-        internal string Route => Plan.Request.From switch
-        {
-            ReplayTextRequest.Input.Calculator => $"Calculator · {input.Value.Length} digits → Editor",
-            ReplayTextRequest.Input.Selection => $"Selection · {input.Value.Length} characters → Editor",
-            _ => "Document"
-        };
-        internal string PreviewText => $"{Summary}. {Plan.Description}. " +
+        internal string Route => input.Route(Plan);
+        internal string PreviewText => (Plan.Request.Trace ? Route + ". " : "") + $"{Summary}. {Plan.Description}. " +
             (CanShow ? "Show match selects text without editing." : !Plan.CountOnly && count != 0 ? "Already selected." : "Read only.");
 
         internal sealed class Problem : InvalidOperationException
@@ -50,14 +46,14 @@ internal sealed partial class ReplayAppSurface
             name == "RichTextBox" || name.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("WindowsForms10.RichEdit", StringComparison.OrdinalIgnoreCase);
 
-        static string ReadText(TextPatternRange range)
+        internal static string ReadText(TextPatternRange range)
         {
             var value = range.GetText(Limit + 1);
             if (value == null || value.Length > Limit) throw new Problem("Choose a text document up to 131,072 characters.");
             return value;
         }
 
-        static byte[] Fingerprint(string value)
+        internal static byte[] Fingerprint(string value)
         {
             using var hash = SHA256.Create();
             return hash.ComputeHash(Encoding.Unicode.GetBytes(value));
@@ -117,7 +113,8 @@ internal sealed partial class ReplayAppSurface
             digest = Fingerprint(value);
             if (!plan.Teaching)
             {
-                (count, offset, line) = plan.LocateValue(value, input.Value);
+                (count, offset, line) = plan.Request.Trace ? plan.LocateReference(value, input.Value) :
+                    plan.LocateValue(value, input.Value);
                 if (count == 0 || plan.CountOnly) return;
             }
             if (provider.SupportedTextSelection == SupportedTextSelection.None)
@@ -133,8 +130,9 @@ internal sealed partial class ReplayAppSurface
                 throw new Problem("The selection changed. Preview again.");
             if (plan.Teaching)
             {
-                Direction = plan.DirectionOf(value, selectionStart, selectionLength);
-                if (Direction.HasValue)
+                if (plan.TeachingField) Field = ReplayReference.Infer(value, selectionStart, selectionLength);
+                else Direction = plan.DirectionOf(value, selectionStart, selectionLength);
+                if (Direction.HasValue || Field != ReplayField.None)
                 {
                     var boxes = selection[0].GetBoundingRectangles().Where(r => !r.IsEmpty && r.Width > 0 &&
                         r.Height > 0 && bounds.Contains(r)).Take(2).ToArray();
@@ -159,7 +157,7 @@ internal sealed partial class ReplayAppSurface
 
         internal bool Demonstrated(ReplayStep start, ReplayStep end)
         {
-            if (!Direction.HasValue || selectionBox.Width <= 0 || !Inside(start) || !Inside(end)) return false;
+            if (selectionBox.Width <= 0 || !Inside(start) || !Inside(end)) return false;
             double left = client.X + Math.Min(start.X, end.X), right = client.X + Math.Max(start.X, end.X);
             double tolerance = Math.Min(16, 8 * dpi / 96d);
             bool OnLine(int y) => client.Y + y >= selectionBox.Top - tolerance && client.Y + y <= selectionBox.Bottom + tolerance;
@@ -202,7 +200,7 @@ internal sealed partial class ReplayAppSurface
                                       Document approved = null, uint mark = 0, Action dispatching = null)
         {
             using var pixels = new ReplayTarget.Physical();
-            var input = SearchInput.Read(plan.Request, source);
+            var input = SearchInput.Read(plan, source, stop);
             if (approved != null && !approved.input.SameOrigin(input))
                 throw new Problem("The source window, control or tab changed. Choose it again.");
             stop.ThrowIfCancellationRequested();
@@ -228,7 +226,7 @@ internal sealed partial class ReplayAppSurface
                 Geometry(source, out uint now) != client || dpi != now || !current.tab.SequenceEqual(ActiveTab(root)) ||
                 ReadText(provider.DocumentRange) != value ||
                 !IsMatch(provider.DocumentRange, range, value, current.offset, input.Value.Length) ||
-                !input.Same(SearchInput.Read(plan.Request, source)) || !Ready()) return null;
+                !input.Same(SearchInput.Read(plan, source, stop)) || !Ready()) return null;
 
             // Both calls affect selection or view only. Never type, replace,
             // copy or paste. A changed input mark cancels the optional reveal.
