@@ -1,5 +1,9 @@
 # Upstream engineering decisions
 
+## Carry roles across editor windows
+
+[PowerToys Workspaces](https://github.com/microsoft/PowerToys/blob/41277b82e55647de815e2ec307b0d9f8ee25aba1/src/modules/Workspaces/WorkspacesWindowArranger/WindowArranger.cpp#L152-L259) excludes windows it already moved and compares candidate distances. [Replay](REFLEXREPLAY.md#choose-the-three-editors-together) first matches previously verified window identities. When the entire set changes, it can offer the role order from a distinct row or column. The operator reviews all three roles together. The picker moves no windows.
+
 ## Read a field from the chosen record
 
 [Microsoft Power Fx](https://github.com/microsoft/Power-Fx/blob/c7e5583373979ab7f7e292d76da6bb3e4a816a27/src/libraries/Microsoft.PowerFx.Interpreter/Functions/LibraryTable.cs#L24-L46) evaluates a lookup projection in the context of the matching row. Replay [resolves a field](../ui/ReplayLink.cs) on the row selected by the demonstrated lookup rules. The default preview may show a different occurrence of the amount. The follow-up button identifies the row that will supply the key. If the rules disagree, Replay omits the shortcut.

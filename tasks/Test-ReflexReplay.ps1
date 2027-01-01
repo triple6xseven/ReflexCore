@@ -404,6 +404,26 @@ try {
             (Get-ReplayPositions @(220,-22,100) @(40,10,20)) -cne 'Right,Left,Middle' -or
             (Get-ReplayPositions @(80,80,440) @(100,150,50)) -cne 'Middle,Lower,Upper' -or
             (Get-ReplayPositions @(0,30,150) @(0,4,70)) -cne '') { throw 'Ambiguous or incorrect picker order.' }
+        $guidePositions = $studio.GetType('ReflexCore.Studio.ReplayTarget',$true).GetMethod('GuidePositions',$flags)
+        function Get-GuideRoles([int[]]$x,[int[]]$y) {
+            $frames = [System.Drawing.Rectangle[]]@(foreach ($i in 0..2) {
+                [System.Drawing.Rectangle]::new($x[$i],$y[$i],300,200)
+            })
+            $guidePositions.Invoke($null,(,$frames)) -join ','
+        }
+        if ((Get-GuideRoles @(0,-290,310) @(0,20,0)) -cne 'Middle,Left,Right' -or
+            (Get-GuideRoles @(15,0,10) @(400,0,200)) -cne 'Lower,Upper,Middle' -or
+            (Get-GuideRoles @(0,50,100) @(0,20,30)) -cne '' -or
+            (Get-GuideRoles @(0,300,600) @(0,190,0)) -cne '') { throw 'Wrong or ambiguous guide layout.' }
+        $previousRoles = $studio.GetType('ReflexCore.Studio.ReplayTarget',$true).GetMethod('PreviousRoles',$flags)
+        $ctor = $studio.GetType('ReflexCore.Vision.VisionWindowSource',$true).GetConstructors($flags)[0]
+        $open = [ReflexCore.Vision.VisionWindowSource[]]@(foreach ($i in 1..3) {
+            $ctor.Invoke(@(18,[IntPtr]$i,[long]100,'editor'))
+        })
+        $again = [ReflexCore.Vision.VisionWindowSource[]]@($open[2],$open[0],$open[1])
+        if (($previousRoles.Invoke($null,@($open,$again)) -join ',') -cne '1,2,0') { throw 'Reordered windows lost their roles.' }
+        $again[1] = $ctor.Invoke(@(18,[IntPtr]1,[long]101,'editor'))
+        if ($null -ne $previousRoles.Invoke($null,@($open,$again))) { throw 'A replaced window inherited a role.' }
         foreach ($label in '72','Display is 72',([regex]::Unescape('\u041e\u0442\u043e\u0431\u0440\u0430\u0436\u0430\u0442\u044c \u043a\u0430\u043a 72'))) {
             if ($display.Invoke($null,@($label)) -cne '72') { throw 'Calculator result not understood.' }
         }

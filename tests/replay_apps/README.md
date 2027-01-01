@@ -49,6 +49,38 @@ Warehouse received | передан на склад
 
 After step 2 above, enable **Go straight to the guide** in Tasks. Start with **File number** and **Payment 36.txt**. Choose the folder, journal, history and guide. Only **Show explanation** should require approval. Verify **Warehouse received**. Enter **36** in Calculator, return to Tasks and choose **Calculator**. Pick the same documents. Verify **Dispatched today**. Check both times that the original journal and history selections remain intact. Press Escape at the history picker on a third attempt. Expect no selection. Clear the option and confirm that **File number** stops at the journal again.
 
+### Transfer to three new windows
+
+1. Complete a direct guide selection above with the journal on the left, history in the middle and guide on the right. Use three separate Notepad windows in a clear row. Choose **Same windows** to confirm the order if you rearranged them. Approve an actual change of selection.
+2. Minimize all three. Open three different Notepad windows in the same order with the following texts. Use one window per block. Keep other Notepad windows minimized.
+
+```text
+Партия K-11 | сумма 72
+Партия K-22 | сумма 172
+Партия K-18 | сумма 18
+сумма 72 | Партия R-52
+Партия K-33 | сумма 72.5
+Партия K-44 | сумма 720
+```
+
+```text
+R-52 | в пути
+K-18 | принято
+R-52 | можно забирать
+R-520 | задержано
+```
+
+```text
+Ready for pickup | можно забирать
+принято | Order accepted
+в пути | In transit
+задержано | Delayed
+```
+
+3. Select **Invoice 144.txt**. Choose **File number**, Explorer and **Use layout**. Expect 144 ÷ 2 → 72 → R-52 → можно забирать. Check that the preview leaves the documents alone. Approve **Show explanation** and verify **Ready for pickup**.
+4. Within one minute, select **Payment 36.txt** and **Check again**. Expect **Order accepted** after approval. Restore the first set and minimize the second. Use **Calculator** with 18 and **Use layout**. Expect **Warehouse received**.
+5. Add a blank Notepad window. Verify that only manual choices appear. Minimize the guide so the blank window replaces it. The group should still be absent.
+
 ## Transfer a Calculator operation
 
 Run **-ManualWindows** with a fresh scratch directory. Open two different Notepad windows. Use one as input with separate lines for **18**, **19** and **36**. In the other put **144** and **72** on successive lines. Select one file named **Packs 18.txt** in File Explorer. The file contents do not matter.

@@ -1,5 +1,20 @@
 # Windows acceptance measurements
 
+## Reusing three editor roles
+
+An operator demonstrated **36 ÷ 2**, a Batch field and the last status in an isolated Replay panel on Windows. The first implementation offered no shortcut for overlapping Notepad windows. The revised picker recognized those same windows by identity and required a clear arrangement to transfer to a different set. The operator approved each preview and checked selected text independently in Notepad.
+
+| Request | Window choice | Journal / history / guide lines | Selected text |
+|---|---|---|---|
+| File 72 ÷ 2 | Three individual choices | 3 / 4 / 2 | Dispatched today |
+| Calculator 18 | Same windows, overlapping | 5 / 6 / 3 | Warehouse received |
+| File 36 | Same windows, rearranged | 3 / 4 / 2 | Dispatched today |
+| File 144 ÷ 2 | Three new editors in the same order | 4 / 3 / 1 | Ready for pickup |
+| File 36 ÷ 2 | Check again in the new editors | 3 / 2 / 2 | Order accepted |
+| Calculator 18 | Original editors restored | 5 / 6 / 3 | Warehouse received |
+
+All six selections matched the expected result in one assisted run. A fourth visible editor and a single replacement each suppressed the group option. The intermediate selections and all 17 example files remained unchanged. This measures a [specific exercise](../tests/replay_apps/README.md#transfer-to-three-new-windows) on one desktop. It provides no estimate of success on arbitrary layouts or unattended tasks.
+
 ## Calculation to shipment status
 
 In a separate [direct guide](REFLEXREPLAY.md#go-straight-to-the-guide) run the same input **36** produced **Warehouse received** from an Explorer label with division by two and **Dispatched today** directly from Calculator. Independent inspection after each approval confirmed the final selection and both unchanged intermediate selections. Cancelling at the history picker left the guide selection alone. Clearing the option restored the single-step preview. A regression check first misread **144.5** as **144** when transferring from a plain selection. The whole-field rule now excludes that fragment. The check used text fixtures, not a third live input.

@@ -112,6 +112,7 @@ public sealed partial class StudioWindow
                 appWindow.DropDownClosed += (_, _) =>
                 {
                     if (!suggestOnPick) return;
+                    var layout = appWindow.SelectedItem as GuidePick;
                     if (RestoreEditorChoices())
                     {
                         ReopenPicker(textOnPick);
@@ -126,7 +127,8 @@ public sealed partial class StudioWindow
                     var picked = SelectedApp;
                     if (appWindow.Items.Filter != null) appWindow.Items.Filter = null;
                     if (!InApps || desk.panel?.IsActive != true || !desk.CanSwitch) return;
-                    if (picked == null) appStatus.Text = "No window chosen. Request cancelled.";
+                    if (layout != null) PreviewLayout(text, layout);
+                    else if (picked == null) appStatus.Text = "No window chosen. Request cancelled.";
                     else if (text?.NeedsWindow == true)
                     {
                         if (picked.SameWindow(text.Source) || picked.SameWindow(text.Through))
@@ -140,7 +142,7 @@ public sealed partial class StudioWindow
                             ExcludeSource(bound);
                         }
                         finally { changingApp = false; }
-                        PreferEditors();
+                        PreferEditors(bound);
                         ReopenPicker(bound);
                     }
                     else if (text != null) RunApp(text.TeachLink ? ReplayAppMode.Teach : ReplayAppMode.Preview, text, link);
@@ -315,6 +317,9 @@ public sealed partial class StudioWindow
                 {
                     matchChoice = answer ? matchStore.ChangeAnswer(matchChoice, ReplayAnswer.None) :
                         field ? matchStore.ChangeField(matchChoice, ReplayField.None) : matchStore.Change(matchChoice, null);
+                    layoutLesson = null;
+                    guideRoles = null;
+                    guideWindows = null;
                     appStatus.Text = answer ? "Forgot the answer. The lookup is unchanged." :
                         field ? "Forgot the key and its answer. Other search lessons are unchanged." :
                             "Forgot the match preference. Search options are unchanged.";
@@ -352,7 +357,8 @@ public sealed partial class StudioWindow
                     }
                 }
                 public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture) =>
-                    value is VisionWindowSource item ? Describe(item) : value as string ?? "";
+                    value is VisionWindowSource item ? Describe(item) :
+                    value is GuidePick pick ? pick.ToString() : value as string ?? "";
 
                 internal string Describe(VisionWindowSource item) =>
                     hints.TryGetValue(item, out var hint) ? $"{hint} · {item.Label}" : item.Label;
@@ -479,15 +485,75 @@ public sealed partial class StudioWindow
                 menu.IsOpen = true;
             }
 
+            // These identities belong to this panel only. Even for a repeat,
+            // repopulate the picker and build a new preview from live windows.
+            VisionWindowSource[] guideWindows;
+            string[] guideRoles;
+            ReplayMatchChoice layoutLesson;
+
+            sealed class GuidePick
+            {
+                internal readonly VisionWindowSource Journal, History, Guide;
+                readonly string[] roles;
+                readonly bool same;
+
+                internal GuidePick(VisionWindowSource[] editors, string[] positions, string[] roles, bool same)
+                {
+                    Journal = editors[Array.IndexOf(positions, roles[0])];
+                    History = editors[Array.IndexOf(positions, roles[1])];
+                    Guide = editors[Array.IndexOf(positions, roles[2])];
+                    this.roles = roles;
+                    this.same = same;
+                }
+
+                internal bool Matches(GuidePick fresh) => fresh != null && same == fresh.same &&
+                    roles.SequenceEqual(fresh.roles) && Journal.SameWindow(fresh.Journal) &&
+                    History.SameWindow(fresh.History) && Guide.SameWindow(fresh.Guide);
+
+                public override string ToString() => (same ? "Same windows" : "Use layout") +
+                    $" · Journal {roles[0]} · History {roles[1]} · Guide {roles[2]}";
+            }
+
+            GuidePick LayoutFor(ReplayTextRequest text, VisionWindowSource[] editors)
+            {
+                if (text?.Source == null || !text.NeedsIndex ||
+                    text.GuideLesson?.Same(layoutLesson) != true || ReplayTarget.IsEditor(text.Source)) return null;
+                var previous = ReplayTarget.PreviousRoles(guideWindows, editors);
+                if (previous == null) return null;
+                bool same = previous.Length == 3;
+                var positions = ReplayTarget.GuideRoles(editors, same);
+                if (positions == null) return null;
+                var roles = same ? previous.Select(i => positions[i]).ToArray() : guideRoles;
+                return roles != null && roles.All(role => positions.Contains(role))
+                    ? new GuidePick(editors, positions, roles, same) : null;
+            }
+
+            void PreviewLayout(ReplayTextRequest text, GuidePick pick)
+            {
+                var fresh = LayoutFor(text, ObservationWindows.Choices().Select(ReplayTarget.AppChoice)
+                    .Where(ReplayTarget.IsEditor).ToArray());
+                if (!pick.Matches(fresh))
+                { appStatus.Text = "Layout changed. Choose the windows again."; return; }
+                changingApp = true;
+                try { appWindow.SelectedItem = pick.Guide; }
+                finally { changingApp = false; }
+                if (pick.Guide.SameWindow(SelectedApp))
+                    RunApp(ReplayAppMode.Preview, text.Bind(pick.Journal).Bind(pick.History));
+            }
+
             // Prioritize known editors without inspecting any document or
             // excluding other apps with an accessible text surface.
-            void PreferEditors()
+            void PreferEditors(ReplayTextRequest text)
             {
                 var all = appWindow.Items.Cast<VisionWindowSource>().ToArray();
-                var editors = all.Where(w => w.Label.StartsWith("Notepad ", StringComparison.OrdinalIgnoreCase)).ToArray();
-                if (editors.Length == 0 || editors.Length == all.Length) return;
+                var editors = all.Where(ReplayTarget.IsEditor).ToArray();
+                var layout = LayoutFor(text, editors);
+                if (editors.Length == 0 || editors.Length == all.Length && layout == null) return;
                 editorChoices = all;
-                appWindow.ItemsSource = editors.Cast<object>().Concat(new object[] { MoreEditors }).ToArray();
+                var choices = editors.Cast<object>().ToList();
+                if (layout != null) choices.Add(layout);
+                if (editors.Length != all.Length) choices.Add(MoreEditors);
+                appWindow.ItemsSource = choices;
             }
 
             bool RestoreEditorChoices()
@@ -648,7 +714,7 @@ public sealed partial class StudioWindow
                     else appWindow.Items.Filter = item => item is VisionWindowSource w &&
                         w.Label.StartsWith("CalculatorApp ", StringComparison.OrdinalIgnoreCase);
                 }
-                if (text != null && (!text.NeedsSource || text.From == ReplayTextRequest.Input.Selection)) PreferEditors();
+                if (text != null && (!text.NeedsSource || text.From == ReplayTextRequest.Input.Selection)) PreferEditors(text);
                 windowHint.Text = text?.WindowHint ?? "Select an app window…";
                 appStatus.Text = link?.Plan.History == null ? PickHint(text) :
                     "Choose a separate editor with a guide, such as a status and its explanation on each line.";
@@ -931,7 +997,12 @@ public sealed partial class StudioWindow
             internal string CompleteApp(ReplayAppRun run)
             {
                 if (run.Verified && run.DocumentPlan?.History != null && run.DocumentPlan.Choice?.CanGuide == true)
+                {
                     lastGuide = run.DocumentPlan.Choice;
+                    layoutLesson = lastGuide;
+                    guideWindows = new[] { run.DocumentPlan.Request.Through, run.DocumentPlan.History, run.Source };
+                    guideRoles = ReplayTarget.GuideRoles(guideWindows);
+                }
                 if (run.PlacingResult)
                 {
                     if (!run.Verified) return run.Status;

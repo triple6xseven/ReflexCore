@@ -74,15 +74,65 @@ internal sealed partial class ReplayTarget
     internal static string[] WindowHints(VisionWindowSource[] group)
     {
         if (group.Length < 2) return null;
-        var x = new long[group.Length];
-        var y = new long[group.Length];
+        var frames = Frames(group);
+        return frames == null ? null : Labels(frames);
+    }
+
+    static System.Drawing.Rectangle[] Frames(VisionWindowSource[] group)
+    {
+        var frames = new System.Drawing.Rectangle[group.Length];
         for (int i = 0; i < group.Length; i++)
         {
             if (!GetWindowRect(group[i].Window, out var r)) return null;
-            x[i] = (long)r.Left + r.Right;
-            y[i] = (long)r.Top + r.Bottom;
+            frames[i] = System.Drawing.Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
         }
-        return PositionHints(x, y);
+        return frames;
+    }
+
+    static string[] Labels(System.Drawing.Rectangle[] frames) =>
+        PositionHints(frames.Select(r => (long)r.Left + r.Right).ToArray(),
+                      frames.Select(r => (long)r.Top + r.Bottom).ToArray());
+
+    internal static bool IsEditor(VisionWindowSource w) =>
+        w.Label.StartsWith("Notepad ", StringComparison.OrdinalIgnoreCase);
+
+    // A cascade can name the same windows again. It cannot teach the role
+    // of a replacement. Only transfer a clearly separated row or column.
+    internal static string[] GuideRoles(VisionWindowSource[] editors, bool sameWindows = false)
+    {
+        if (editors.Length != 3 || editors.Any(w => w == null || !IsEditor(w) || w.Pid != editors[0].Pid ||
+            !ObservationWindows.Measure(w.Window, w.Pid, out _))) return null;
+        return sameWindows ? WindowHints(editors) : GuidePositions(Frames(editors));
+    }
+
+    // Map by window lifetime first. A partially replaced set is ambiguous
+    // even if the remaining apps happen to have the previous geometry.
+    internal static int[] PreviousRoles(VisionWindowSource[] previous, VisionWindowSource[] current)
+    {
+        if (previous?.Length != 3 || current.Length != 3 || previous.Any(w => w == null)) return null;
+        var matches = previous.Select(old => Array.FindIndex(current, old.SameWindow)).ToArray();
+        if (matches.All(i => i == -1)) return Array.Empty<int>();
+        return matches.All(i => i >= 0) && matches.Distinct().Count() == 3 ? matches : null;
+    }
+
+    internal static string[] GuidePositions(System.Drawing.Rectangle[] frames)
+    {
+        if (frames?.Length != 3 || frames.Any(r => r.Width <= 0 || r.Height <= 0)) return null;
+        var labels = Labels(frames);
+        if (labels == null) return null;
+        bool row = labels.Contains("Left");
+        var sorted = frames.OrderBy(r => row ? r.Left : r.Top).ToArray();
+        int common = frames.Min(r => row ? r.Bottom : r.Right) - frames.Max(r => row ? r.Top : r.Left);
+        if (common < frames.Min(r => row ? r.Height : r.Width) / 2) return null;
+        for (int i = 1; i < sorted.Length; i++)
+        {
+            var a = sorted[i - 1];
+            var b = sorted[i];
+            int overlap = row ? a.Right - b.Left : a.Bottom - b.Top;
+            int shorter = row ? Math.Min(a.Width, b.Width) : Math.Min(a.Height, b.Height);
+            if (overlap > shorter / 5) return null;
+        }
+        return labels;
     }
 
     // Coordinates are doubled centers. Use one unambiguous axis across

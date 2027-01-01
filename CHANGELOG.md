@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Choose three editors together](docs/REFLEXREPLAY.md#choose-the-three-editors-together)** in the Replay draft. A verified lookup can offer the same windows after a move or reuse their arrangement with a new journal, history and guide.
+
 - **[Go straight to the guide](docs/REFLEXREPLAY.md#go-straight-to-the-guide)** in Replay Tasks combines an optional calculation, a learned lookup and a status with a single final preview. A whole numeric journal field now excludes decimal and code fragments.
 
 - **[Follow a calculated amount](docs/REFLEXREPLAY.md#follow-a-calculated-amount)** in the Replay draft. Use a demonstrated operation to find a reference, its status and an explanation across windows. If a repeat finds two numbers in a file name, correct the selection and use **Check again** while the original window choices are still available.

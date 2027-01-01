@@ -43,6 +43,15 @@ After you teach a journal lookup and an answer, **Tasks → Go straight to the g
 
 Replay keeps the option on in this panel after a verified guide selection. Clear it to inspect each step. Forgetting the answer or key removes the option. The preference creates no new saved lesson or list of windows. For a whole-number field in a journal, use a separate column. **144** cannot select the row for **144.5**, **144%** or **A-144** under a whole-word rule.
 
+### Choose the three editors together
+
+After **Show explanation** succeeds, start another direct guide request from Calculator or File Explorer. At the journal prompt, review the roles printed beside the three individual choices.
+
+- **Same windows** follows the three open Notepad windows even if you rearranged them. Check the active tabs before you choose.
+- **Use layout** carries the order into three different windows. For example, put the journal on the left, the history in the middle and the guide on the right in both sets. Keep the windows in a clear row or column.
+
+Select the group to preview the new answer. Only **Show explanation** selects text. If one editor was replaced, an extra one is visible or the positions are unclear, pick the documents individually. Roles last only in this Replay panel. [Try a second set of documents](../tests/replay_apps/README.md#transfer-to-three-new-windows).
+
 ### Reuse a calculation
 
 For example, you know a pack contains four parts. You want to find the total in an open dispatch list when the number of packs changes.
