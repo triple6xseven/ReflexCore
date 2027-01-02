@@ -1040,6 +1040,49 @@ internal sealed partial class ReplayLab
         await Apply(true);
         Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 1 && State()["matches"] == 10, "pair_result");
         Note("PASS compound_setting");
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        var apply = (Button)Get(Apps, "applyApp");
+        int Credit() => (int)Property(picker.SelectedItem, "Verified");
+        async Task StopAfterFirst(bool forms, string layout)
+        {
+            await Choose(forms, layout);
+            await Preview();
+            PressApp("applyApp");
+            await WaitFor(() => !Busy || State()["caseChanges"] == 1, "pair_first_timeout");
+            Require(Busy && State()["wordsChanges"] == 0, "missed_pair_stop");
+            PressApp("stopApp");
+            Require(!Busy && !apply.IsEnabled && Credit() == 1, "pair_auto_resume");
+            await Preview();
+            Require(Caption.StartsWith("1 of 2 match.") && (string)apply.Content == "Apply step 2" &&
+                State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 && Credit() == 1,
+                "pair_no_resume_preview");
+        }
+        await StopAfterFirst(false, "late-duplicate");
+        File.WriteAllText(Evidence + ".duplicate", "1");
+        await WaitFor(() => State()["hasDuplicate"] == 1, "pair_duplicate_timeout");
+        await Apply(false);
+        Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 &&
+            State()["duplicateChanges"] == 0 && Credit() == 1, "pair_changed_on_stale_resume");
+        Note("PASS stopped_pair_stale_step_two");
+        foreach (bool forms in new[] { true, false })
+        {
+            await StopAfterFirst(forms, "normal");
+            await Apply(true);
+            Require(Caption.Contains("Step 2 verified") && State()["caseChanges"] == 1 &&
+                State()["wordsChanges"] == 1 && State()["matches"] == 10 && Credit() == 1,
+                "pair_resume_repeat_or_credit");
+            Note(forms ? "PASS stopped_pair_forms" : "PASS stopped_pair_wpf");
+        }
+        await Choose(true);
+        await Preview();
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || State()["wordsChanges"] == 1, "pair_second_timeout");
+        Require(Busy, "missed_second_stop");
+        PressApp("stopApp");
+        await Preview(false);
+        Require(Caption.StartsWith("2 of 2 match.") && Credit() == 1 &&
+            State()["caseChanges"] == 1 && State()["wordsChanges"] == 1, "second_reissued");
+        Note("PASS stopped_after_both_no_reissue");
         await Choose(false, "case-on");
         await Preview();
         Require(Caption.Contains("Only step 2"), "pair_initial_state");
@@ -1064,8 +1107,25 @@ internal sealed partial class ReplayLab
             Require(Caption.StartsWith("Could not verify both") && State()["caseChanges"] == (lost ? 1 : 2) &&
                 State()["wordsChanges"] == 1 && State()["matches"] == (lost ? 30 : 40), mode);
             Require((int)Property(((ComboBox)Get(Apps, "appSkills")).SelectedItem, "Verified") == 2, "wrong_pair_credit");
+            if (lost)
+            {
+                await Preview(false);
+                Require(Caption.StartsWith("1 of 2 match.") && Credit() == 2 &&
+                    State()["caseChanges"] == 1 && State()["wordsChanges"] == 1, "uncertain_second_reissued");
+                Note("PASS changed_partner_read_only");
+            }
             Note("PASS " + mode);
         }
+        // Same visible end state as a clean stop after step 1. In this case
+        // the application actually accepted step 2 and undid it immediately.
+        await Choose(false, "pair-return");
+        await Preview();
+        await Apply(false);
+        await Preview(false);
+        Require(Caption.StartsWith("1 of 2 match.") && Credit() == 2 &&
+            State()["caseChanges"] == 1 && State()["wordsChanges"] == 2 && State()["matches"] == 30,
+            "reversed_second_reissued");
+        Note("PASS attempted_second_read_only");
         await Choose(true, "sibling");
         await WaitFor(() => File.Exists(Evidence + ".sibling"), "sibling_timeout");
         int first = State()["hwnd"], second = State(".sibling")["hwnd"];

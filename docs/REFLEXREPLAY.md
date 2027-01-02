@@ -243,7 +243,7 @@ After a stop, use **Check result** within one minute to read the original search
 
 The check never clicks or updates history, even when both options match. A missing, replaced or ambiguous option cannot confirm a result. Changing the window or lesson clears the check.
 
-If you stopped a suggested pair after the first setting changed, look for **Apply step 2**. This fresh preview is available only when Replay has never attempted the second change and still recognizes the original options and the expected intermediate view. The original one-minute deadline still applies. Review the second setting before clicking. Replay checks the view again and credits only the verified second change. An uncertain second attempt remains read-only.
+If you stopped after the first search setting changed, choose **Check result**. For a pair you taught together or a pair Replay suggested, **Apply step 2** appears only when the second change was never attempted and the original controls still match the expected view. The original one-minute deadline still applies. Review the second setting before clicking. A suggested pair credits only the second lesson. A pair taught together keeps its earlier count. If the application accepted and reversed the second change, the check stays read-only even when the screen looks ready to continue.
 
 In the window list, **(dialog)** identifies a standard Windows dialog separately from the program that opened it. [Try transferring a lesson between Windows Find and a WPF notebook](../tests/replay_apps/README.md#try-windows-find).
 

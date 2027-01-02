@@ -13,6 +13,7 @@ namespace ReflexCore.Studio;
 internal sealed class ReplayAppPreview
 {
     readonly Stopwatch age = Stopwatch.StartNew();
+    internal Stopwatch Age => age;
     internal readonly ReplayAppLesson Lesson;
     internal readonly ReplayAppPlan Plan;
     internal readonly VisionWindowSource Source;
@@ -368,7 +369,8 @@ internal sealed class ReplayAppRun : IDisposable
         {
             string status = recheck.Read(controls, Lesson, memory, out var remaining);
             if (remaining != null)
-                Preview = new ReplayAppPreview(remaining, Source, controls, recheck.InitialProfile, true, recheck.Age);
+                Preview = new ReplayAppPreview(remaining, Source, controls,
+                    remaining.ResumedPair ? ReplayAppSurface.Profile(controls) : recheck.InitialProfile, true, recheck.Age);
             return End(status);
         }
         int profile = ReplayAppSurface.Profile(controls);
