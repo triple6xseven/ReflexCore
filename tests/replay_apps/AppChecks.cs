@@ -792,6 +792,44 @@ internal sealed partial class ReplayLab
         var picker = (ComboBox)Get(Apps, "appSkills");
         var apply = (Button)Get(Apps, "applyApp");
         const string prefix = "Suggested from your recent choices", sequence = "Match case · on → Whole word · on";
+        // The middle of a list was never demonstrated. Repeat both choices
+        // at both ends in WinForms before asking the Russian WPF notebook.
+        foreach (var edge in new[] { "list-start", "list-end" })
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                await Choose(true, edge);
+                var location = State();
+                Require(edge == "list-start" ? location["first"] == 0 : location["last"] == location["count"] - 1,
+                    "list_position_" + edge);
+                await Teach("caseFlag", true, "Match case");
+                await Teach("wordFlag", true, "Whole word");
+                Require(State()["matches"] == 10 && State()["first"] == location["first"], "source_list_moved");
+            }
+            await Choose(false);
+            if (edge == "list-start")
+            {
+                await Suggest("No clear preference", false);
+                Note("PASS one_list_edge_insufficient");
+            }
+        }
+        var middle = State();
+        Require(middle["first"] > 0 && middle["last"] < middle["count"] - 1, "list_not_between_edges");
+        await Suggest("Suggested from similar windows", true);
+        Require(Caption.Contains(sequence) && Caption.Contains("different scroll positions") &&
+            (string)apply.Content == "Apply both" && State()["matches"] == 70, "middle_preview");
+        await Apply(true);
+        var applied = State();
+        Require(applied["matches"] == 10 && applied["first"] == middle["first"] &&
+            applied["caseChanges"] == 1 && applied["wordsChanges"] == 1, "middle_effect");
+        PressApp("refreshApp");
+        Require(picker.Items.Count == 2 && picker.Items.Cast<object>().All(item =>
+            (int)Property(item, "Demonstrations") == 4 && (int)Property(item, "Verified") == 1 &&
+            (int)Property(item, "SuggestedVerifications") == 1), "middle_credit");
+        Note("PASS sequence_at_unseen_scroll_position");
+        PressApp("forgetApp");
+        PressApp("forgetApp");
+
         void Counts(int value)
         {
             Require(picker.Items.Count == 2 && picker.Items.Cast<object>().All(item =>
