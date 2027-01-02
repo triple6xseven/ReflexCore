@@ -39,8 +39,20 @@ internal sealed class ReplayAppPlan
         internal int InitialProfile { get; private set; }
         long firstRevision, nextRevision;
         ReplayAppSurface[] pairStart;
+        ReplayAppPlan openPage;
+        ReplayAppSurface[] pageView;
 
         ResultCheck(params (ReplayAppSurface, bool)[] targets) => this.targets = targets;
+
+        // Called only while step 1 is still running. A later result check
+        // must never discover a new target or inherit the initial approval.
+        internal static ResultCheck OnSettledPage(ReplayAppPreview preview, ReplayAppSurface[] controls)
+        {
+            var page = preview.Plan.OnPage(controls);
+            if (!page.Pending || page.NeedFirst || !page.NeedSecond ||
+                !preview.Plan.First.Same(page.First) || !page.Second.OnSettingsPage) return null;
+            return new ResultCheck((page.First, true)) { Age = preview.Age, openPage = page, pageView = controls };
+        }
 
         internal static ResultCheck For(ReplayAppPreview preview, ReplayAppSurface last)
         {
@@ -85,8 +97,18 @@ internal sealed class ReplayAppPlan
                 if (found.Length != 1 || !option.Same(found[0]))
                     return "An original option is no longer identifiable. Nothing sent.";
                 if (option.Action == ReplayAppAction.SettingsTab)
+                {
+                    if (openPage != null && found[0].Checked && lesson == openPage.Lesson &&
+                        memory?.Contains(lesson) == true && (openPage.Route == null || memory.Contains(openPage.Route)) &&
+                        ReplayAppSurface.SameView(pageView, controls) && Current)
+                    {
+                        remaining = openPage;
+                        remaining.ResumedPair = true;
+                        return $"Settings is open. No input sent. Review step 2 only · {remaining.Goal}.";
+                    }
                     return (found[0].Checked ? "Settings is open." : "Settings is not open.") +
-                        " The option was not bound. Preview again. Read only. History unchanged.";
+                        " Preview again. Read only. History unchanged.";
+                }
                 if (found[0].AtGoal(goal)) matched++;
                 states[i] = ReplayAppLesson.Describe(option.Action, targets.Length == 1 ? goal : found[0].Checked);
             }

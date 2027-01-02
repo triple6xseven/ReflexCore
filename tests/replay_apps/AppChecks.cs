@@ -1289,9 +1289,41 @@ internal sealed partial class ReplayLab
             Note("PASS interrupted_" + mode + (beforeOption ? "_tab_only" : "_option") + "_no_credit");
         }
 
-        // Two independent examples. Neither one demonstrates a pair.
         const string single = "Open Settings", match = "Match case · on";
         object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
+
+        // Stop after the Settings controls have settled but before Replay
+        // is allowed to queue the second action. The app owns the counters.
+        async Task StopOnPage(string mode, string label, bool resume)
+        {
+            await Choose(false, mode);
+            picker.SelectedItem = Lesson(label);
+            string prior = LessonState(picker.SelectedItem);
+            await Preview();
+            var originalClock = Property(Get(Apps, "appPreview"), "Age");
+            PressApp("applyApp");
+            await WaitFor(() => !Busy || (int)Get(Get(desk, "appRun"), "confirmedAt") >= 0, "page_settle");
+            Require(Busy && State()["tabChanges"] == 1 && State()["caseChanges"] == 0, "page_stop_gap");
+            PressApp("stopApp");
+            Require(!Busy && (string)((Button)Get(Apps, "previewApp")).Content == "Check result", "page_check");
+            await Preview(resume);
+            Check("page_review", 1, 1, mode == "pages-on" ? 1 : 0, 0,
+                missing: mode == "pages-missing", duplicate: mode == "pages-duplicate");
+            if (resume)
+            {
+                Require(Caption.Contains("Review step 2 only") && Caption.Contains(match) &&
+                    (string)((Button)Get(Apps, "applyApp")).Content == "Apply step 2" &&
+                    ReferenceEquals(originalClock, Property(Get(Apps, "appPreview"), "Age")), "page_suffix");
+                await Apply(true);
+                Check("page_resume", 1, 1, 1, 1);
+                Require(Caption.Contains("History unchanged"), "page_resume_status");
+            }
+            PressApp("refreshApp");
+            Require(LessonState(Lesson(label)) == prior, "page_resume_credit");
+            Note("PASS stopped_after_settings_" + mode + (resume ? "_resume_once" : "_read_only"));
+        }
+
+        // Two independent examples. Neither one demonstrates a pair.
         await Choose(true);
         await Teach("caseFlag", true, match);
         await Choose(false, "pages");
@@ -1306,6 +1338,8 @@ internal sealed partial class ReplayLab
         string Votes() => Json.Serialize(((Array)Property(Call(store, "Load"), "Habits")).Cast<object>()
             .Select(h => new[] { Property(h, "Profile"), Property(h, "Votes") }).ToArray());
         var initialVotes = Votes();
+        await StopOnPage("pages", match, true);
+        Require(LessonState(Lesson(single)) == route && Votes() == initialVotes, "page_resume_route_credit");
         foreach (var mode in new[] { "pages", "pages-on", "pages-duplicate", "pages-outside" })
         {
             await Choose(false, mode);
@@ -1349,6 +1383,9 @@ internal sealed partial class ReplayLab
         Require((int)Property(picker.SelectedItem, "Verified") == 1, "pages_first_credit");
         Note("PASS pages_settings_then_case");
         await Interrupted("pages", beforeOption: true);
+        await StopOnPage("pages", enable, true);
+        foreach (var mode in new[] { "pages-on", "pages-duplicate", "pages-missing", "pages-outside" })
+            await StopOnPage(mode, enable, false);
         foreach (var mode in new[] { "pages", "pages-open", "normal", "late-duplicate" })
             await Interrupted(mode);
         foreach (var mode in new[] { "pages-duplicate", "pages-missing", "pages-outside" })

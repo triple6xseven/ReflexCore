@@ -1,5 +1,6 @@
 ## Unreleased
 
+- [Resume inside Settings](docs/REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another) after stopping a Replay lesson. When the option was already visible and never touched, review and apply just that option without reopening the tab.
 - After stopping a two-option lesson, use **Check result** to review what changed. **Apply step 2** is available only if Replay can still verify the first change and has never tried the second. It needs fresh approval and gives no extra credit for completing the pair.
 - The [Windows exercise](docs/REPLAY-DECISIONS.md#pick-a-retained-lesson-by-task) can keep separate demonstrated search settings in a local registry. It checks the original and new documents, distinguishes opted-in examples from controls, and shows when different actions have the same model inputs. The installed skill list stays unchanged.
 

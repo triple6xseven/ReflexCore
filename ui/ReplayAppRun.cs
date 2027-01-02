@@ -216,8 +216,9 @@ internal sealed class ReplayAppRun : IDisposable
     internal bool Verified { get; private set; }
     internal string Status { get; private set; }
     internal bool Attempted => Volatile.Read(ref attempted) != 0;
+    ReplayAppPlan.ResultCheck settledPage;
     internal ReplayAppPlan.ResultCheck UnconfirmedOptions => Attempted && !Verified ?
-        ReplayAppPlan.ResultCheck.For(permission, observed) : null;
+        settledPage ?? ReplayAppPlan.ResultCheck.For(permission, observed) : null;
     internal ReplayAppSurface.PaintScale.ResultCheck UnconfirmedCanvas =>
         Attempted && !Verified && permission?.Paint != null ? new(permission.Paint) : paint?.PendingCheck;
     readonly ReplayAppPlan.ResultCheck recheck;
@@ -648,6 +649,7 @@ internal sealed class ReplayAppRun : IDisposable
                     return End("Step 1 held, but the view changed. Step 2 was skipped.");
                 before = plan.Second.IsTab ? permission.State : result;
                 partner = current;
+                settledPage = null; // No resumption once the second command can be queued.
                 observed = plan.Second;
                 Desired = plan.SecondGoal;
                 confirmedAt = -1;
@@ -936,6 +938,7 @@ internal sealed class ReplayAppRun : IDisposable
         }
         if (Placement) return ReadPosition(reading.Placement, now);
         var result = reading.Controls;
+        if (settledPage != null && !ReplayAppSurface.SameView(pageReading, result)) settledPage = null;
         // A missing results list can reverse a preference. Reobserve only
         // before ranking, or when the initial provider tree was empty.
         // Never resubmit input or restart a demonstration after Ready.
@@ -1026,6 +1029,8 @@ internal sealed class ReplayAppRun : IDisposable
                     Status = "Settings opened. Checking the available search options…";
                     return now - lastGesture > 5000 && End("No stable search option appeared in Settings.");
                 }
+                if (!teaching && confirmedAt < 0)
+                    settledPage = ReplayAppPlan.ResultCheck.OnSettledPage(permission, pageReading);
             }
             // A delayed UI tick is not an additional observation. Require a
             // fresh read that began near the end of the observation window.
