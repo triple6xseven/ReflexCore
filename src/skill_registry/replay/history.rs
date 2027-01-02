@@ -22,11 +22,53 @@ fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
 }
 
 pub(super) fn inspect(path: &Path) -> Result<Value> {
-    Ok(read(path)?.report)
+    let mut study = read(path)?;
+    if let Some(review) = study.interruption {
+        study.report["interruption"] = json!(review);
+    }
+    Ok(study.report)
+}
+
+// Read the same records at interruption and on later inspection. In particular
+// a check-box notification is not a second Windows Find request.
+#[derive(serde::Serialize)]
+pub(super) struct Interruption {
+    generation: u8,
+    app: App,
+    phase: Phase,
+    last_verified_generation: Option<u8>,
+    last_record: &'static str,
+}
+
+impl Interruption {
+    pub fn message(&self) -> String {
+        let detail = match self.last_record {
+            "toggle_without_search" => "Filter change recorded. No follow-up search recorded.",
+            "matching_state" => "The saved state matches, but the action was never confirmed.",
+            "last_record_unchanged" => "The last saved state is unchanged.",
+            "other_change" => "The application recorded a different change.",
+            _ => "The application record could not be checked.",
+        };
+        let previous = self
+            .last_verified_generation
+            .map(|n| format!("Step {n} verified. "))
+            .unwrap_or_default();
+        format!(
+            "{previous}Step {} ({:?}) unconfirmed. {detail} No retry.",
+            self.generation, self.app
+        )
+    }
+}
+
+pub(super) fn interrupted(db: &Connection, apps: &Directory) -> Result<Option<Interruption>> {
+    // The owner still holds the original database exclusively. No reopen,
+    // retry, or read of an archived lesson is needed on the failure path.
+    Ok(snapshot(db, Some(apps), true, false)?.interruption)
 }
 
 struct History {
     report: Value,
+    interruption: Option<Interruption>,
     archive: Option<(ledger::Capsule, Vec<u8>)>,
     bound: usize,
     experience: experience::Report,
@@ -182,6 +224,8 @@ fn snapshot(
     let mut unresolved = 0;
     let mut changed = 0;
     let mut last_read = None;
+    let mut last_verified_generation = None;
+    let mut interruption = None;
     if db.query_row("SELECT COUNT(*) FROM run_policy", [], |r| {
         r.get::<_, i64>(0)
     })? != 1
@@ -259,11 +303,19 @@ fn snapshot(
                 unresolved += 1;
                 let initial = reading.state;
                 let goal = context.goal;
-                interrupted = Some(match apps.and_then(|a| owner::read_saved(a, id).ok()) {
+                let last_record = match apps.and_then(|a| owner::read_saved(a, id).ok()) {
                     Some(actual) if actual.environment == before["before"]["environment"] => {
                         after_stop(phase, goal, initial, actual.state)
                     }
                     _ => "unavailable",
+                };
+                interrupted = Some(last_record);
+                interruption = Some(Interruption {
+                    generation: n,
+                    app,
+                    phase,
+                    last_verified_generation,
+                    last_record,
                 });
                 "unconfirmed"
             }
@@ -330,6 +382,7 @@ fn snapshot(
                         if saved["environment"] == actual.environment && expected == actual.state {
                             if origin.is_some() && status == "verified" {
                                 bound += 1;
+                                last_verified_generation = Some(n);
                             }
                             counts = Some([initial.matches, actual.state.matches]);
                             elapsed = Some(end - issued);
@@ -387,6 +440,7 @@ fn snapshot(
     let experience = audit.report(sealed, changed, unresolved);
     Ok(History {
         bound,
+        interruption,
         report: json!({
             "schema":"reflexcore.replay.history.v1", "steps":steps, "completion_recorded":sealed,
             "reviewed_preview":preview, "lesson_store_matches":archive.is_some(),

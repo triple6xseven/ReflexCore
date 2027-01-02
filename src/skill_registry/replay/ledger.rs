@@ -330,6 +330,18 @@ impl Ledger {
         )?)
     }
 
+    pub fn interrupt_and_review(
+        &mut self,
+        apps: &crate::local_files::Directory,
+    ) -> Result<Option<super::history::Interruption>> {
+        if self.interrupt()? == 0 {
+            return Ok(None);
+        }
+        // A failed diagnostic must not hide the original error or turn
+        // an interrupted session into a successful one.
+        Ok(super::history::interrupted(&self.db, apps).ok().flatten())
+    }
+
     pub fn finish(&mut self, result: Settlement) -> Result<()> {
         let scope = &result.scope;
         if self.next_scope()?.ok_or("route exhausted")?.id()? != scope.id()? {

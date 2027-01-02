@@ -121,7 +121,9 @@ internal sealed class ReplayAppPlan
                     return $"{result}. No input sent. Review step 2 only · {next.Description}.";
                 }
             }
-            return result + ". Read only. History unchanged.";
+            return targets.All(t => ReplayAppLesson.Search(t.Option.Action)) ?
+                result + ". Settings only. Search results unchecked. History unchanged." :
+                result + ". Read only. History unchanged.";
         }
     }
 

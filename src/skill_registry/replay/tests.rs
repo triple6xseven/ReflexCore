@@ -837,15 +837,29 @@ fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writin
         let (scope, offer, mut read) = prepare(ledger.next_scope().unwrap().unwrap());
         read.tick = 100;
         let overlap = Choice::reserve(scope, offer, read, 101).unwrap();
-        if stop {
-            ledger.interrupt().unwrap();
-        }
+        let live = stop.then(|| {
+            let apps = root.0.join("apps");
+            fs::create_dir(&apps).unwrap();
+            let apps = crate::local_files::Directory::owned_parent(&apps).unwrap();
+            let note = ledger.interrupt_and_review(&apps).unwrap().unwrap();
+            assert!(note.message().contains("Step 2 (Forms) unconfirmed."));
+            assert!(ledger.interrupt_and_review(&apps).unwrap().is_none());
+            assert!(ledger.next_scope().is_err());
+            serde_json::json!(note)
+        });
         drop(ledger);
         let before = fs::read(&file).unwrap();
         let report = history::inspect(&root.0).unwrap();
         assert_eq!(report["steps"][0]["witness"], "unavailable");
         assert_eq!(report["steps"][1]["witness"], "unconfirmed");
         assert_eq!(report["steps"][1]["after_interruption"], "unavailable");
+        let check = &report["interruption"];
+        assert_eq!(check["generation"], 2);
+        assert_eq!(check["last_record"], "unavailable");
+        assert!(check["last_verified_generation"].is_null());
+        if let Some(live) = live {
+            assert_eq!(check, &live);
+        }
         assert!(report["steps"][0]["after_interruption"].is_null());
         assert_eq!(report["unresolved"], 1);
         assert_eq!(report["completion_recorded"], false);

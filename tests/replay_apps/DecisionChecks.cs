@@ -152,7 +152,8 @@ internal sealed partial class ReplayLab
         PressApp("stopApp");
         await Preview(false);
         CheckFindNotification(goal);
-        Require(Caption.StartsWith("Already set") && State()["matches"] == 7 && Credit() == credit, "find_stop_credit");
+        Require(Caption.StartsWith("Already set") && Caption.Contains("Search results unchecked") &&
+            State()["matches"] == 7 && Credit() == credit, "find_stop_credit");
         Note("PASS find_stop_before_search_" + goal);
 
         await Prepare();

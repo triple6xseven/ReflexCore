@@ -453,9 +453,18 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     let mut ledger = Ledger::new(db, session, run, compatibility, task)?;
     let actor = Actor::open(&kit, &apps, mode)?;
     let outcome = exercise(&mut ledger, &apps, actor);
-    if outcome.is_err() {
-        ledger.interrupt()?;
+    let review = if outcome.is_err() {
+        ledger.interrupt_and_review(&apps)?
+    } else {
+        None
+    };
+    let mut report = ledger.report()?;
+    if let Some(note) = review {
+        eprintln!("{}", note.message());
+        report["interruption"] = json!(note);
+    } else if outcome.is_err() && report["interrupted_or_pending"] != 0 {
+        eprintln!("Replay interrupted. Readback unavailable. No retry.");
     }
-    println!("{}", ledger.report()?);
+    println!("{report}");
     outcome
 }
