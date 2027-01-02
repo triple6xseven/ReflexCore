@@ -488,11 +488,14 @@ impl Drop for Scratch {
 }
 
 fn recorded_study(demonstration: Option<u8>) -> (Scratch, String, String) {
+    recorded_in(Scratch::new(), demonstration)
+}
+
+fn recorded_in(mut root: Scratch, demonstration: Option<u8>) -> (Scratch, String, String) {
     use super::owner;
     use crate::{local_files::Directory, skill_transfer::canonical_digest};
     use std::{fs, time::Instant};
 
-    let mut root = Scratch::new();
     let file = root.0.join("experience.sqlite3");
     let apps = root.0.join("apps");
     fs::create_dir(&apps).unwrap();
@@ -553,6 +556,54 @@ fn recorded_study(demonstration: Option<u8>) -> (Scratch, String, String) {
         .unwrap()
         .to_owned();
     (root, kit, id)
+}
+
+#[test]
+fn registry_resolves_an_intent_only_from_retained_operator_lessons() {
+    use super::registry::{next_path, Registry};
+    use std::fs;
+
+    let library = Scratch::new();
+    let teach = |intent| {
+        let path = next_path(&library.0).unwrap();
+        fs::create_dir(&path).unwrap();
+        recorded_in(Scratch(path, vec![]), intent)
+    };
+    let (a, kit, case) = teach(Some(1));
+    let (b, _, word) = teach(Some(2));
+    let (_supplied, _, _) = teach(None);
+    let registry = || Registry::read(&library.0, &kit).unwrap();
+    let list = registry().catalog().unwrap();
+    assert_eq!(list["lessons"].as_array().unwrap().len(), 2);
+    assert_eq!(list["withheld"], 1);
+    assert_eq!(list["lessons"][0]["confirmed_examples"], 2);
+    assert_eq!(list["execution_authority"], false);
+    assert!(!list.to_string().contains(library.0.to_str().unwrap()));
+    assert_eq!(registry().select(1, None).unwrap().0.id().unwrap(), case);
+    assert_eq!(registry().select(2, None).unwrap().0.id().unwrap(), word);
+    assert!(registry().select(2, Some(&case)).is_err());
+    assert!(Registry::read(&library.0, "other")
+        .unwrap()
+        .select(2, None)
+        .is_err());
+
+    let (_another, _, second) = teach(Some(1));
+    assert!(registry().select(1, None).is_err());
+    assert_eq!(
+        registry().catalog().unwrap()["lessons"][0]["requires_selection"],
+        true
+    );
+    assert_eq!(
+        registry().select(1, Some(&second)).unwrap().0.id().unwrap(),
+        second
+    );
+    assert!(registry().select(2, None).is_ok());
+
+    fs::remove_file(&a.1[10]).unwrap(); // source retention
+    assert!(registry().select(1, Some(&case)).is_err());
+    assert_eq!(registry().select(1, None).unwrap().0.id().unwrap(), second);
+    fs::write(b.0.join("apps/presets/replay-apps-v1.bin"), b"changed").unwrap();
+    assert!(registry().select(2, None).is_err());
 }
 
 #[test]

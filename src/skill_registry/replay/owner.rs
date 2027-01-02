@@ -3,6 +3,7 @@
 use super::{
     decision::*,
     ledger::{Ledger, Task},
+    registry::{next_path, Registry},
 };
 use crate::{
     local_files::{self, Directory},
@@ -30,7 +31,14 @@ const FILES: [&str; 5] = [
     "ReflexCore.Studio.dll",
     "Fonts/catalog.json",
 ];
-const USAGE: &str = "learning replay inspect <study> | choices <kit> <study>... | recall <kit> <new directory> <original study> --allow-owned-input [--windows-find] [--expect-capsule <id>] | qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
+const USAGE: &str = concat!(
+    "learning registry replay <library> | learning replay ",
+    "teach <library> --allow-owned-input [--learn] | ",
+    "apply <library> <new directory> <match-case|whole-word> --allow-owned-input [--windows-find] [--expect-capsule <id>] | ",
+    "inspect <study> | choices <kit> <study>... | ",
+    "recall <kit> <new directory> <original study> --allow-owned-input [--windows-find] [--expect-capsule <id>] | ",
+    "qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]"
+);
 const PROFILE: &str = "replay-apps-v1.bin";
 
 pub(super) const KIT_TABLE: &str =
@@ -305,18 +313,45 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         println!("{}", super::history::choices(studies, &kit.id()?)?);
         return Ok(());
     }
-    let [cmd, kit, directory, input, "--allow-owned-input", flags @ ..] = args else {
-        return Err(USAGE.into());
+    if let ["registry", library] = args {
+        let root = Path::new(library);
+        let kit = Kit::open(&root.join("kit"))?;
+        println!("{}", Registry::read(root, &kit.id()?)?.catalog()?);
+        return Ok(());
+    }
+    let (cmd, package, directory, input, flags) = match args {
+        ["teach", library, "--allow-owned-input", flags @ ..] => (
+            "teach",
+            *library,
+            next_path(Path::new(library))?,
+            "demonstrate",
+            flags,
+        ),
+        [cmd, package, directory, input, "--allow-owned-input", flags @ ..]
+            if matches!(*cmd, "apply" | "recall" | "qualify") =>
+        {
+            (
+                *cmd,
+                *package,
+                Path::new(directory).to_owned(),
+                *input,
+                flags,
+            )
+        }
+        _ => return Err(USAGE.into()),
     };
     let (flags, expected) = match flags {
-        [rest @ .., "--expect-capsule", id] if *cmd == "recall" => (rest, Some(*id)),
+        [rest @ .., "--expect-capsule", id] if matches!(cmd, "apply" | "recall") => {
+            (rest, Some(*id))
+        }
         _ => (flags, None),
     };
     if flags.iter().any(|f| {
         !matches!(
-            (*cmd, *f),
+            (cmd, *f),
             ("qualify", "--learn" | "--admit-preview" | "--controls")
-                | ("recall", "--windows-find")
+                | ("teach", "--learn")
+                | ("recall" | "apply", "--windows-find")
         )
     }) || flags.iter().collect::<std::collections::HashSet<_>>().len() != flags.len()
         || std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some()
@@ -324,12 +359,25 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     {
         return Err(USAGE.into());
     }
-    let kit = Kit::open(Path::new(kit))?;
+    let base = Path::new(package);
+    let kit = match cmd {
+        "teach" | "apply" => Kit::open(&base.join("kit"))?,
+        "qualify" | "recall" => Kit::open(base)?,
+        _ => return Err(USAGE.into()),
+    };
     let compatibility = kit.id()?;
-    let (task, mode, archive) = match *cmd {
-        "recall" => {
-            let (rule, bytes) =
-                super::history::for_recall(Path::new(input), &compatibility, expected)?;
+    let (task, mode, archive) = match cmd {
+        "apply" | "recall" => {
+            let (rule, bytes) = if cmd == "apply" {
+                let goal = match input {
+                    "match-case" => 1,
+                    "whole-word" => 2,
+                    _ => return Err(USAGE.into()),
+                };
+                Registry::read(base, &compatibility)?.select(goal, expected)?
+            } else {
+                super::history::for_recall(Path::new(input), &compatibility, expected)?
+            };
             let windows_find = flags.contains(&"--windows-find");
             let mode = match (rule.goal, windows_find) {
                 (1, false) => "--recall-case",
@@ -340,8 +388,8 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
             };
             (Task::Recall { rule, windows_find }, mode, Some(bytes))
         }
-        "qualify" => {
-            let goal = match *input {
+        "qualify" | "teach" => {
+            let goal = match input {
                 "demonstrate" => 0,
                 "match-case" => 1,
                 "whole-word" => 2,
@@ -351,7 +399,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
                 Task::Qualify {
                     goal,
                     learn: flags.contains(&"--learn"),
-                    admit: flags.contains(&"--admit-preview"),
+                    admit: cmd == "teach" || flags.contains(&"--admit-preview"),
                     controls: flags.contains(&"--controls"),
                 },
                 "--decision",
@@ -360,7 +408,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         }
         _ => return Err(USAGE.into()),
     };
-    let root = fresh(Path::new(directory))?;
+    let root = fresh(&directory)?;
     let apps = fresh(&root.path.join("apps"))?;
     if let Some(bytes) = archive {
         let presets = fresh(&apps.path.join("presets"))?;

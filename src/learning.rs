@@ -416,6 +416,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         ["admission", "reuse"] => skill_registry::admission::reuse(),
         ["sdk", args @ ..] => skill_registry::admission::sdk::run(args),
         ["replay", args @ ..] => skill_registry::replay::run(args),
+        ["registry", "replay", library] => skill_registry::replay::run(&["registry", library]),
         ["memory", "recover"] => skill_registry::admission::recover_experience(),
         ["memory"] => skill_registry::admission::inspect_experience(),
         ["registry"] => {

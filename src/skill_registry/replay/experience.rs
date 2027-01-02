@@ -6,7 +6,15 @@ use super::{
 };
 use crate::Result;
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::Value;
+
+#[derive(serde::Serialize)]
+pub(super) struct Report {
+    status: &'static str,
+    opted_in: bool,
+    pub confirmed_examples: usize,
+    model_updated: bool,
+}
 
 pub(super) struct Audit {
     opted_in: bool,
@@ -60,7 +68,7 @@ impl Audit {
         }
     }
 
-    pub fn report(self, sealed: Option<bool>, changed: usize, unresolved: usize) -> Value {
+    pub fn report(self, sealed: Option<bool>, changed: usize, unresolved: usize) -> Report {
         let state = if self.conflict || self.rows.len() != self.matched || self.matched > 2 {
             "conflict"
         } else if !self.opted_in {
@@ -74,9 +82,12 @@ impl Audit {
         } else {
             "matched"
         };
-        json!({"status":state,"opted_in":self.opted_in,
-          "confirmed_examples":if state=="matched" {self.matched} else {0},
-          "model_updated":false})
+        Report {
+            status: state,
+            opted_in: self.opted_in,
+            confirmed_examples: if state == "matched" { self.matched } else { 0 },
+            model_updated: false,
+        }
     }
 }
 

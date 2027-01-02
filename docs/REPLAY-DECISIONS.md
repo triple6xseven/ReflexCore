@@ -60,6 +60,25 @@ Each matching step reports `receipt_to_readback_us` on the owner's monotonic clo
 
 New sessions bind each candidate to the original observation before the UI actor receives its receipt. A demonstration has no preset selection. Replay derives another ID from the independent readback. A verified, opted-in training example carries both IDs, the selected candidate, run, session and generation in `reflexcore.replay.sample.v2`. `verified_bindings` counts independently matched, verified decisions with this provenance, including checks that are never eligible for training. Older histories remain inspectable without acquiring these IDs. Digests link records locally and cannot authenticate who wrote them.
 
+## Pick a retained lesson by task
+
+The owned Windows build can keep several demonstrations beside one kit. Use a short, fresh local directory. Build once. This example starts with recording off.
+
+```powershell
+$owner = '.\target\debug\reflexcore.exe'
+$library = Join-Path $env:TEMP ('Replay-' + [guid]::NewGuid().ToString('N'))
+.\tests\replay_apps\Test-Decision.ps1 -Scratch $library
+& $owner learning replay teach $library --allow-owned-input
+& $owner learning registry replay $library
+$out = Join-Path $library ('return-' + [guid]::NewGuid().ToString('N'))
+& $owner learning replay apply $library $out match-case --allow-owned-input --windows-find
+& $owner learning replay inspect $out
+```
+
+In the teaching window select **Run app checks**, wait for **Ready**, then click **Match case** once. Repeat the teaching command to show **Whole words only** and use `whole-word` to request it. Add `--learn` to a teaching command to collect its two eligible examples. Applying an existing lesson cannot train on itself. Confirm the named operation in Replay before each use.
+
+The scoped Skill Registry checks at most 24 fixed slots (`study`, then `lesson-01` through `lesson-23`). It has no separate mutable index. Every lookup requires the current package, the operator demonstration, four independently verified decisions, six negative controls, the encrypted Apps store and a complete receipt. Missing source retention hides that entry. Multiple eligible demonstrations of one setting require `--expect-capsule <id>` after the other flags. A failed or interrupted attempt keeps its directory. No command installs a skill, grants input access to the default runtime or scans other folders.
+
 ## Use the lesson in a new process
 
 Start with a successful **operator click** and `-AdmitPreview` as shown above. Close the first exercise. Keep the same Windows account, executable and kit. Choose a new output directory each time.

@@ -32,6 +32,29 @@ pub(super) fn inspect(path: &Path) -> Result<Value> {
 struct History {
     report: Value,
     archive: Option<(ledger::Capsule, Vec<u8>)>,
+    bound: usize,
+    confirmed_examples: usize,
+}
+
+pub(super) struct Retained {
+    pub rule: ledger::Capsule,
+    pub profile: Vec<u8>,
+    pub confirmed_examples: usize,
+}
+
+pub(super) fn retained(path: &Path, compatibility: &str) -> Result<Retained> {
+    let study = read(path)?;
+    // Source, target, source retention and final target must independently
+    // agree. The two teaching gestures and six controls earn no credit.
+    let (rule, profile) = study
+        .archive
+        .filter(|(rule, _)| study.bound == 4 && rule.compatibility == compatibility)
+        .ok_or("no retained lesson in this library slot")?;
+    Ok(Retained {
+        rule,
+        profile,
+        confirmed_examples: study.confirmed_examples,
+    })
 }
 
 // At most one entry per supported intent, in the caller's order. A later
@@ -69,7 +92,7 @@ pub(super) fn choices(studies: &[&str], compatibility: &str) -> Result<Value> {
     }))
 }
 
-fn goal_name(id: u8) -> &'static str {
+pub(super) fn goal_name(id: u8) -> &'static str {
     if id == 1 {
         "match_case"
     } else {
@@ -367,11 +390,14 @@ fn snapshot(
     } else {
         None
     };
+    let experience = audit.report(sealed, changed, unresolved);
     Ok(History {
+        bound,
+        confirmed_examples: experience.confirmed_examples,
         report: json!({
             "schema":"reflexcore.replay.history.v1", "steps":steps, "completion_recorded":sealed,
             "reviewed_preview":preview, "lesson_store_matches":archive.is_some(),
-            "experience":audit.report(sealed,changed,unresolved),
+            "experience":experience,
             "unresolved":unresolved, "changed_or_missing":changed,
             "verified_bindings":bound,
             "dispatch_authority":false,"model_updated":false
