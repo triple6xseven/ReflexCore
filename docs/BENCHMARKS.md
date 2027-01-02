@@ -14,6 +14,19 @@ On one Windows PC at `e7965a3d`, a test operator using Computer Use demonstrated
 
 The [independent checker](../tests/replay_apps/check-replay.mjs) recomputed 32 records and rejected a return session paired with the other lesson. The last target repeats an earlier check. These counts establish deterministic reuse in this exercise. They do not measure prediction quality or success on arbitrary software. See the [procedure and negative attempts](REPLAY-DECISIONS.md).
 
+### Can the inputs explain the counts?
+
+The [paired check](REPLAY-DECISIONS.md#can-the-examples-distinguish-the-actions) read two opted-in demonstrations from the `00c3d1f1` kit. Both documents started with 87.5% of rows matching. The two filters ran in separate sessions on the same generated document for each phase.
+
+| Document | Initial matches | Removed by Match case | Removed by Whole words only |
+| --- | ---: | ---: | ---: |
+| WinForms source | 70 of 80 | 40 | 30 |
+| WPF adaptation | 77 of 88 | 22 | 44 |
+
+The four records shared one selected input after excluding age. Adding the requested filter distinguished two groups. Adding the initial match fraction left the same two groups. In each group the fraction removed differed across documents. Reversing the input order gave the same counts. A repeated session, mixed kits, disabled collection and a return substituted for a demonstration all failed the comparison.
+
+The experiment changes the document and application together. It cannot attribute the difference to either one. These four observations measure input ambiguity only. No retention case entered the comparison and no model was fitted.
+
 ### Stop between two Windows searches
 
 At `00c3d1f1`, a fresh kit repeated the two demonstrations, the 12 control cases and both four-document returns. All eight original and eight return effects matched the application records. The registry still had two lessons and four examples after the returns. The new kit required its own demonstrations.

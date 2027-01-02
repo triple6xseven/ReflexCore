@@ -1,5 +1,5 @@
-// Independent, read-only check of a trusted local study and its optional
-// return session. An interrupted return requires an explicit expectation.
+// Check trusted local studies read-only. An interrupted return or a comparison
+// of separately demonstrated settings requires an explicit expectation.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -36,9 +36,17 @@ function check(path, original, stoppedFind = false) {
         const examples = all('SELECT * FROM examples');
         assert.equal(kit.digest, digest('compatibility', kit.record));
         assert.equal(policy.compatibility, kit.digest);
-        assert.equal(JSON.parse(kit.record).evidence, 'scoped_candidates_v1');
+        const contract = JSON.parse(kit.record);
+        assert.equal(contract.profile, 'owned_windows_search_v1');
+        assert.equal(contract.action, 'set_one_filter_on_v1');
+        assert.equal(contract.evidence, 'scoped_candidates_v1');
+        assert.equal(contract.features, 'one_pending_filter_v1');
+        assert.equal(contract.verifier, 'fixture_search_counts_v1');
         assert.equal(capsule.digest, digest('capsule', capsule.content));
+        assert.equal(rule.schema, 'reflexcore.replay.search-on.v1');
         assert.equal(rule.compatibility, kit.digest);
+        assert.ok(Number.isSafeInteger(rule.revision) && rule.revision > 0);
+        assert.ok(policy.session && policy.run);
         if (stoppedFind) {
             assert.ok(original && policy.source === 'recall_windows');
             assert.equal(all('SELECT * FROM completion').length, 0);
@@ -80,6 +88,7 @@ function check(path, original, stoppedFind = false) {
         assert.equal(steps.length, stoppedFind ? 2 : route.length);
         const seen = new Set();
         const results = [];
+        const observations = [];
         let last = -1;
         for (const [i, row] of steps.entries()) {
             const b = JSON.parse(row.before_json);
@@ -143,10 +152,22 @@ function check(path, original, stoppedFind = false) {
             assert.ok(!seen.has(witness));
             seen.add(witness);
             assert.deepEqual(a.provenance, { run: s.run, session: s.session, generation: i + 1, candidates, witness });
-            for (const [field, value] of Object.entries(a.after.state)) {
-                if (field !== 'deactivations') assert.equal(counts[field], value);
-            }
+            // Focus can change after the read. The visible range and corpus cannot.
+            delete counts.deactivations;
+            assert.deepEqual(counts, a.after.state);
             const start = b.before.state;
+            const size = { Adapt: 88, Retain: 64, TargetCheck: 72, ReopenTarget: 96,
+                NativeFind: 8, ReopenSource: 56 }[s.phase] ?? 80;
+            assert.equal(start.count, size);
+            assert.equal(counts.count, size);
+            assert.equal(counts.first, start.first);
+            assert.equal(counts.last, start.last);
+            if (s.phase === 'NativeFind') {
+                assert.deepEqual([start.first, start.last], [-1, -1]);
+            } else {
+                assert.ok(Number.isInteger(start.first) && Number.isInteger(start.last) &&
+                    0 <= start.first && start.first <= start.last && start.last < size);
+            }
             const changes = s.phase === 'Stale' ? 0 : s.phase === 'Revert' ? 2 : 1;
             for (const [prefix, option] of [['case', 1], ['words', 2], ['duplicate', 0]]) {
                 assert.equal(start[prefix + 'Changes'], 0);
@@ -191,6 +212,12 @@ function check(path, original, stoppedFind = false) {
                     Math.fround(a.after.tick - b.issued) / 30_000_000, 0.5, 0].map(Math.fround);
                 assert.deepEqual(sample.metrics.map(Math.fround), metrics);
                 assert.deepEqual(a.episode.witness.Verified.metrics.map(Math.fround), metrics);
+                const candidate = b.observation.candidates[b.offer.selected - 1];
+                observations.push({
+                    input: candidate.features.map(Math.fround).filter((_, n) => n !== 3),
+                    action: b.offer.selected, fraction: start.matches / start.count,
+                    progress: metrics[0]
+                });
             } else {
                 assert.equal(b.observation, null);
                 assert.equal(a.episode, null);
@@ -203,16 +230,48 @@ function check(path, original, stoppedFind = false) {
                 ['ReopenSource', 35, exact ? 21 : 14], final]
             : [['Source', 70, exact ? 30 : 40], ['Adapt', 77, exact ? 55 : 33], ['Retain', 48, exact ? 24 : 32], final];
         assert.deepEqual(results, stoppedFind ? expected.slice(0, 1) : expected);
-        console.log(JSON.stringify({ records: steps.length, samples: examples.length, results,
-            interruption: stoppedFind ? 'toggle_without_search' : undefined }));
-        return { session: policy.session, run: policy.run, id: capsule.digest };
+        const summary = { records: steps.length, samples: examples.length, results,
+            interruption: stoppedFind ? 'toggle_without_search' : undefined };
+        return { session: policy.session, run: policy.run, id: capsule.digest,
+            kit: kit.digest, goal: rule.goal, observations, summary };
     } finally {
         db.close();
     }
 }
 
-const stoppedFind = process.argv[4] === '--stopped-find';
-assert.ok(stoppedFind ? process.argv.length === 5 : [3, 4].includes(process.argv.length),
-    'Use check-replay.mjs <study> [return-study [--stopped-find]]');
-const original = check(process.argv[2]);
-if (process.argv[3]) check(process.argv[3], original, stoppedFind);
+// Count different outcomes for the same pre-action information. Do not assign
+// a payoff to the unchosen filter or use a document ID to split the examples.
+function compare(a, b) {
+    assert.ok(a.kit === b.kit, 'Use one kit');
+    assert.ok(a.session !== b.session, 'Repeated session');
+    assert.ok(a.run !== b.run, 'Repeated run');
+    assert.notEqual(a.goal, b.goal, 'Demonstrate both settings');
+    for (const study of [a, b]) assert.equal(study.observations.length, 2, 'Both lessons require --learn');
+    const rows = [...a.observations, ...b.observations];
+    function groupBy(key) {
+        const groups = Map.groupBy(rows, row => JSON.stringify(key(row)));
+        const ambiguous = [...groups.values()].filter(g => g.some(row => row.progress !== g[0].progress));
+        return { distinct: groups.size, different_progress: ambiguous.length };
+    }
+    return {
+        samples: rows.length,
+        excluding_age: groupBy(r => r.input),
+        with_action: groupBy(r => [r.input, r.action]),
+        with_action_and_match_fraction: groupBy(r => [r.input, r.action, r.fraction])
+    };
+}
+
+const args = process.argv.slice(2);
+const [first, second, flag] = args;
+const stoppedFind = flag === '--stopped-find';
+assert.ok(args.every(Boolean) && ([1, 2].includes(args.length) ||
+    args.length === 3 && (stoppedFind || flag === '--compare-intents')),
+    'Use check-replay.mjs <study> [return-study [--stopped-find] | other-study --compare-intents]');
+const original = check(first);
+if (flag === '--compare-intents') {
+    console.log(JSON.stringify(compare(original, check(second))));
+} else {
+    const next = second && check(second, original, stoppedFind);
+    console.log(JSON.stringify(original.summary));
+    if (next) console.log(JSON.stringify(next.summary));
+}

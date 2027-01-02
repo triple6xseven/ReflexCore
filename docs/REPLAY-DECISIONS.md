@@ -99,6 +99,18 @@ The checker opens SQLite read-only and recomputes the receipt, candidate, witnes
 
 To check the specific interruption between a filter notification and the second Windows search, append `--stopped-find` after the return directory. This requires one completed WPF step, one unknown Windows Find step, the original seven matches, one notification, no following steps, no completion and no samples. It rejects a completed return. The default check still requires the complete route.
 
+### Can the examples distinguish the actions?
+
+Demonstrate both settings in separate sessions with the same kit and `--learn`. Pass the two original studies in either order.
+
+```powershell
+node .\tests\replay_apps\check-replay.mjs "$library\study" "$library\lesson-01" --compare-intents
+```
+
+The checker verifies both complete routes. Only the opted-in source and adaptation steps enter the comparison. It groups the selected features without clock age, then separately considers the requested filter and the initial fraction of matching rows. The last two comparisons are diagnostic. They do not change the stored inputs. `distinct` counts input groups. `different_progress` counts groups in which the same input was followed by different fractions of matches removed.
+
+An application can apply the correct filter every time even when that fraction is hard to predict. The [measured example](BENCHMARKS.md#can-the-inputs-explain-the-counts) illustrates why the number of matches removed should never choose the user's filter.
+
 ## Use the lesson in a new process
 
 Start with a successful **operator click** and `-AdmitPreview` as shown above. Close the first exercise. Keep the same Windows account, executable and kit. Choose a new output directory each time.
