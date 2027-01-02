@@ -158,6 +158,7 @@ pub(super) struct Ledger {
     goal: u8,
     route: Vec<(App, Phase)>,
     next: usize,
+    last_read: Option<u64>,
     aborted: bool,
     learn: bool,
     archive: bool,
@@ -227,6 +228,7 @@ impl Ledger {
             goal,
             route,
             next: 0,
+            last_read: None,
             aborted: false,
             learn,
             archive: goal == 0 && admit,
@@ -296,7 +298,11 @@ impl Ledger {
     }
 
     pub fn reserve(&self, choice: &Choice) -> Result<()> {
-        if self.next_scope()?.ok_or("route exhausted")?.id()? != choice.scope.id()? {
+        if self
+            .last_read
+            .is_some_and(|end| choice.observed_at() <= end)
+            || self.next_scope()?.ok_or("route exhausted")?.id()? != choice.scope.id()?
+        {
             return Err("unexpected replay generation".into());
         }
         self.db.execute(
@@ -375,6 +381,7 @@ impl Ledger {
             _ => {}
         }
         tx.commit()?;
+        self.last_read = Some(result.observed_at());
         match scope.phase {
             Phase::Teach | Phase::Demonstrate if self.next == 0 => {
                 self.goal = result.selected;

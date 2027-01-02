@@ -240,7 +240,7 @@ fn exercise(ledger: &mut Ledger, apps: &Directory, mut actor: Actor) -> Result<(
         ledger.reserve(&choice)?;
         let selection = choice.id()?;
         actor.check()?;
-        if tick(start) - choice.issued >= FRESH_US {
+        if !choice.dispatchable_at(tick(start)) {
             return Err("selection expired".into());
         }
         writeln!(actor.input, "{id} {selection}")?;

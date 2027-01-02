@@ -35,6 +35,8 @@ Source success freezes the demonstrated operation, revision, compatibility and e
 
 The private `study/experience.sqlite3` stores exercise policy, package identity, decisions, application counters, capsules and any preview entry. The generated windows also write their own counters in `study/apps`. Only opted-in source training and target adaptation include feature vectors and outcomes. The shared transfer contract validates those examples inside the settlement transaction. Demonstrations, controls, retention and final target checks never produce samples. Disabling collection still records verification facts. No weights change. Keep the generated kit and evidence private for as long as you want to review or recall the lesson.
 
+The start of each new observation must follow the previous independent read on the owner's monotonic clock. The 1.5 second freshness limit starts at observation and includes writing the selection. A late write cannot renew it. The history reader also checks the order of pending and settled observations.
+
 ## Inspect an interrupted exercise
 
 After the exercise has exited, use the same developer build and the original study directory.

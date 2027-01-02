@@ -57,7 +57,7 @@ fn prepare(scope: Scope) -> (Scope, Offer, Read) {
     let mut before = Read {
         scope: offer.scope.clone(),
         environment: "window".into(),
-        tick: 10,
+        tick: u64::from(scope.generation - 1) * 20_000 + 10,
         state: State {
             count,
             matches,
@@ -130,7 +130,7 @@ fn state_after(choice: &Choice) -> (Reply, Read) {
         Read {
             scope: s.id().unwrap(),
             environment: "window".into(),
-            tick: 12000,
+            tick: choice.issued + 11_989,
             state,
         },
     )
@@ -138,7 +138,8 @@ fn state_after(choice: &Choice) -> (Reply, Read) {
 
 fn choice(scope: Scope) -> Choice {
     let (scope, offer, before) = prepare(scope);
-    Choice::reserve(scope, offer, before, 11).unwrap()
+    let issued = before.tick + 1;
+    Choice::reserve(scope, offer, before, issued).unwrap()
 }
 
 fn demonstrated(choice: &Choice, selected: u8) -> (Reply, Read) {
@@ -180,6 +181,47 @@ fn operator_choice_is_learned_only_from_the_observed_effect() {
 }
 
 #[test]
+fn newer_generation_cannot_reuse_a_preceding_read_interval() {
+    let mut ledger = exercise(true, true, 1);
+    let first = choice(ledger.next_scope().unwrap().unwrap());
+    ledger.reserve(&first).unwrap();
+    let (reply, post) = state_after(&first);
+    let closed = post.tick;
+    ledger
+        .finish(first.settle(reply, post, false).unwrap())
+        .unwrap();
+
+    // The target, current scope and selection all match. Its input was
+    // observed before (or at) the independent read of the previous result.
+    for tick in [closed - 1, closed] {
+        let (scope, offer, mut before) = prepare(ledger.next_scope().unwrap().unwrap());
+        before.tick = tick;
+        let late = Choice::reserve(scope, offer, before, closed + 2).unwrap();
+        assert!(
+            ledger.reserve(&late).is_err(),
+            "overlapping decision reserved"
+        );
+    }
+    assert_eq!(ledger.report().unwrap()["interrupted_or_pending"], 0);
+    let (scope, offer, mut before) = prepare(ledger.next_scope().unwrap().unwrap());
+    before.tick = closed + 1;
+    ledger
+        .reserve(&Choice::reserve(scope, offer, before, closed + 2).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn receipt_write_does_not_restart_the_capture_deadline() {
+    let ledger = exercise(false, false, 1);
+    let (scope, offer, before) = prepare(ledger.next_scope().unwrap().unwrap());
+    let deadline = before.tick + FRESH_US;
+    let pending = Choice::reserve(scope, offer, before, deadline - 2).unwrap();
+    assert!(!pending.dispatchable_at(deadline - 3));
+    assert!(pending.dispatchable_at(deadline - 1));
+    assert!(!pending.dispatchable_at(deadline));
+}
+
+#[test]
 fn source_counts_cannot_substitute_for_a_new_document() {
     let mut ledger = exercise(true, true, 1);
     for _ in 0..3 {
@@ -192,7 +234,8 @@ fn source_counts_cannot_substitute_for_a_new_document() {
     }
     let (scope, offer, mut read) = prepare(ledger.next_scope().unwrap().unwrap());
     read.state = initial();
-    assert!(Choice::reserve(scope, offer, read, 11).is_err());
+    let issued = read.tick + 1;
+    assert!(Choice::reserve(scope, offer, read, issued).is_err());
     let pending = choice(ledger.next_scope().unwrap().unwrap());
     let (reply, mut post) = state_after(&pending);
     post.state.matches = 30;
@@ -482,7 +525,7 @@ fn recorded_study(demonstration: Option<u8>) -> (Scratch, String, String) {
         before.environment = owner::observe(&dir, &offer.scope, Instant::now())
             .unwrap()
             .environment;
-        let pending = Choice::reserve(scope, offer, before.clone(), 11).unwrap();
+        let pending = Choice::reserve(scope, offer, before.clone(), before.tick + 1).unwrap();
         ledger.reserve(&pending).unwrap();
         let (reply, mut after) = if pending.scope.phase == Phase::Demonstrate {
             demonstrated(&pending, demonstration.unwrap())
@@ -666,9 +709,11 @@ fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writin
         ledger
             .finish(first.settle(reply, post, false).unwrap())
             .unwrap();
-        ledger
-            .reserve(&choice(ledger.next_scope().unwrap().unwrap()))
-            .unwrap();
+        let next = choice(ledger.next_scope().unwrap().unwrap());
+        ledger.reserve(&next).unwrap();
+        let (scope, offer, mut read) = prepare(ledger.next_scope().unwrap().unwrap());
+        read.tick = 100;
+        let overlap = Choice::reserve(scope, offer, read, 101).unwrap();
         if stop {
             ledger.interrupt().unwrap();
         }
@@ -686,6 +731,24 @@ fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writin
         assert_eq!(report["dispatch_authority"], false);
         assert_eq!(before, fs::read(&file).unwrap());
         let db = Connection::open(&file).unwrap();
+        // Even a hash-consistent pending selection from an earlier interval
+        // cannot be treated as the beginning of a new step after restart.
+        db.execute(
+            "UPDATE decisions SET selection=?1,before_json=?2 WHERE generation=2",
+            [
+                overlap.id().unwrap(),
+                serde_json::to_string(&overlap).unwrap(),
+            ],
+        )
+        .unwrap();
+        drop(db);
+        assert!(history::inspect(&root.0).is_err());
+        let db = Connection::open(&file).unwrap();
+        db.execute(
+            "UPDATE decisions SET selection=?1,before_json=?2 WHERE generation=2",
+            [next.id().unwrap(), serde_json::to_string(&next).unwrap()],
+        )
+        .unwrap();
         db.execute(
             "UPDATE decisions SET effect='different' WHERE generation=1",
             [],

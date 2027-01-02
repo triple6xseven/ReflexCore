@@ -2,7 +2,7 @@
 //! training sample can be constructed here. Files are local history, not
 //! authentication of their author.
 use super::{
-    decision::{App, Phase, State, FRESH_US, HORIZON_US},
+    decision::{fresh, App, Phase, State, HORIZON_US},
     experience, ledger, owner,
 };
 use crate::{
@@ -162,6 +162,7 @@ fn snapshot(
     let mut audit = experience::Audit::new(db)?;
     let mut unresolved = 0;
     let mut changed = 0;
+    let mut last_read = None;
     if db.query_row("SELECT COUNT(*) FROM run_policy", [], |r| {
         r.get::<_, i64>(0)
     })? != 1
@@ -185,7 +186,13 @@ fn snapshot(
         let app: App = serde_json::from_value(s["app"].clone())?;
         let phase: Phase = serde_json::from_value(s["phase"].clone())?;
         let id = before["offer"]["scope"].as_str().ok_or("missing scope")?;
+        let start = before["before"]["tick"]
+            .as_u64()
+            .ok_or("missing read time")?;
+        let issued = before["issued"].as_u64().ok_or("missing receipt time")?;
         if usize::from(n) != steps.len() + 1
+            || last_read.is_some_and(|end| start <= end)
+            || !fresh(start, issued)
             || n > 12
             || unresolved != 0
             || s["generation"] != n
@@ -234,8 +241,6 @@ fn snapshot(
                 let saved = &result["after"];
                 let selected: u8 = serde_json::from_value(result["selected"].clone())?;
                 let revision: u64 = serde_json::from_value(result["revision"].clone())?;
-                let start: u64 = serde_json::from_value(before["before"]["tick"].clone())?;
-                let issued: u64 = serde_json::from_value(before["issued"].clone())?;
                 let end: u64 = serde_json::from_value(saved["tick"].clone())?;
                 let initial: State = serde_json::from_value(before["before"]["state"].clone())?;
                 let mut expected: State = serde_json::from_value(saved["state"].clone())?;
@@ -253,8 +258,6 @@ fn snapshot(
                         } else {
                             selected
                         }
-                    || issued < start
-                    || issued - start >= FRESH_US
                     || end <= issued
                     || end - issued > HORIZON_US
                     || !initial.initial(phase)
@@ -264,6 +267,7 @@ fn snapshot(
                 {
                     return Err("inconsistent Replay outcome".into());
                 }
+                last_read = Some(end);
                 audit.observe(phase, &before, &result, &effect);
                 effects.push(Fact {
                     app,

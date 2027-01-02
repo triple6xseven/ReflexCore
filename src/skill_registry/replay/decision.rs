@@ -10,6 +10,12 @@ use serde::{Deserialize, Serialize};
 pub(super) const FRESH_US: u64 = 1_500_000;
 pub(super) const HORIZON_US: u64 = 30_000_000;
 
+// One monotonic clock per exercise. A new generation cannot turn an older
+// read into new evidence, and writing the receipt consumes the same TTL.
+pub(super) fn fresh(start: u64, now: u64) -> bool {
+    now.checked_sub(start).is_some_and(|age| age < FRESH_US)
+}
+
 // Shared by acquisition and read-only audits. Inputs here are limited to
 // the offer and its age. The resulting state cannot affect the inputs.
 pub(super) fn features(age: u64, goal: u8, id: u8) -> [f32; 8] {
@@ -246,8 +252,7 @@ impl Choice {
             || scope.revision != offer.revision
             || (scope.revision == 0) != scope.phase.teaching()
             || !before.state.initial(scope.phase)
-            || now < before.tick
-            || now - before.tick >= FRESH_US
+            || !fresh(before.tick, now)
         {
             return Err("unbound or stale replay choice".into());
         }
@@ -285,6 +290,14 @@ impl Choice {
 
     pub fn id(&self) -> Result<String> {
         Ok(canonical_digest("reflexcore.replay.selection.v1", self)?)
+    }
+
+    pub fn observed_at(&self) -> u64 {
+        self.before.tick
+    }
+
+    pub fn dispatchable_at(&self, now: u64) -> bool {
+        now >= self.issued && fresh(self.observed_at(), now)
     }
 
     // Consume this selection. Nothing read from disk can reconstruct it.
@@ -343,6 +356,10 @@ pub(super) struct Settlement {
 }
 
 impl Settlement {
+    pub fn observed_at(&self) -> u64 {
+        self.after.tick
+    }
+
     pub fn effect(&self) -> Result<String> {
         Ok(canonical_digest("reflexcore.replay.effect.v1", self)?)
     }
