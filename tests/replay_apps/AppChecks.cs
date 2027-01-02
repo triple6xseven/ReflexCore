@@ -787,6 +787,27 @@ internal sealed partial class ReplayLab
         Note("PASS prompt_one_window_read_only");
     }
 
+    // Both positions look like "middle" to the stored preference.
+    async Task ShiftWithinList()
+    {
+        int row = State()["first"];
+        File.WriteAllText(Evidence + ".shift", "1");
+        await WaitFor(() => State()["first"] != row, "list_shift_timeout");
+        var at = State();
+        Require(at["first"] > 0 && at["last"] < at["count"] - 1, "list_shift_hit_edge");
+    }
+
+    async Task ShiftAfterFirst()
+    {
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || State()["caseChanges"] == 1, "before_shift");
+        Require(Busy && State()["wordsChanges"] == 0, "late_shift");
+        await ShiftWithinList();
+        await WaitFor(() => !Busy, "shifted_sequence");
+        Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 &&
+            State()["matches"] == 30, "changed_middle_sent_second");
+    }
+
     async Task FollowUpCases()
     {
         var picker = (ComboBox)Get(Apps, "appSkills");
@@ -856,6 +877,23 @@ internal sealed partial class ReplayLab
             await Teach("wordFlag", true, "Whole word");
         }
         await Choose(false, "late-scroll");
+        await Suggest(prefix, true);
+        Require((string)apply.Content == "Apply both", "missing_sequence");
+        await ShiftAfterFirst();
+        await Inspect("1 of 2 match. Match case · on. Whole word · off.", 0);
+        Require(!apply.IsEnabled, "shifted_sequence_offered_resume");
+        Note("PASS changed_middle_no_second_or_resume");
+
+        await Choose(false, "late-scroll");
+        await Suggest(prefix, true);
+        await ShiftWithinList();
+        await Apply(false);
+        Require(State()["caseChanges"] == 0 && State()["wordsChanges"] == 0 &&
+            State()["matches"] == 70, "changed_middle_sent_first");
+        Counts(0);
+        Note("PASS changed_middle_no_first_step");
+
+        await Choose(false, "late-scroll");
         await AskForSkill(prefix);
         Require(Caption.Contains(sequence) && (string)apply.Content == "Apply both" &&
             State()["matches"] == 70 && State()["first"] > 0, "follow_up_preview");
@@ -924,6 +962,14 @@ internal sealed partial class ReplayLab
             State()["duplicateChanges"] == 0, "stale_resume_changed_window");
         Counts(1);
         Note("PASS replacement_after_remaining_preview_no_input");
+
+        await OfferRemaining("late-scroll");
+        await ShiftWithinList();
+        await Apply(false);
+        Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 &&
+            State()["matches"] == 30, "changed_middle_resumed_second");
+        Counts(1);
+        Note("PASS changed_middle_after_resume_preview");
 
         await OfferRemaining("normal");
         await Apply(true);
@@ -1081,6 +1127,14 @@ internal sealed partial class ReplayLab
         var picker = (ComboBox)Get(Apps, "appSkills");
         var apply = (Button)Get(Apps, "applyApp");
         int Credit() => (int)Property(picker.SelectedItem, "Verified");
+        await Choose(false, "late-scroll");
+        await Preview();
+        await ShiftAfterFirst();
+        await Preview(false);
+        Require(Caption.StartsWith("1 of 2 match.") && !apply.IsEnabled && Credit() == 1,
+            "changed_middle_pair_resume");
+        Note("PASS changed_middle_taught_pair");
+
         async Task StopAfterFirst(bool forms, string layout)
         {
             await Choose(forms, layout);

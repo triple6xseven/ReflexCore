@@ -15,6 +15,8 @@ internal sealed class ReplayAppPlan
     internal bool Pending => Problem == null && (NeedFirst || NeedSecond);
     internal ReplayAppSurface Start => NeedFirst ? First : Second;
     internal bool TwoSteps => Lesson.Steps != null || Route != null || FollowUp != null;
+    internal bool FilterPair => First != null && Second != null &&
+        ReplayAppLesson.Search(First.Action) && ReplayAppLesson.Search(Second.Action);
     internal bool ResumedPair { get; private set; }
     internal bool RemainingOnly => ResumedPair || FollowUp != null && !NeedFirst;
     internal ReplayAppAction SecondAction => FollowUp?.Action ?? (Route != null ? Lesson.Action : Lesson.Steps[1].Action);
@@ -68,7 +70,7 @@ internal sealed class ReplayAppPlan
             }
             if (plan?.First == null || !ReplayAppLesson.Search(plan.First.Action)) return null;
             if (!plan.TwoSteps) return new((plan.First, plan.FirstGoal));
-            if (plan.Second == null || !ReplayAppLesson.Search(plan.Second.Action)) return null;
+            if (!plan.FilterPair) return null;
             var check = new ResultCheck((plan.First, plan.FirstGoal), (plan.Second, plan.SecondGoal));
             // AdvanceVerified switches last to Second before queuing any work
             // for it. Even an uncertain second dispatch rules out resumption.
@@ -77,8 +79,8 @@ internal sealed class ReplayAppPlan
                 check.Age = preview.Age;
                 check.InitialProfile = preview.Profile;
                 check.firstRevision = plan.Lesson.Revision;
+                check.pairStart = preview.State;
                 if (plan.FollowUp != null) check.nextRevision = plan.FollowUp.Revision;
-                else if (plan.Lesson.Steps != null) check.pairStart = preview.State;
             }
             return check;
         }
@@ -118,10 +120,10 @@ internal sealed class ReplayAppPlan
             // A taught pair has one revision and no independent second vote.
             // Rebind both original controls. Only an unattempted suffix may
             // be offered, with a new approval and the original deadline.
-            if (pairStart != null && matched == 1 && InitialProfile != 0 &&
+            bool resumable = pairStart != null && matched == 1 && InitialProfile != 0 &&
                 lesson?.Revision == firstRevision && memory?.Contains(lesson) == true &&
-                pairStart.Length == controls.Length &&
-                pairStart.All(old => old == targets[0].Option || old.StillPresent(controls)))
+                ReplayAppSurface.SameView(pairStart, controls, targets[0].Option);
+            if (resumable && nextRevision == 0)
             {
                 var pair = new ReplayAppPlan(lesson, controls);
                 if (pair.Pending && !pair.NeedFirst && pair.NeedSecond && Current)
@@ -131,8 +133,8 @@ internal sealed class ReplayAppPlan
                     return $"{result}. No input sent. Review step 2 only · {pair.Goal}.";
                 }
             }
-            else if (nextRevision != 0 && matched == 1 && InitialProfile != 0 && lesson?.Revision == firstRevision &&
-                memory?.FollowUp(lesson, InitialProfile, out int intermediate) is { } next &&
+            else if (resumable && nextRevision != 0 &&
+                memory.FollowUp(lesson, InitialProfile, out int intermediate) is { } next &&
                 next.Revision == nextRevision && ReplayAppSurface.Profile(controls) == intermediate)
             {
                 var first = new ReplayAppPlan(lesson, controls);

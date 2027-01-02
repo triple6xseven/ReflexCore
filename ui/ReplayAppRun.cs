@@ -104,8 +104,19 @@ internal sealed class ReplayAppPreview
             next.SameGoal(Plan.FollowUp) && intermediate == Plan.IntermediateProfile;
     }
 
-    internal int ExpectedProfile(ReplayAppSurface step) =>
-        Plan.FollowUp != null && step == Plan.Second ? Plan.IntermediateProfile : Profile;
+    internal bool MatchesView(ReplayAppSurface step, ReplayAppSurface[] current)
+    {
+        // The stored profile deliberately groups all interior scroll positions.
+        // During a sequence keep the exact live view that was reviewed.
+        bool continuing = Plan.FilterPair && step != Plan.Start;
+        if (Plan.FollowUp != null && step == Plan.Second)
+        {
+            if (ReplayAppSurface.Profile(current) != Plan.IntermediateProfile) return false;
+        }
+        else if (!continuing && ReplayAppSurface.Profile(current) != Profile) return false;
+        return (!Plan.FilterPair && !Plan.ResumedPair) ||
+            ReplayAppSurface.SameView(State, current, continuing ? Plan.First : null);
+    }
 }
 
 internal enum ReplayAppMode { Teach, TeachPair, Position, Preview, Suggest, Apply, TeachTabEdge, Extend, TeachAnswer, ReadCalculation, ReadScale, PreviewScale, ReadNumbers, CheckScale }
@@ -576,7 +587,7 @@ internal sealed class ReplayAppRun : IDisposable
                     Interlocked.Exchange(ref attempted, 1);
                     bool ok = Placement ? MovePreview.Position.Move(GoalX, GoalY, mark, deadline.Token, permission.Restore) :
                         observed.Dispatch(Desired, mark, deadline.Token, before, partner,
-                            observed == permission.Plan.Start || FollowUp != null ? permission : null);
+                            observed == permission.Plan.Start || permission.Plan.FilterPair ? permission : null);
                     return ok ? new Reading() : null;
                 }
                 if (ReadingDocument)
@@ -645,7 +656,7 @@ internal sealed class ReplayAppRun : IDisposable
             }
             if (plan.NeedSecond)
             {
-                if (plan.FollowUp != null && ReplayAppSurface.Profile(result) != plan.IntermediateProfile)
+                if (plan.FilterPair && !permission.MatchesView(plan.Second, result))
                     return End("Step 1 held, but the view changed. Step 2 was skipped.");
                 before = plan.Second.IsTab ? permission.State : result;
                 partner = current;

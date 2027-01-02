@@ -373,6 +373,8 @@ To try an interruption instead, press **Esc** after Match case turns on, while W
 
 When the first change is visible and the second was never attempted, **Apply step 2** offers just the remaining setting. The button requires a new click. The WPF exercise checks that each option changes exactly once and only Whole word gains a verified use. It also introduces a duplicate option after this preview and checks that neither copy changes. A different list position blocks the offer.
 
+The WPF fixture also scrolls between two interior positions. Both count as the same position for choosing a lesson. Move the list after preview and expect 70 matches with no filter change. Move it after the first filter and expect 30 matches, one Match case change and no Whole word change. Repeat the latter check after stopping and reviewing **Apply step 2**. With no movement, the two filters should leave 10 matches.
+
 For two search filters recorded together with **Teach two steps**, check the same stop in WinForms and WPF. **Check result** should offer **Apply step 2**. Both settings should change once and the interrupted pair should earn no history credit. The `-PairsOnly` check also stops after both settings change and tests an application that immediately reverses the second change. Even though that last view looks like a stop after step one, the result must remain read-only.
 
 The order comes from two independent choices in two visible states. It does not require the two demonstrations to have occurred in the same session. Replay never captures the intervening activity. Use **Teach two steps** if you need to specify a different order.

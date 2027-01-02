@@ -141,6 +141,8 @@ internal sealed class FindWpf : Window
             }
             if (mode == "late-scroll" && File.Exists(path + ".scroll"))
                 results.ScrollIntoView(results.Items[0]);
+            if (mode == "late-scroll" && File.Exists(path + ".shift"))
+                results.ScrollIntoView(results.Items[18]);
             if (mode == "late-list" && Simple && File.Exists(path + ".list"))
             {
                 Place(results, 18, 42);
