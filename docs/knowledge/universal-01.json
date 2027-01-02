@@ -18,7 +18,7 @@
         "src/skill_registry/replay/owner.rs",
         "src/skill_registry/replay/experience.rs",
         "ui/ReplayAppPlan.cs",
-        "tests/replay_apps/DecisionChecks.cs"
+        "ui/ReplayAppRun.cs"
       ],
       "created": "2027-01-02",
       "validated": "2027-01-02"
