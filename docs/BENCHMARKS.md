@@ -26,6 +26,23 @@ The WinForms exercise supplied two examples of each filter at the top of a list 
 
 The [choice exercise](../tests/replay_apps/README.md#combine-two-familiar-choices) passed 23 checks on `f01b7112`. Separately, 31 Settings checks passed on `ae58a319`, including resuming an untouched option after a stop. These checks use supplied gestures against running Windows applications. They test the suggestion and its effect independently of mouse recording. No model weights changed.
 
+In a separate run on `f01b7112`, Computer Use clicked **Teach one action** and used the live Replay hook in WinForms. Two demonstrations per option at the top and one at the bottom did not produce a suggestion. The second demonstration at the bottom for each option completed the pair. One timed-out recording added no example. One approval in the Russian WPF notebook reduced the match count from 70 to 10. Each filter changed once. Rows 37–46 stayed visible. The lesson still had four demonstrations after use.
+
+### Scrolling after review
+
+On `323101bf` the WPF list moved to rows 18–29 after the first filter. Replay applied the second filter anyway. A first local fix covered separately learned choices but still failed for a pair taught as one lesson. On `e207628a`, both paths checked the original controls and scroll position. The application counters below come from the supplied-gesture exercise.
+
+| List movement | Match case changes | Whole word changes | Matches left |
+| --- | ---: | ---: | ---: |
+| None, including an approved continuation | 1 | 1 | 10 |
+| Before applying the suggestion | 0 | 0 | 70 |
+| Between filters, either teaching method | 1 | 0 | 30 |
+| After reviewing the remaining step | 1 | 0 | 30 |
+
+Replay uses the [scroll percentage that WPF reports](https://github.com/dotnet/wpf/blob/ed59e16a27cee51eea0d10171abaa20101fd8d4f/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Automation/Peers/ScrollViewerAutomationPeer.cs#L187-L195) for the active check. The fixture records row numbers independently. Identical scroll percentages do not establish that the text of the rows is unchanged.
+
+The same Studio assembly passed 26 choice checks, 15 two-step checks, 31 Settings checks and 10 Windows Find checks. These are assertions in four supervised runs on one Windows PC.
+
 ### One busy record
 
 The Windows Rust test held one source-retention file open without sharing, with one additional eligible lesson and one ineligible study. Six repeated catalog reads on each side of the change used the same synthetic setup and debug profile on a PC with 7.4 GiB usable RAM.
