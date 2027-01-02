@@ -2,6 +2,13 @@
   "schema": 2,
   "routes": [
     {
+      "component": "universal",
+      "topic": "replay-retained-lessons",
+      "shard": "universal-01",
+      "keys": ["learning registry replay", "Replay lesson", "src/skill_registry/replay/registry.rs", "ui/ReplayAppPlan.cs", "docs/REPLAY-DECISIONS.md"],
+      "record_ids": ["replay-retained-lessons-01"]
+    },
+    {
       "component": "bridge",
       "topic": "cs16-beta-short-retake",
       "shard": "bridge-retake",

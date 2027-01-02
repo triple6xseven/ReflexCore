@@ -1,5 +1,8 @@
 ## Unreleased
 
+- After stopping a two-option lesson, use **Check result** to review what changed. **Apply step 2** is available only if Replay can still verify the first change and has never tried the second. It needs fresh approval and gives no extra credit for completing the pair.
+- The [Windows exercise](docs/REPLAY-DECISIONS.md#pick-a-retained-lesson-by-task) can keep separate demonstrated search settings in a local registry. It checks the original and new documents, distinguishes opted-in examples from controls, and shows when different actions have the same model inputs. The installed skill list stays unchanged.
+
 - Open [ReflexReplay](docs/REFLEXREPLAY.md) from **Workspace**, just below **Agent**. Reopen the same window and keep the current Studio page.
 - [Studio scrolling](docs/BENCHMARKS.md#studio-wheel-input) now keeps rapid wheel input between layout passes, changes direction immediately and lets the outer page scroll at a panel edge.
 

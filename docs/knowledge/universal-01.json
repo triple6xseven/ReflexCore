@@ -2,6 +2,28 @@
   "schema": 1,
   "records": [
     {
+      "id": "replay-retained-lessons-01",
+      "component": "universal",
+      "topic": "replay-retained-lessons",
+      "kind": "contract",
+      "statement": "For an owned search lesson, require the demonstrated revision, a scoped offer before dispatch, independent application counters, source retention and the final target check. A saved capsule grants no input authority.",
+      "rationale": "Two Windows demonstrations produced four opted-in examples but one selected input pattern after excluding clock age. Distinguish deterministic reuse from prediction. After Stop, never resend an attempted action based on a later screen.",
+      "reference": "docs/REPLAY-DECISIONS.md",
+      "commit": "e7965a3d97f4eabc7e79524ea8f6729e155671d8",
+      "dependencies": [
+        "src/skill_registry/replay/registry.rs",
+        "src/skill_registry/replay/decision.rs",
+        "src/skill_registry/replay/ledger.rs",
+        "src/skill_registry/replay/history.rs",
+        "src/skill_registry/replay/owner.rs",
+        "src/skill_registry/replay/experience.rs",
+        "ui/ReplayAppPlan.cs",
+        "tests/replay_apps/DecisionChecks.cs"
+      ],
+      "created": "2027-01-02",
+      "validated": "2027-01-02"
+    },
+    {
       "id": "visible-limit-note-01",
       "component": "universal",
       "topic": "visible-limit-note",

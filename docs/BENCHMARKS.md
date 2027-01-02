@@ -1,5 +1,30 @@
 # Windows acceptance measurements
 
+## Retained search lessons
+
+On one Windows PC at `e7965a3d`, a test operator using Computer Use demonstrated each of two search options once in an owned WinForms window. The actual Replay mouse hook captured the gestures. A distinct teaching action made the intended filter older than the most recent setting. Numeric examples were enabled for both demonstrations. The test documents were generated and the possible actions were known.
+
+| Check | Result |
+| --- | --- |
+| Source, changed target, source retention and final target | 8 of 8 verified across the two lessons |
+| Stop, stale preview and an application reversal in both apps | 12 control outcomes as expected, zero examples from controls |
+| New process, one approval per lesson, four applications of each saved rule | 8 of 8 verified, zero new lessons or examples |
+| Windows Find inside the test notebook | 7 → 3 matches with case sensitivity and 7 → 4 with whole words, one toggle and two searches per run |
+| Experience | 4 verified examples, 1 distinct chosen input after excluding age, no model update |
+
+The [independent checker](../tests/replay_apps/check-replay.mjs) recomputed 32 records and rejected a return session paired with the other lesson. The last target repeats an earlier check. These counts establish deterministic reuse in this exercise. They do not measure prediction quality or success on arbitrary software. See the [procedure and negative attempts](REPLAY-DECISIONS.md).
+
+### One busy record
+
+The Windows Rust test held one source-retention file open without sharing, with one additional eligible lesson and one ineligible study. Six repeated catalog reads on each side of the change used the same synthetic setup and debug profile on a PC with 7.4 GiB usable RAM.
+
+| Closed history read | Median | p95 (nearest rank) | Correct available lesson |
+| --- | ---: | ---: | ---: |
+| Before (`51b53ddc` with measurement loop) | 492.7 ms | 502.1 ms | 6/6 |
+| After (single read, included in `ca533882`) | 94.7 ms | 98.8 ms | 6/6 |
+
+The timing covers registry read and catalog creation within a process. It excludes process startup, live UI and training. The p95 is the slowest of six samples. Filesystem caches and background load were uncontrolled. The blocked lesson became available again after the handle closed. Live actions still allow up to 400 ms for the application to finish writing its counter file.
+
 ## Studio wheel input
 
 The [Windows check](../tasks/Test-StudioScroll.ps1) raises wheel events in a WPF window and applies the layout after a burst. It supplies a fixed 1/60 s step to the animation. Both runs used the same PC and Release configuration. The baseline used the same sequence with the older constructor. No system mouse input, elapsed latency or frame rate was measured.

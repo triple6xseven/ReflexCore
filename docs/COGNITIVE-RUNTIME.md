@@ -2,6 +2,8 @@
 
 The Windows draft includes [supervised transfer of a demonstrated app action](SKILL-TRANSFER.md#transferring-a-demonstrated-windows-action). Replay records the observed goal and verifies each approved change in the selected window. This uses the local desktop runtime without a model call.
 
+The [owned Windows exercise](REPLAY-DECISIONS.md#pick-a-retained-lesson-by-task) adds a separate developer path. The Rust [owner](../src/skill_registry/replay/owner.rs) binds a decision to a single application instance and reads its counters. The [registry](../src/skill_registry/replay/registry.rs) rebuilds a list of retained lessons from the original records at lookup. Its entries have no execution authority. The [experience audit](../src/skill_registry/replay/experience.rs) checks voluntary numeric examples independently of skill availability.
+
 The motion policy and the [isolated counter study](BENCHMARKS.md#can-an-isolated-reader-recover-missed-counters) share the fixed-size calculation in `src/neural_runtime/dense.rs`. Each caller owns its dimensions and parameters. The motion checkpoint layout is unchanged. The counter model runs only inside an explicitly selected test on generated glyphs. It cannot consume a live frame, publish weights or select a game action.
 
 ## Demonstrations in Studio

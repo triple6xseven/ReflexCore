@@ -62,7 +62,7 @@ New sessions bind each candidate to the original observation before the UI actor
 
 ## Pick a retained lesson by task
 
-The owned Windows build can keep several demonstrations beside one kit. Use a short, fresh local directory. Build once. This example records the lesson with numeric sample collection off.
+The owned Windows build can keep several demonstrations beside one kit. Use a short, fresh local directory. Build once. Keep the matching owner executable and kit together. A different owner build cannot apply these lessons. This example records the lesson with numeric sample collection off. See the [Windows results](BENCHMARKS.md#retained-search-lessons) for the two-lesson check.
 
 ```powershell
 $owner = '.\target\debug\reflexcore.exe'
