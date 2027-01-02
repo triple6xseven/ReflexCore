@@ -60,5 +60,5 @@ $rc = $LASTEXITCODE
 if (Test-Path -LiteralPath "$session/checks.log") { Get-Content -LiteralPath "$session/checks.log" }
 if ($rc -ne 0 -or (Get-FileHash -LiteralPath $studio).Hash -cne $studioHash) { throw "Application checks failed ($rc)." }
 if ($mode.StartsWith('--manual')) { Write-Output 'Manual example windows closed. Inspect their outcome records separately.' }
-elseif ($WindowsFindOnly) { Write-Output 'PASS both Windows Find filters with a supplied gesture and two searches each.' }
+elseif ($WindowsFindOnly) { Write-Output 'PASS both Windows Find filters with supplied gestures, Stop, reversal and dialog replacement.' }
 else { Write-Output 'PASS owned WinForms and WPF windows with supplied gesture samples. No physical input hook tested.' }

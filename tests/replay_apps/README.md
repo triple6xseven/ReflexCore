@@ -347,6 +347,8 @@ After teaching a single action in one sample window, choose **Tasks** and type *
 
 ## Try Windows Find
 
+Use `-WindowsFindOnly -AllowInput` for the supplied-gesture check. For each filter it checks a complete search, Stop after the checkbox notification, an immediate reversal by the notebook, and replacement of both owner and dialog after preview. A notification alone must not count as a second search. The replacement dialog must receive zero changes and zero searches.
+
 Replace `-Manual` above with `-ManualWindows`. One notebook uses the standard [Windows Find dialog](https://learn.microsoft.com/en-us/windows/win32/dlgbox/find-and-replace-dialog-boxes). The other uses a Russian WPF search panel. The sample query is **fox**. Leave it unchanged.
 
 1. Click **Find Next** in the Windows dialog. The notebook should report **7 of 8** matches. In Replay select **(dialog) FindForms**, not the window displaying the count.

@@ -131,7 +131,49 @@ internal sealed partial class ReplayLab
                 result["caseChanges"] == (goal == 1 ? 1 : 0) && result["wordsChanges"] == (goal == 2 ? 1 : 0),
                 "unexpected_find_result");
             Note(goal == 1 ? "PASS case_windows_find" : "PASS word_windows_find");
+            await InterruptedFind(goal);
         }
+    }
+
+    async Task InterruptedFind(int goal)
+    {
+        int Credit() => (int)Property(((ComboBox)Get(Apps, "appSkills")).SelectedItem, "Verified");
+        int credit = Credit();
+        async Task Prepare()
+        {
+            await Choose(true, "native");
+            await FindNext(AppWindows.SelectedItem, 0, InputMark());
+            await Preview();
+        }
+        await Prepare();
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || State()[goal == 1 ? "caseChanges" : "wordsChanges"] == 1, "find_stop_timeout");
+        Require(Busy, "find_stop_missed");
+        PressApp("stopApp");
+        await Preview(false);
+        CheckFindNotification(goal);
+        Require(Caption.StartsWith("Already set") && State()["matches"] == 7 && Credit() == credit, "find_stop_credit");
+        Note("PASS find_stop_before_search_" + goal);
+
+        await Prepare();
+        File.WriteAllText(Evidence + ".undo", "1");
+        await Apply(false);
+        await Preview(false);
+        CheckFindNotification(goal);
+        Require(Caption.StartsWith("Not set") && State()["matches"] == 7 && Credit() == credit, "find_undo_credit");
+        Note("PASS find_undo_no_repeat_" + goal);
+
+        await Prepare();
+        string old = Evidence;
+        // Replace the entire owner and dialog, keeping the previous preview.
+        await OpenAppFixture("FindForms", "native");
+        if (((Button)Get(Apps, "applyApp")).IsEnabled) await Apply(false);
+        var prior = ReadAppState(old);
+        var next = State();
+        Require(prior["searches"] == 1 && prior["caseChanges"] == 0 && prior["wordsChanges"] == 0 &&
+            next["searches"] == 0 && next["caseChanges"] == 0 && next["wordsChanges"] == 0 && Credit() == credit,
+            "find_replacement_used_old_approval");
+        Note("PASS find_replacement_" + goal);
     }
 
     async Task Decisions(int recall, bool windowsFind)
