@@ -73,14 +73,24 @@ internal sealed partial class ReplayLab
             Require(buttons.Count == 1 && buttons[0].Current.ProcessId == pid && buttons[0].Current.IsEnabled &&
                 !buttons[0].Current.IsOffscreen, "find_button");
             // The main window receives the search. Its owned dialog receives the input.
+            var action = (InvokePattern)buttons[0].GetCurrentPattern(InvokePattern.Pattern);
             Require(!fixture.HasExited && fixture.MainWindowHandle != IntPtr.Zero && GetWindow(dialog, 4) == fixture.MainWindowHandle &&
-                Method("ReplayTarget", "RefreshChoice", window) != null &&
-                (bool)Method("ControlWindow", "Foreground", window) && InputMark() == input &&
-                !(bool)StudioType("ControlWindow").GetProperty("Escape", Static).GetValue(null), "find_changed");
-            ((InvokePattern)buttons[0].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                Method("ReplayTarget", "RefreshChoice", window) != null, "find_window_changed");
+            Require((bool)Method("ControlWindow", "Foreground", window), "find_focus_changed");
+            Require(!(bool)StudioType("ControlWindow").GetProperty("Escape", Static).GetValue(null), "find_stopped");
+            Require(InputMark() == input, "find_input_changed");
+            action.Invoke();
         });
         await WaitFor(() => State()["searches"] > previous, "find_timeout", 3000);
         Require(State()["searches"] == previous + 1, "find_repeated");
+    }
+
+    void CheckFindNotification(int goal)
+    {
+        var state = State();
+        Require(state["searches"] == 1 && state["caseOn"] == 0 && state["wordsOn"] == 0 &&
+            state["caseChanges"] == (goal == 1 ? 1 : 0) && state["wordsChanges"] == (goal == 2 ? 1 : 0),
+            "find_notification_mismatch");
     }
 
     async Task WindowsFindCase()
@@ -93,6 +103,9 @@ internal sealed partial class ReplayLab
         Require(State()["matches"] == 7, "unexpected_find_baseline");
         await Preview();
         await Apply(true);
+        CheckFindNotification(1);
+        Require(State()["matches"] == 7, "premature_search_result");
+        Note("PASS case_windows_change_before_result");
         await FindNext(window, 1);
         var result = State();
         Require(result["matches"] == 3 && result["caseChanges"] == 1 && result["wordsChanges"] == 0,
@@ -196,7 +209,11 @@ internal sealed partial class ReplayLab
             else if (kind is "replay" or "adapt" or "retain" or "challenge" or "recall" or "native")
             {
                 await Apply(true);
-                if (kind == "native") await FindNext(window, 1);
+                if (kind == "native")
+                {
+                    CheckFindNotification(goal);
+                    await FindNext(window, 1);
+                }
                 outcome = "verified";
             }
             else

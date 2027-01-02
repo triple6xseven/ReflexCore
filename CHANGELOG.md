@@ -1,5 +1,7 @@
 ## Unreleased
 
+- [Inspect an interrupted Replay exercise](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) to tell a Windows Find checkbox change from a completed search. Partial results stay out of learning.
+
 - [Choose a demonstrated search setting](docs/REPLAY-DECISIONS.md#choose-between-saved-lessons) by intent. Replay checks that the original lesson still matches the selection and skips studies from incompatible builds.
 
 - Replay can check a saved filter in [Windows Find](docs/REPLAY-DECISIONS.md#include-windows-find) inside its test notebook. Two searches measure the effect before and after the change. The original demonstration and its training settings remain unchanged.

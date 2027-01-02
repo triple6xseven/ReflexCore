@@ -41,10 +41,12 @@ After the exercise has exited, use the same developer build and the original stu
 
 ```powershell
 $history = & .\target\debug\reflexcore.exe learning replay inspect "$scratch\study" | ConvertFrom-Json
-$history.steps | Format-Table generation,app,phase,recorded,witness,matches
+$history.steps | Format-Table generation,app,phase,recorded,witness,matches,after_interruption
 ```
 
 The reader opens the journal read-only, checks the session and decision hashes and compares each settled step with the original application's file identity and counters. The two match counts appear only when that evidence agrees. A copied file may have a different identity. A pending or unknown step stays unconfirmed even if a later file looks correct. This command never opens the test windows or issues another action.
+
+For unconfirmed steps, `after_interruption` describes the last record in the same application file. Windows Find can report a filter notification before the next search (`toggle_without_search`). Older files may still show `last_record_unchanged` in this gap. This tells you only what was recorded. Even `matching_state` leaves the step unresolved. Other changes and missing evidence appear as `other_change` and `unavailable`. Neither the actor nor the reader retries the step.
 
 `completion_recorded` describes the original close. It is null for older journals that lack a completion record. Check `unresolved` and `changed_or_missing` separately. A matching witness can also confirm that the application reversed a change. The report checks local consistency only. It cannot authenticate the writer, add a skill or grant training credit.
 

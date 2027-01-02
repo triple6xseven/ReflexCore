@@ -599,6 +599,46 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
 }
 
 #[test]
+fn stopped_search_distinguishes_notifications_from_results() {
+    let before = State {
+        first: -1,
+        last: -1,
+        count: 8,
+        matches: 7,
+        searches: Some(1),
+        ..initial()
+    };
+    let read = |state| super::history::after_stop(Phase::NativeFind, 1, before, state);
+    assert_eq!(read(before), "last_record_unchanged");
+    let toggle = State {
+        case_changes: 1,
+        ..before
+    };
+    assert_eq!(read(toggle), "toggle_without_search");
+    assert_eq!(
+        read(State {
+            words_changes: 1,
+            ..before
+        }),
+        "other_change"
+    );
+    let result = State {
+        case_on: 1,
+        searches: Some(2),
+        matches: 3,
+        ..toggle
+    };
+    assert_eq!(read(result), "matching_state");
+    assert_eq!(
+        read(State {
+            searches: Some(3),
+            ..result
+        }),
+        "other_change"
+    );
+}
+
+#[test]
 fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writing() {
     use super::{history, owner};
     use std::fs;
@@ -637,6 +677,8 @@ fn closed_history_keeps_pending_and_aborted_operations_unresolved_without_writin
         let report = history::inspect(&root.0).unwrap();
         assert_eq!(report["steps"][0]["witness"], "unavailable");
         assert_eq!(report["steps"][1]["witness"], "unconfirmed");
+        assert_eq!(report["steps"][1]["after_interruption"], "unavailable");
+        assert!(report["steps"][0]["after_interruption"].is_null());
         assert_eq!(report["unresolved"], 1);
         assert_eq!(report["completion_recorded"], false);
         assert_eq!(report["experience"]["status"], "incomplete");

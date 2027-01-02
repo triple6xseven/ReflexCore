@@ -31,7 +31,8 @@ internal sealed class WindowsFind : Form
     readonly Label output = new Label { Dock = DockStyle.Fill };
     readonly string path;
     IntPtr request, query;
-    int searches, caseChanges, wordChanges;
+    int searches, caseChanges, wordChanges, lastMatches, lastCount;
+    bool lastCase, lastWord, writeFailed;
 
     internal WindowsFind(string path, bool measure)
     {
@@ -56,7 +57,11 @@ internal sealed class WindowsFind : Form
             {
                 case 0x410: ++wordChanges; break; // dlgs.h chx1
                 case 0x411: ++caseChanges; break; // dlgs.h chx2
+                default: return UIntPtr.Zero;
             }
+            // A change can outlive a stopped actor. Record the notification
+            // with the last search result, never predict the next result.
+            if (searches != 0) RecordMeasured();
         }
         return UIntPtr.Zero; // Let Windows handle the commands.
     }
@@ -114,16 +119,31 @@ internal sealed class WindowsFind : Form
             "\r\nUse Find Next to update this count.";
         if (countChanges != null)
         {
-            File.WriteAllText(path, string.Format(CultureInfo.InvariantCulture,
-                "{{\"searches\":{0},\"caseOn\":{1},\"wordsOn\":{2},\"matches\":{3},\"count\":{4}," +
-                "\"caseChanges\":{5},\"wordsChanges\":{6},\"first\":-1,\"last\":-1," +
-                "\"hasDuplicate\":0,\"duplicateOn\":0,\"duplicateChanges\":0}}",
-                searches, match ? 1 : 0, whole ? 1 : 0, count, words.Length, caseChanges, wordChanges));
+            lastCase = match;
+            lastWord = whole;
+            lastCount = words.Length;
+            lastMatches = count;
+            RecordMeasured();
             return;
         }
         File.WriteAllText(path, string.Format(CultureInfo.InvariantCulture,
             "{{\"searches\":{0},\"caseOn\":{1},\"wordsOn\":{2},\"matches\":{3}}}",
             searches, match ? 1 : 0, whole ? 1 : 0, count));
+    }
+
+    void RecordMeasured()
+    {
+        if (writeFailed) return;
+        try
+        {
+            File.WriteAllText(path, string.Format(CultureInfo.InvariantCulture,
+                "{{\"searches\":{0},\"caseOn\":{1},\"wordsOn\":{2},\"matches\":{3},\"count\":{4}," +
+                "\"caseChanges\":{5},\"wordsChanges\":{6},\"first\":-1,\"last\":-1," +
+                "\"hasDuplicate\":0,\"duplicateOn\":0,\"duplicateChanges\":0}}",
+                searches, lastCase ? 1 : 0, lastWord ? 1 : 0, lastMatches, lastCount, caseChanges, wordChanges));
+        }
+        catch (IOException) { writeFailed = true; }
+        catch (UnauthorizedAccessException) { writeFailed = true; }
     }
 
     protected override void Dispose(bool disposing)

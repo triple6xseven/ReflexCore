@@ -203,6 +203,7 @@ fn snapshot(
         }
         let mut counts = None;
         let mut elapsed = None;
+        let mut interrupted = None;
         let witness = match (
             row.get::<_, Option<String>>(4)?,
             row.get::<_, Option<String>>(5)?,
@@ -211,6 +212,16 @@ fn snapshot(
                 // Even if a file now shows the expected result, the owner did
                 // not settle it within its deadline. Never award late credit.
                 unresolved += 1;
+                let initial: State = serde_json::from_value(before["before"]["state"].clone())?;
+                let goal = serde_json::from_value(s["goal"].clone())?;
+                interrupted = Some(
+                    match apps.and_then(|a| owner::observe(a, id, Instant::now()).ok()) {
+                        Some(actual) if actual.environment == before["before"]["environment"] => {
+                            after_stop(phase, goal, initial, actual.state)
+                        }
+                        _ => "unavailable",
+                    },
+                );
                 "unconfirmed"
             }
             (Some(effect), Some(body))
@@ -284,7 +295,8 @@ fn snapshot(
         };
         steps.push(
             json!({"generation":n,"app":app,"phase":phase,"recorded":status,
-            "witness":witness,"matches":counts,"receipt_to_readback_us":elapsed}),
+            "witness":witness,"matches":counts,"receipt_to_readback_us":elapsed,
+            "after_interruption":interrupted}),
         );
     }
     let sealed = if supports_completion {
@@ -332,6 +344,32 @@ fn snapshot(
         }),
         archive,
     })
+}
+
+// Read the last state in the original file only. A matching state now
+// cannot tell us when it changed, who changed it, or whether to retry.
+pub(super) fn after_stop(phase: Phase, goal: u8, mut before: State, now: State) -> &'static str {
+    if !before.initial(phase) {
+        return "unavailable";
+    }
+    before.deactivations = now.deactivations;
+    if before == now {
+        return "last_record_unchanged";
+    }
+    if (1..=2).contains(&goal) && matches!(phase.outcome(), "verified" | "interrupted") {
+        if phase == Phase::NativeFind {
+            let mut notification = before;
+            notification.case_changes = u8::from(goal == 1);
+            notification.words_changes = u8::from(goal == 2);
+            if now == notification {
+                return "toggle_without_search";
+            }
+        }
+        if before.confirms(goal, phase, now) {
+            return "matching_state";
+        }
+    }
+    "other_change"
 }
 
 // Historical facts cannot be dispatched. Rebuild the capsule from the lesson
