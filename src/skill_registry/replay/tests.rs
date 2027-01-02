@@ -163,6 +163,7 @@ fn operator_choice_is_learned_only_from_the_observed_effect() {
         let mut ledger = exercise(true, true, 0);
         let pending = choice(ledger.next_scope().unwrap().unwrap());
         assert_eq!(pending.scope.goal, 0);
+        assert!(serde_json::to_value(&pending).unwrap()["candidates"]["selected"].is_null());
         let (reply, post) = demonstrated(&pending, selected);
         ledger.reserve(&pending).unwrap();
         let result = pending.settle(reply, post, false).unwrap();
@@ -594,6 +595,7 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
     assert_eq!(result["steps"][3]["receipt_to_readback_us"], 11989);
     assert_eq!(result["experience"]["status"], "matched");
     assert_eq!(result["experience"]["confirmed_examples"], 2);
+    assert_eq!(result["verified_bindings"], 4);
 
     // A changed training projection cannot erase the original UI outcome,
     // and a valid UI outcome cannot make a changed training projection valid.
@@ -606,7 +608,27 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
     };
     let example =
         read("SELECT sample_json FROM examples JOIN decisions USING(effect) WHERE generation=3");
+    let first: serde_json::Value = serde_json::from_str(&example).unwrap();
+    let second: serde_json::Value = serde_json::from_str(&read(
+        "SELECT sample_json FROM examples JOIN decisions USING(effect) WHERE generation=4",
+    ))
+    .unwrap();
+    let capture = &first["provenance"]["candidates"];
+    assert_eq!(first["schema"], "reflexcore.replay.sample.v2");
+    assert_eq!(first["provenance"]["generation"], 3);
+    assert_eq!(capture["selected"], capture["ids"][1]);
+    assert_ne!(capture["ids"][0], capture["ids"][1]);
+    assert_ne!(capture["observation"], first["provenance"]["witness"]);
+    assert_ne!(
+        capture["selected"],
+        second["provenance"]["candidates"]["selected"]
+    );
     for sql in [
+        "UPDATE examples SET sample_json=json_set(sample_json,'$.provenance.session','another')",
+        "UPDATE examples SET sample_json=json_set(sample_json,'$.provenance.run','another')",
+        "UPDATE examples SET sample_json=json_set(sample_json,'$.provenance.generation',4)",
+        "UPDATE examples SET sample_json=json_set(sample_json,'$.provenance.candidates.selected',json_extract(sample_json,'$.provenance.candidates.ids[0]'))",
+        "UPDATE examples SET sample_json=json_set(sample_json,'$.provenance.witness',json_extract(sample_json,'$.provenance.candidates.observation'))",
         "UPDATE examples SET sample_json=json_set(sample_json,'$.metrics[0]',0.0)",
         "UPDATE examples SET sample_json=json_set(sample_json,'$.features[7]',1.0)",
         "UPDATE examples SET sample_json=json_set(sample_json,'$.selection','other')",

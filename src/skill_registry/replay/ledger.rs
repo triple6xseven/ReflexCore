@@ -1,6 +1,6 @@
 //! One session, one private database. Persist the choice before permitting
 //! dispatch. No API accepts a saved selection or an exported training row.
-use super::decision::{App, Choice, Phase, Scope, Settlement};
+use super::decision::{App, Choice, Phase, Provenance, Scope, Settlement};
 use crate::{skill_transfer::canonical_digest, Result};
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -139,11 +139,16 @@ pub(super) fn example(
     compatibility: &str,
     features: [f32; 8],
     metrics: [f32; 4],
+    provenance: Option<&Provenance>,
 ) -> String {
-    json!({"schema":"reflexcore.replay.sample.v1","features":features,
+    let mut row = json!({"schema":"reflexcore.replay.sample.v1","features":features,
         "metrics":metrics, "selection":selection, "effect":effect,
-        "panel":phase.panel(), "compatibility":compatibility})
-    .to_string()
+        "panel":phase.panel(), "compatibility":compatibility});
+    if let Some(proof) = provenance {
+        row["schema"] = "reflexcore.replay.sample.v2".into();
+        row["provenance"] = json!(proof);
+    }
+    row.to_string()
 }
 
 pub(super) struct Ledger {
@@ -354,6 +359,7 @@ impl Ledger {
                 &scope.compatibility,
                 sample.features,
                 sample.metrics,
+                Some(&result.provenance),
             );
             tx.execute("INSERT INTO examples VALUES(?1,?2)", params![effect, item])?;
         }

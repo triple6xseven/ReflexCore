@@ -76,6 +76,7 @@ impl Kit {
         use sha2::Digest;
         let compatibility = json!({
             "profile":"owned_windows_search_v1","action":"set_one_filter_on_v1",
+            "evidence":"scoped_candidates_v1",
             "verifier":"fixture_search_counts_v1", "features":"one_pending_filter_v1",
             "owner":format!("{:x}",hash.finalize()), "adapter":"replay_uia_v1",
             "artifacts": FILES.iter().zip(pins.split(',')).collect::<std::collections::BTreeMap<_,_>>(),

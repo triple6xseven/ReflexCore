@@ -2,7 +2,7 @@
 //! training sample can be constructed here. Files are local history, not
 //! authentication of their author.
 use super::{
-    decision::{fresh, App, Phase, State, HORIZON_US},
+    decision::{fresh, App, Phase, Provenance, Read as Reading, Scope, State, HORIZON_US},
     experience, ledger, owner,
 };
 use crate::{
@@ -169,6 +169,13 @@ fn snapshot(
     {
         return Err("missing or ambiguous Replay session".into());
     }
+    let scoped: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM run_policy p JOIN compatibility k ON k.digest=p.compatibility
+         WHERE json_extract(k.record,'$.evidence')='scoped_candidates_v1')",
+        [],
+        |r| r.get(0),
+    )?;
+    let mut bound = 0;
     let mut query = db.prepare(
         "SELECT generation, selection, before_json, disposition, effect, after_json,
                 json_extract(before_json,'$.scope'), session, run, compatibility
@@ -183,12 +190,12 @@ fn snapshot(
         let scope: String = row.get(6)?;
         let before: Value = serde_json::from_str(&raw)?;
         let s = &before["scope"];
-        let app: App = serde_json::from_value(s["app"].clone())?;
-        let phase: Phase = serde_json::from_value(s["phase"].clone())?;
+        let context: Scope = serde_json::from_value(s.clone())?;
+        let app = context.app;
+        let phase = context.phase;
         let id = before["offer"]["scope"].as_str().ok_or("missing scope")?;
-        let start = before["before"]["tick"]
-            .as_u64()
-            .ok_or("missing read time")?;
+        let reading: Reading = serde_json::from_value(before["before"].clone())?;
+        let start = reading.tick;
         let issued = before["issued"].as_u64().ok_or("missing receipt time")?;
         if usize::from(n) != steps.len() + 1
             || last_read.is_some_and(|end| start <= end)
@@ -208,6 +215,18 @@ fn snapshot(
         {
             return Err("inconsistent Replay selection".into());
         }
+        let candidates = if scoped || before.get("candidates").is_some() {
+            let candidates = reading.candidates(context.goal)?;
+            if before["candidates"] != json!(candidates)
+                || (context.goal == 0) != (phase == Phase::Demonstrate)
+                || !reading.state.initial(phase)
+            {
+                return Err("inconsistent Replay candidate identity".into());
+            }
+            Some(candidates)
+        } else {
+            None
+        };
         let mut counts = None;
         let mut elapsed = None;
         let mut interrupted = None;
@@ -219,8 +238,8 @@ fn snapshot(
                 // Even if a file now shows the expected result, the owner did
                 // not settle it within its deadline. Never award late credit.
                 unresolved += 1;
-                let initial: State = serde_json::from_value(before["before"]["state"].clone())?;
-                let goal = serde_json::from_value(s["goal"].clone())?;
+                let initial = reading.state;
+                let goal = context.goal;
                 interrupted = Some(
                     match apps.and_then(|a| owner::observe(a, id, Instant::now()).ok()) {
                         Some(actual) if actual.environment == before["before"]["environment"] => {
@@ -242,8 +261,9 @@ fn snapshot(
                 let selected: u8 = serde_json::from_value(result["selected"].clone())?;
                 let revision: u64 = serde_json::from_value(result["revision"].clone())?;
                 let end: u64 = serde_json::from_value(saved["tick"].clone())?;
-                let initial: State = serde_json::from_value(before["before"]["state"].clone())?;
-                let mut expected: State = serde_json::from_value(saved["state"].clone())?;
+                let initial = reading.state;
+                let after: Reading = serde_json::from_value(saved.clone())?;
+                let mut expected = after.state;
                 if !matches_record("reflexcore.replay.effect.v1", &body, &effect)
                     || result["selection"] != selection
                     || result["scope"] != *s
@@ -268,14 +288,20 @@ fn snapshot(
                     return Err("inconsistent Replay outcome".into());
                 }
                 last_read = Some(end);
-                audit.observe(phase, &before, &result, &effect);
+                let origin = candidates
+                    .map(|offer| Provenance::bind(&context, offer, &after))
+                    .transpose()?;
+                if result.get("provenance").cloned() != origin.as_ref().map(|p| json!(p)) {
+                    return Err("inconsistent Replay witness binding".into());
+                }
+                audit.observe(phase, &before, &result, &effect, origin.as_ref());
                 effects.push(Fact {
                     app,
                     phase,
                     selected,
                     revision,
                     effect,
-                    capsule: serde_json::from_value(s["capsule"].clone())?,
+                    capsule: context.capsule,
                 });
                 match apps.and_then(|a| owner::observe(a, id, Instant::now()).ok()) {
                     None => {
@@ -285,6 +311,9 @@ fn snapshot(
                     Some(actual) => {
                         expected.deactivations = actual.state.deactivations;
                         if saved["environment"] == actual.environment && expected == actual.state {
+                            if origin.is_some() && status == "verified" {
+                                bound += 1;
+                            }
                             counts = Some([initial.matches, actual.state.matches]);
                             elapsed = Some(end - issued);
                             "matches"
@@ -344,6 +373,7 @@ fn snapshot(
             "reviewed_preview":preview, "lesson_store_matches":archive.is_some(),
             "experience":audit.report(sealed,changed,unresolved),
             "unresolved":unresolved, "changed_or_missing":changed,
+            "verified_bindings":bound,
             "dispatch_authority":false,"model_updated":false
         }),
         archive,

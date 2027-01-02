@@ -58,6 +58,8 @@ Each matching step reports `receipt_to_readback_us` on the owner's monotonic clo
 
 `$history.experience` checks the optional numeric examples separately from the demonstrated setting. It compares both original candidates, the selected option, panel, package, decision and effect IDs, input features and measured outcomes. The reader reports two confirmed examples only for a complete opted-in run with matching independent records. It never imports an example or changes weights. A changed sample leaves the original UI outcome visible and the audit reports `conflict`. An interrupted run may still contain earlier rows, but it contributes no confirmed pair. Compare runs from different builds separately.
 
+New sessions bind each candidate to the original observation before the UI actor receives its receipt. A demonstration has no preset selection. Replay derives another ID from the independent readback. A verified, opted-in training example carries both IDs, the selected candidate, run, session and generation in `reflexcore.replay.sample.v2`. `verified_bindings` counts independently matched, verified decisions with this provenance, including checks that are never eligible for training. Older histories remain inspectable without acquiring these IDs. Digests link records locally and cannot authenticate who wrote them.
+
 ## Use the lesson in a new process
 
 Start with a successful **operator click** and `-AdmitPreview` as shown above. Close the first exercise. Keep the same Windows account, executable and kit. Choose a new output directory each time.

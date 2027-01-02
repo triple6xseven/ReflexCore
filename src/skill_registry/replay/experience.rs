@@ -1,7 +1,7 @@
 //! Compare the side table with already checked decisions. No saved row is
 //! deserialized as a training sample or allowed to authorize another action.
 use super::{
-    decision::{self, Phase, State},
+    decision::{self, Phase, Provenance, State},
     ledger,
 };
 use crate::Result;
@@ -37,7 +37,14 @@ impl Audit {
         })
     }
 
-    pub fn observe(&mut self, phase: Phase, before: &Value, result: &Value, effect: &str) {
+    pub fn observe(
+        &mut self,
+        phase: Phase,
+        before: &Value,
+        result: &Value,
+        effect: &str,
+        origin: Option<&Provenance>,
+    ) {
         let wanted = self.opted_in && phase.panel().is_some_and(|p| p.is_training());
         self.conflict |= before["scope"]["collect"] != wanted;
         if !wanted {
@@ -45,7 +52,7 @@ impl Audit {
             return;
         }
         if self.rows.iter().any(|(id, body)| {
-            id == effect && agrees(phase, before, result, effect, body) == Some(true)
+            id == effect && agrees(phase, before, result, effect, body, origin) == Some(true)
         }) {
             self.matched += 1;
         } else {
@@ -75,7 +82,14 @@ impl Audit {
 
 // The history reader has already checked the phase, state transition,
 // selected option and monotonic clock bounds before calling this comparison.
-fn agrees(phase: Phase, b: &Value, r: &Value, effect: &str, body: &str) -> Option<bool> {
+fn agrees(
+    phase: Phase,
+    b: &Value,
+    r: &Value,
+    effect: &str,
+    body: &str,
+    origin: Option<&Provenance>,
+) -> Option<bool> {
     let s = &b["scope"];
     let obs = &b["observation"];
     let episode = &r["episode"];
@@ -115,6 +129,7 @@ fn agrees(phase: Phase, b: &Value, r: &Value, effect: &str, body: &str) -> Optio
                     s["compatibility"].as_str()?,
                     decision::features(age, chosen, chosen),
                     metrics,
+                    origin,
                 ),
     )
 }
