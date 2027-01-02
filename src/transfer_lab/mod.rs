@@ -1,6 +1,8 @@
 //! Explicit, bounded synthetic transfer experiment. No live adapter, input
 //! dispatch, existing experience-store mutation, or model admission.
 mod contract;
+#[cfg(any(test, feature = "owned-replay"))]
+pub(crate) use contract::{Candidate, Episode, Observation, Outcome, Panel, Sample, Witness};
 mod evaluation;
 mod fixtures;
 mod model;
@@ -29,6 +31,11 @@ mod qualification;
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let report = evaluation::run()?;
     println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+pub(crate) fn run_replay() -> Result<(), Box<dyn std::error::Error>> {
+    println!("{}", serde_json::to_string_pretty(&evaluation::run_replay()?)?);
     Ok(())
 }
 

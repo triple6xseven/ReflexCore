@@ -25,6 +25,7 @@ internal static class ControlWindow
 
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, int flags);
 
     [StructLayout(LayoutKind.Sequential)]
     struct InputStamp { public uint Size, Last; }
@@ -38,13 +39,24 @@ internal static class ControlWindow
         return stamp.Last;
     }
 
-    internal static async Task<bool> Focus(VisionWindowSource source, uint mark, CancellationToken cancel)
+    internal static Task<bool> Focus(VisionWindowSource source, uint mark, CancellationToken cancel) =>
+        FocusCore(source, mark, cancel, true);
+
+    // The Apps picker offers individual top-level windows. A process may
+    // have several. Never substitute its main window for the chosen handle.
+    internal static Task<bool> FocusSelected(VisionWindowSource source, uint mark, CancellationToken cancel) =>
+        FocusCore(source, mark, cancel, false);
+
+    static async Task<bool> FocusCore(VisionWindowSource source, uint mark, CancellationToken cancel, bool mainOnly)
     {
         cancel.ThrowIfCancellationRequested();
         if (InputMark() != mark || !ObservationWindows.Measure(source.Window, source.Pid, out _)) return false;
         using var process = Process.GetProcessById(source.Pid);
+        using var self = Process.GetCurrentProcess();
+        bool ValidWindow() => mainOnly ? process.MainWindowHandle == source.Window :
+            process.Id != self.Id && process.SessionId == self.SessionId && GetAncestor(source.Window, 2) == source.Window;
         if (process.StartTime.ToUniversalTime().ToFileTimeUtc() != source.CreationFileTime ||
-            process.MainWindowHandle != source.Window || InputMark() != mark) return false;
+            !ValidWindow() || InputMark() != mark || cancel.IsCancellationRequested) return false;
         // A foreground request can complete asynchronously. Request it once,
         // then observe. Never steal the window back or reset the input mark.
         if (GetForegroundWindow() != source.Window) SetForegroundWindow(source.Window);
@@ -54,7 +66,7 @@ internal static class ControlWindow
             cancel.ThrowIfCancellationRequested();
             if (InputMark() != mark || process.HasExited) return false;
             if (GetForegroundWindow() == source.Window)
-                return ObservationWindows.Measure(source.Window, source.Pid, out _);
+                return ValidWindow() && ObservationWindows.Measure(source.Window, source.Pid, out _);
             await Task.Delay(30, cancel);
         }
         return false;

@@ -89,6 +89,20 @@ receipts and compare hashes. Run `cargo test --locked` and
 normal release build. The CLI witness verifies repeated deterministic reports,
 rejects persistence flags, and checks that the disposable profile stays empty.
 
+## Matched source replay
+
+Run `reflexcore learning transfer-lab replay` to compare two additional schedules. The original command and its JSON remain unchanged. The new report uses `reflexcore.transfer-lab-replay.v1`. Its `replay` section contains the budget, both sets of decisions and paired comparisons on both holdouts.
+
+All three adapted models below start from the same source weights. The original transfer arm trains on all 28 verified target rows in order. The repeated arm places the same target row in both slots of each pair. The mixed arm replaces the second slot with the next verified source row, cycling through all 229 rows. The paired schedules make 32 cycles, splitting each cycle into two passes of 28. Each arm thus takes 128 gradient updates in 64 passes of 16 + 12 samples, or 1,792 total presentations. The mixed arm spends 896 presentations on each task. This matches the optimizer budget. Wall time can differ.
+
+| Schedule | Source utility | Target utility | Source stops | Target stops |
+| --- | ---: | ---: | ---: | ---: |
+| Original transfer | 0.53396 | −0.13121 | 17 | 60 |
+| Repeated target | 0.53396 | −0.12966 | 17 | 60 |
+| Mixed | 0.54780 | −0.14894 | 16 | 62 |
+
+Each panel had 114 verified pairs out of 128. Against repeated target examples, mixed replay changed source utility by +0.01384 and target utility by −0.01929. The descriptive 95% bootstrap intervals were [−0.00203, +0.03860] and [−0.05742, +0.00852]. Both include zero. The measured retention gain came with lower target utility. Keep this schedule experimental. It uses no desktop data and never activates weights.
+
 ## Path to a real transferable skill (not a new platform)
 
 1. Qualify observation and effect acquisition first on the existing owned

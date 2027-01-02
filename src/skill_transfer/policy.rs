@@ -289,7 +289,7 @@ impl Policy for TablePolicy {
 
 // A unique winner with sufficient support is distinct from fixed fallback.
 // The same helper drives inference and the compression invariant.
-fn learned_intent(counts: [u16; 4]) -> Option<Intent> {
+pub(super) fn learned_intent(counts: [u16; 4]) -> Option<Intent> {
     let best = *counts.iter().max()?;
     if best < MIN_SUPPORT || counts.iter().filter(|&&c| c == best).count() != 1 {
         return None;
@@ -318,7 +318,7 @@ fn prior_signature(
 /// Otherwise minimize exact quota error under the original decision class
 /// and support, including the no-Wait mask at the terminal time boundary.
 /// New evidence may still change the preferred intent; rounding alone may not.
-fn prior(counts: [u16; 4], preserve_without_wait: bool) -> TransferResult<[u16; 4]> {
+pub(super) fn prior(counts: [u16; 4], preserve_without_wait: bool) -> TransferResult<[u16; 4]> {
     let total: u32 = counts.iter().map(|&count| u32::from(count)).sum();
     if total <= u32::from(PRIOR_LIMIT) {
         return Ok(counts);
@@ -534,6 +534,17 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
         return Err("recovery.table requires compatible owned training fixtures".into());
     }
     fit_checked(parent, checked)
+}
+
+// Qualified batches and their immutable prior can only be constructed by
+// the isolated two-adapter experiment. The public JSON fitter retains its
+// original fixture allowlist. Production has no desktop fitting entry point.
+#[cfg(test)]
+pub(super) fn fit_desktop(
+    parent: Option<&super::desktop::fit::QualifiedPrior>,
+    batch: &super::desktop::fit::QualifiedTraining,
+) -> TransferResult<CapsuleV1> {
+    fit_checked(parent.map(|p| p.capsule()), FitInput::new(batch.corpus())?)
 }
 
 // Only the sealed owned admission child may call this without the legacy

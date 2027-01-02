@@ -2,7 +2,14 @@
 //! live execution authority, provider calls, or legacy store migrations.
 mod capsule;
 mod contract;
+#[cfg(all(windows, any(test, feature = "owned-replay")))]
+pub(crate) use contract::{canonical_digest, sha256};
+#[cfg(all(windows, any(test, feature = "owned-replay")))]
+pub(crate) fn matches_record(domain: &str, body: &str, expected: &str) -> bool {
+    contract::canonical_digest_bytes(domain, body.as_bytes()).is_ok_and(|hash| hash == expected)
+}
 mod corpus;
+mod desktop;
 mod evaluation;
 mod fixtures;
 mod gamex;
@@ -23,7 +30,7 @@ use std::io::{self, Read};
 const FIT_BYTES: usize = 9 * 1024 * 1024;
 const MAX_GENERATED_EPISODES: u16 = 64;
 const MAX_FIXTURE_CASE: u16 = 4095;
-const USAGE: &str = "learning transfer contract | benchmark | fixture-corpus <source|target> <count> | validate-corpus (JSON stdin) | fit (JSON stdin) | inspect-capsule (JSON stdin) | run-fixture <source|target> <train|holdout> <case> (capsule JSON stdin) | inspect-gamex (JSON stdin)";
+const USAGE: &str = "learning transfer contract | benchmark | fixture-corpus <source|target> <count> | validate-corpus (JSON stdin) | fit (JSON stdin) | inspect-capsule (JSON stdin) | run-fixture <source|target> <train|holdout> <case> (capsule JSON stdin) | inspect-gamex (JSON stdin) | inspect-desktop (JSON stdin)";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,6 +155,7 @@ pub(crate) fn run(args: &[String]) -> crate::Result<()> {
             )?)
         }
         ["inspect-gamex"] => print(&gamex::inspect(io::stdin().lock())?),
+        ["inspect-desktop"] => print(&desktop::inspect(io::stdin().lock())?),
         _ => Err(USAGE.into()),
     }
 }

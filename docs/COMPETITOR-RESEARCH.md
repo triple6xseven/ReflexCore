@@ -1,10 +1,58 @@
 # Upstream engineering decisions
 
+## Keep wheel input between layout passes
+
+[WPF](https://github.com/dotnet/wpf/blob/ed59e16a27cee51eea0d10171abaa20101fd8d4f/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/ScrollViewer.cs#L2150-L2170) can replace a pending offset request with a later one. [Avalonia](https://github.com/AvaloniaUI/Avalonia/blob/213e7a9b9de7da8161ae0c8459d2ea7c0a79b055/src/Avalonia.Controls/Presenters/ScrollContentPresenter.cs#L753-L797) checks whether an inner presenter moved before it takes the wheel event. [Studio](../ui/Motion.cs) keeps the last requested offset until WPF reports the new position. The outer page can take over at a panel edge. A turn in the opposite direction discards the glide. The [layout check](BENCHMARKS.md#studio-wheel-input) exercises both smooth and direct scrolling.
+
+## Wait for an observable result
+
+[Playwright](https://github.com/microsoft/playwright/blob/7be01948d35d03e7a57e677231d6d8d786a8a07b/packages/playwright-core/src/server/frames.ts#L1426-L1469) checks an expectation immediately, then spaces out later observations. [FlaUI](https://github.com/FlaUI/FlaUI/blob/fd7cc64ab01908a0ae4cc7d05e704caa34f98d16/src/FlaUI.Core/Tools/Retry.cs#L39-L84) distinguishes timeout from the last value read. [Replay](../ui/ReplayAppRun.cs) uses its existing window timer to recheck only the exact old value during a short grace period. A conflicting size or a changed document stops the task. Two fresh matching readings are still required. [Checks and limits](BENCHMARKS.md#delayed-observations).
+
+## Learning a rule from examples
+
+[Microsoft PROSE's text extraction sample](https://github.com/microsoft/prose/blob/e04b29deac8ebda1be7edf9a7162d22bc29fbe62/api-samples/Extraction.Text/SampleProgram.cs#L38-L64) separates showing examples, learning a program and running it. [Replay](REFLEXREPLAY.md#teach-a-number-rule-with-two-examples) uses that separation with four integer operations. A second input distinguishes rules that give the same answer on the first input. Saving the result and acting on another document or canvas each need a separate decision. No PROSE dependency or training service is involved.
+
+## Transfer a scale between tools
+
+[PowerToys Image Resizer](https://github.com/microsoft/PowerToys/blob/41277b82e55647de815e2ec307b0d9f8ee25aba1/src/modules/imageresizer/ui/Models/ResizeSize.cs#L73-L82) derives both pixel dimensions from one percentage when preserving proportions. [Replay](REFLEXREPLAY.md#reuse-a-scale-in-paint) carries one exact factor across applications. Paint performs the resize through its own controls. Replay checks that both displayed percentages agree and reads the resulting dimensions separately. Rounding, cropping and file encoding are outside this lesson.
+
+## Carry roles across editor windows
+
+[PowerToys Workspaces](https://github.com/microsoft/PowerToys/blob/41277b82e55647de815e2ec307b0d9f8ee25aba1/src/modules/Workspaces/WorkspacesWindowArranger/WindowArranger.cpp#L152-L259) excludes windows it already moved and compares candidate distances. [Replay](REFLEXREPLAY.md#choose-the-three-editors-together) first matches previously verified window identities. When the entire set changes, it can offer the role order from a distinct row or column. The operator reviews all three roles together. The picker moves no windows.
+
+## Read a field from the chosen record
+
+[Microsoft Power Fx](https://github.com/microsoft/Power-Fx/blob/c7e5583373979ab7f7e292d76da6bb3e4a816a27/src/libraries/Microsoft.PowerFx.Interpreter/Functions/LibraryTable.cs#L24-L46) evaluates a lookup projection in the context of the matching row. Replay [resolves a field](../ui/ReplayLink.cs) on the row selected by the demonstrated lookup rules. The default preview may show a different occurrence of the amount. The follow-up button identifies the row that will supply the key. If the rules disagree, Replay omits the shortcut.
+
+## Learn a step from a completed calculation
+
+The [Windows Calculator UI test framework](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/CalculatorUITestFramework/CalculatorResults.cs#L14-L42) identifies the expression and result as separate controls. [English](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/Calculator/Resources/en-US/Resources.resw#L942-L946) and [Russian](https://github.com/microsoft/calculator/blob/e6b8a4e94b5a3e8c29d82372366b72fbf4bfdb5c/src/Calculator/Resources/ru-RU/Resources.resw#L545-L557) display labels can include localized prefixes. Replay binds the selected Windows app and reads both controls twice. It validates one binary integer operation and checks the answer before offering to save the rule. No Calculator source, keystroke log or screen image is needed.
+
+## Keep a pair of windows apart
+
+[PowerToys Workspaces](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/Workspaces/WorkspacesWindowArranger/WindowArranger.cpp#L34-L59) accounts for monitor scaling and taskbar placement. [FancyWM](https://github.com/FancyWM/fancywm#layout-constraints) considers size constraints when arranging tiles. Replay has a smaller problem. One window stays fixed and both sizes are known. It checks four possible directions around the fixed frame and retains the closest feasible point to the taught location. The [window reader](../ui/ReplayAppPosition.cs) uses [visible frame bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect#remarks) to account for invisible resize margins.
+
+## Transfer a lookup between applications
+
+[PowerToys Peek](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/peek/Peek.UI/Extensions/HWNDExtensions.cs#L17-L26) resolves the active tab before [matching the folder view](https://github.com/microsoft/PowerToys/blob/69fb2991ac52391accfd63f68568be144a59319b/src/modules/peek/Peek.UI/Helpers/FileExplorerHelper.cs#L77-L123). This addressed a real two-tab failure in [Replay](BENCHMARKS.md#file-explorer-and-calculator-as-interchangeable-inputs). Replay uses the chosen window and the folder list's [UI Automation selection](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.selectionpattern.selectionpatterninformation.getselection?view=windowsdesktop-9.0), checking the selected row's container. [FlaUI](https://github.com/FlaUI/FlaUI/blob/fd7cc64ab01908a0ae4cc7d05e704caa34f98d16/src/FlaUI.UIA3/Patterns/SelectionPattern.cs#L10-L23) illustrates the same selection pattern.
+
+The [PROSE text extraction example](https://github.com/microsoft/prose/blob/e04b29deac8ebda1be7edf9a7162d22bc29fbe62/dsl-samples/ProseSample/ProseSample.TextExtraction/WitnessFunctions.cs#L15-L41) constrains candidate lines using a demonstrated span. Replay keeps a small set of possible lookup rules and requires them to agree on the reference span. Reading a number from a new application leaves the learned rules unchanged. Neither PROSE nor a new automation framework is required at runtime.
+
 ## ReflexReplay and user control
 
 For the December 2026 desktop work we compared the [Skydive introduction](https://openai.com/index/meet-skydive/) and [interaction guide](https://learn.chatgpt.com/docs/features/skydive) with [Microsoft's exact focus check](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/ExactFocusSettlement.cs) and [OpenAdapt's readback interface](https://github.com/OpenAdaptAI/OpenAdapt/blob/469ba81c085ca7b25b06f9f2defa22431169d46e/packages/flow/openadapt_flow/agent_guard/readback.py).
 
 [ReflexReplay](REFLEXREPLAY.md) keeps the active preset visible, reuses the start shortcut to stop playback and releases the pointer on manual takeover. A single Esc cancels the session. An explicit target, a separate rehearsal and a user-rated result address three different questions. Which window can receive input? What will be sent? Did it work? Neither a recorded path nor a successful Windows dispatch proves completion.
+
+### Learning the intended control
+
+The [two-app correction exercise](../tests/replay_apps/README.md#teach-a-preference-and-correct-it) separates three decisions.
+
+* **What did the person click?** [Playwright checks stability and pointer reception](https://playwright.dev/docs/actionability). The Windows draft checks the provider element at the demonstrated point for search options as well as tabs. A test button placed over a checkbox changes the same setting as a direct click. Before this change Replay learned the wrong action. The same test now leaves memory empty.
+* **Which prior example applies?** [Microsoft UFO](https://github.com/microsoft/UFO/blob/eae3c0a8d168c47cb10df0652e293e092eda1078/documents/docs/ufo2/core_features/knowledge_substrate/learning_from_demonstration.md#L7-L14) separates demonstration processing from retrieval. [Agent S](https://github.com/simular-ai/Agent-S/blob/3e33403aa9c21b7926fd19a9ae730e2297e8d42f/gui_agents/s1/core/Manager.py#L103-L112) retrieves a related task narrative. For a small set of desktop actions, Replay can compare supported control states without retaining a narrative. In a delayed-list test, the first incomplete view suggested Whole word. A [bounded condition check like FlaUI’s](https://github.com/FlaUI/FlaUI/blob/fd7cc64ab01908a0ae4cc7d05e704caa34f98d16/src/FlaUI.Core/Tools/Retry.cs#L39-L79) lets Replay reread the view before ranking. Here it selected Match case. An element appearing after the observation period can still be missed.
+* **Did the result change?** [OpenAdapt distinguishes independent readback](https://github.com/OpenAdaptAI/OpenAdapt/blob/469ba81c085ca7b25b06f9f2defa22431169d46e/packages/flow/openadapt_flow/agent_guard/readback.py#L107-L115). Replay checks the UI Automation state. The test notebooks also count their own matching rows so we can detect a checked box that failed to filter the results. Other apps need their own result checks.
+
+These are comparisons of design choices. No upstream implementation or benchmark results were imported.
 
 ## OpenCode and Oracle
 

@@ -126,13 +126,28 @@ internal sealed class ReplayLibrary
 
 // One user, one encrypted file, one previous generation. The app signature
 // contains no window title. No keyboard events, screenshots or clipboard.
-internal sealed class ReplayStore
+internal sealed class ReplayStore : ReplayLocalFile<ReplayLibrary>
+{
+    internal ReplayStore(string folder) : base(folder, "replay-v1.bin", true) { }
+    protected override void Validate(ReplayLibrary library) => library.Validate();
+}
+
+// Keep choice evidence separate from the v1 gesture library. Forgetting
+// choices must not leave the previous generation in a backup.
+internal abstract class ReplayLocalFile<T> where T : class, new()
 {
     readonly string path;
+    readonly bool keepPrevious;
     readonly JavaScriptSerializer json = new() { MaxJsonLength = 2000000, RecursionLimit = 12 };
     string version;
     const int MaxBytes = 2100000;
-    internal ReplayStore(string folder) => path = Path.Combine(folder, "replay-v1.bin");
+    protected ReplayLocalFile(string folder, string name, bool keepPrevious)
+    {
+        path = Path.Combine(folder, name);
+        this.keepPrevious = keepPrevious;
+    }
+
+    protected abstract void Validate(T value);
 
     static void CheckPath(string file)
     {
@@ -154,26 +169,26 @@ internal sealed class ReplayStore
         return reader.ReadBytes((int)stream.Length);
     }
 
-    internal ReplayLibrary Load()
+    internal T Load()
     {
         if (!File.Exists(path))
         {
             if (version != null || File.Exists(path + ".previous")) throw new IOException("Replay is missing.");
-            return new ReplayLibrary();
+            return new T();
         }
         CheckPath(Path.GetDirectoryName(path));
         var bytes = Read(path);
         var plain = ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
-        var value = json.Deserialize<ReplayLibrary>(Encoding.UTF8.GetString(plain));
+        var value = json.Deserialize<T>(Encoding.UTF8.GetString(plain));
         if (value == null) throw new InvalidDataException();
-        value.Validate();
+        Validate(value);
         version = Digest(bytes);
         return value;
     }
 
-    internal void Save(ReplayLibrary library)
+    internal void Save(T library)
     {
-        library.Validate();
+        Validate(library);
         var plain = Encoding.UTF8.GetBytes(json.Serialize(library));
         var bytes = ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser);
         if (bytes.Length > MaxBytes) throw new InvalidDataException();
@@ -181,8 +196,18 @@ internal sealed class ReplayStore
         CheckPath(folder.FullName);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var backup = path + ".previous";
-        using var gate = new System.Threading.Mutex(true, @"Local\ReflexCore.Replay.Save", out var owns);
-        if (!owns) throw new IOException("Replay is being saved.");
+        // Keep the lock shared with older Replay versions. An existing
+        // handle does not imply ownership. Allow a short overlap to finish,
+        // then compare the on-disk version while we own the mutex.
+        using var gate = new System.Threading.Mutex(false, @"Local\ReflexCore.Replay.Save");
+        try
+        {
+            if (!gate.WaitOne(80)) throw new IOException("Replay is being saved.");
+        }
+        catch (System.Threading.AbandonedMutexException)
+        {
+            // We now own the lock. The same version check below still applies.
+        }
         try
         {
             if (File.Exists(backup)) CheckPath(backup);
@@ -194,7 +219,7 @@ internal sealed class ReplayStore
             }
             if (!Read(temp).SequenceEqual(bytes)) throw new IOException();
             if (version == null) File.Move(temp, path);
-            else File.Replace(temp, path, backup);
+            else File.Replace(temp, path, keepPrevious ? backup : null);
             version = Digest(bytes);
         }
         finally

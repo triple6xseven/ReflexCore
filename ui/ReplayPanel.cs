@@ -18,13 +18,14 @@ public sealed partial class StudioWindow
         ComboBox slot, windows, speed;
         TextBox name;
         Button record, play, stop, undo, worked, missed, remember, compare, forget, fileCheck;
-        bool choosingOutput;
+        System.Threading.CancellationTokenSource sampleJob;
+        bool choosingOutput => sampleJob != null || taskPanel?.InPicker == true;
         TextBlock checkHint;
         ReplayTrace trace;
         FrameworkElement setup, keysPanel;
         bool updating;
         readonly DispatcherTimer hide = new() { Interval = TimeSpan.FromSeconds(4) };
-        internal bool Active => Busy;
+        internal bool Active => Busy || DoingTask || ReplayAppRun.DispatchPending;
 
         void HideNotice()
         {
@@ -43,15 +44,41 @@ public sealed partial class StudioWindow
             lastProgress = now;
             status = line;
             if (message != null) message.Text = line;
-            if (toast != null) notice.Text = $"ReflexReplay  ·  {Name}\n{line}{Footer}";
+            if (Exporting && panel != null) transferState.Text = line;
+            if (UsingApp) taskPanel?.ShowAppStatus(line);
+            if (toast != null) UpdateNotice(line, UsingApp ? appRun : null);
         }
 
-        void Say(string line)
+        void UpdateNotice(string line, ReplayAppRun app)
+        {
+            notice.Text = $"ReflexReplay  ·  {NoticeTitle}\n{line}{Footer}";
+            if (!toast.IsVisible) toast.Show();
+            if (app == null || !toast.IsLoaded) return;
+            // Transparent notifications can still obscure the very header
+            // that the operator needs to see. Compare screen pixels with
+            // screen pixels, reserving room for the next wrapped instruction.
+            double height = Math.Max(144, toast.ActualHeight);
+            var top = toast.PointToScreen(new Point());
+            var corner = toast.PointToScreen(new Point(toast.Width, height));
+            if (!app.CoversControl(new Rect(top, corner))) return;
+            var work = SystemParameters.WorkArea;
+            double away = toast.Top < work.Top + work.Height / 2 ?
+                Math.Max(work.Top, work.Bottom - height - 24) : work.Top + 24;
+            var shift = toast.PointToScreen(new Point(0, away - toast.Top)) - top;
+            if (!app.CoversControl(new Rect(top + shift, corner + shift))) toast.Top = away;
+        }
+
+        void Say(string line) => ShowNotice(line, UsingApp ? appRun : null);
+
+        void ShowNotice(string line, ReplayAppRun app)
         {
             if (disposed) return;
             status = line;
+            if (UsingApp) taskPanel?.ShowAppStatus(line);
+            if (Busy && Exporting && panel != null) transferState.Text = line;
             Refresh();
             hide.Stop();
+            if (app?.Passive == true && Busy && panel?.IsActive == true) { HideNotice(); return; }
             if (toast == null)
             {
                 notice = Detail("", 13);
@@ -60,8 +87,7 @@ public sealed partial class StudioWindow
                 hide.Tick -= Timeout;
                 hide.Tick += Timeout;
             }
-            notice.Text = $"ReflexReplay  ·  {Name}\n{line}{Footer}";
-            if (!toast.IsVisible) toast.Show();
+            UpdateNotice(line, app);
             if (!Busy) hide.Start();
         }
 
@@ -78,6 +104,9 @@ public sealed partial class StudioWindow
         Button Button(string label, Action invoke, bool primary = false)
         {
             var b = studio.LivingButton(label, invoke, primary);
+            // The action changes with the caption (Record, Save, Re-record).
+            b.SetBinding(AutomationProperties.NameProperty,
+                new System.Windows.Data.Binding(nameof(ContentControl.Content)) { Source = b });
             b.Margin = new Thickness(0, 0, 8, 3);
             return b;
         }
@@ -184,6 +213,17 @@ public sealed partial class StudioWindow
 
         internal static void VerifyPanel(StudioWindow shell)
         {
+            ReplayAppMemory.SelfTest();
+            ReplayAppPosition.SelfTest();
+            ReplayAppSurface.CheckTabOrder();
+            if (ReplayAppRun.TeachingExpired(39000, 25000) || !ReplayAppRun.TeachingExpired(39000, 8000) ||
+                !ReplayAppRun.TeachingExpired(120001, 119000) ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.ReadScale, -1, true) != 30000 ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.ReadScale, 1100, false) != 91100 ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.ReadScale, 1100, true) != 96100 ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.Apply, 1100, true) != 30000 ||
+                ReplayAppRun.WindowLimit(ReplayAppMode.PreviewScale, 1100, false) != 30000)
+                throw new InvalidOperationException("Replay lesson progress limits failed.");
             var desk = new ReplayDesk(shell);
             var sample = desk.library.Selected.Take = new ReplayTake { Width = 960, Height = 540 };
             sample.Steps.Add(new ReplayStep { X = 100, Y = 200, Op = ReplayOp.Press });
@@ -193,7 +233,8 @@ public sealed partial class StudioWindow
                 desk.Show();
                 desk.panel.UpdateLayout();
                 desk.scrub.Value = 1;
-                if (desk.trace.Selected != 1 || desk.record.IsEnabled || desk.play.IsEnabled ||
+                if (AutomationProperties.GetName(desk.record) != "Re-record" ||
+                    desk.trace.Selected != 1 || desk.record.IsEnabled || desk.play.IsEnabled ||
                     desk.slot.Items.Count != ReplayLibrary.Count || desk.windows.Items.Count != 0)
                     throw new InvalidOperationException("Replay preview did not open in isolation.");
             }
@@ -204,34 +245,68 @@ public sealed partial class StudioWindow
         {
             expected = null;
             output = null;
+            ClearLastPlaybackFile();
         }
 
-        async void ChooseOutput()
+        // Both pickers read the same private sample. Stop, a new selection
+        // or a closed panel invalidates a late read before it can bind.
+        async void ChooseOutput(bool forTransfer)
         {
-            if (Busy || choosingOutput || expected == null) return;
-            if (output != null) { output = null; Say("File check removed."); return; }
+            if (Busy || disposed || panel == null || choosingOutput || fileJob != null ||
+                (forTransfer ? lesson == null : expected == null)) return;
+            if (forTransfer)
+            {
+                ClearTransfer(false);
+                HideNotice();
+                status = transferState.Text;
+            }
+            else if (output != null) { output = null; ClearLastPlaybackFile(); Say("File check removed."); return; }
+
+            int epoch = permission;
+            var owner = panel;
             var sample = expected;
-            choosingOutput = true;
+            using var job = sampleJob = new System.Threading.CancellationTokenSource();
+            bool Current() => sampleJob == job && panel == owner && !disposed && !Busy &&
+                (forTransfer ? permission == epoch : expected == sample);
+            Refresh();
             try
             {
                 var dialog = new Microsoft.Win32.OpenFileDialog
                 {
-                    Title = "Choose a correct sample output · Local file up to 4 MiB",
+                    Title = forTransfer ? "Choose this test window's correct report.txt" :
+                        "Choose a correct sample output · Local file up to 4 MiB",
                     CheckFileExists = true, CheckPathExists = true, Multiselect = false,
                     RestoreDirectory = true, DereferenceLinks = false, AddExtension = false
                 };
-                if (dialog.ShowDialog(panel) != true) return;
+                if (forTransfer) dialog.Filter = "Report (report.txt)|report.txt";
+                if (dialog.ShowDialog(owner) != true || !Current()) return;
                 string path = dialog.FileName;
-                var proof = await System.Threading.Tasks.Task.Run(() => ReplayOutput.Remember(path));
-                if (disposed || sample != expected || Busy) return;
-                output = proof;
-                Say("Sample remembered. Move it aside before Play + check.");
+                if (forTransfer && System.IO.Path.GetFileName(path) != "report.txt")
+                    throw new System.IO.InvalidDataException();
+                var token = job.Token;
+                var proof = await System.Threading.Tasks.Task.Run(() => ReplayOutput.ReadSample(path, token), token);
+                if (!Current()) return;
+                if (!forTransfer)
+                {
+                    output = proof;
+                    Say("Sample remembered. Move it aside before Play + check.");
+                    return;
+                }
+                if (!proof.MatchesDigest(ReplayExportBinding.ReportDigest)) throw new System.IO.InvalidDataException();
+                pickedResult = proof;
             }
             catch (Exception)
             {
-                if (!disposed && sample == expected) Say("Choose a nonempty local file up to 4 MiB, without links.");
+                if (!Current()) return;
+                if (forTransfer) status = transferState.Text = "Refused  ·  Choose a local report.txt for report 042 from this fixture.";
+                else Say("Choose a nonempty local file up to 4 MiB, without links.");
+                return;
             }
-            finally { choosingOutput = false; }
+            finally
+            {
+                if (sampleJob == job) { sampleJob = null; Refresh(); }
+            }
+            StartExport(ExportMode.Result);
         }
 
         internal void Show()
@@ -243,20 +318,26 @@ public sealed partial class StudioWindow
                 panel.Activate();
                 return;
             }
-            var root = new StackPanel { Margin = new Thickness(18, 14, 18, 18) };
+            var shell = new StackPanel { Margin = new Thickness(18, 14, 18, 18) };
+            var scroll = new ScrollViewer();
             panel = new Window
             {
                 Owner = studio, Title = "ReflexReplay", Icon = studio.Icon,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Width = 654, Height = Math.Min(724, SystemParameters.WorkArea.Height - 24),
                 MinWidth = 540, MinHeight = 380, ShowInTaskbar = false,
-                Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+                Content = scroll
             };
+            studio.ConfigureScroll(scroll, shell);
+            var owner = panel;
+            new WindowWheel(owner, () => studio.smooth && studio.DecorativeMotion && owner.IsActive);
             panel.Resources.MergedDictionaries.Add(studio.Resources);
             panel.SetResourceReference(BackgroundProperty, "LivingPanel");
-            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; ForgetView(); Stop(); };
+            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; Stop(); taskPanel = null; ForgetView(); ClearTransfer(true); ForgetFiles(); };
             panel.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { PausePreview(); Stop(); } };
-            root.Children.Add(Heading("ReflexReplay", 22));
+            var root = new StackPanel();
+            taskPanel = new TaskPanel(this, shell, root);
+            shell.Children.Add(root);
             Space(root, Detail("Record one window. Replay once. Move the mouse or press Esc to stop playback."), 4);
 
             var settings = new StackPanel();
@@ -278,8 +359,7 @@ public sealed partial class StudioWindow
             windows.SelectionChanged += (_, _) =>
             {
                 if (updating || Busy) return;
-                ForgetView();
-                bindings[library.Active] = windows.SelectedItem as VisionWindowSource;
+                ChangeTarget(windows.SelectedItem as VisionWindowSource);
                 Refresh();
             };
             Space(settings, Row(windows, Button("Refresh", RefreshWindows)), 10);
@@ -307,8 +387,7 @@ public sealed partial class StudioWindow
             var checks = new WrapPanel();
             remember = Button("Remember view", () => Begin(Remember, bindings[library.Active]));
             compare = Button("Play + check", () => Begin(Compare, bindings[library.Active]));
-            fileCheck = Button("Check file…", ChooseOutput);
-            fileCheck.ToolTip = "Pick a sample export, then move it aside. Play + check looks for the same path and content.";
+            fileCheck = Button("Check file…", () => ChooseOutput(false));
             forget = Button("Forget view", () => { ForgetView(); Say("Expected view and file check cleared."); });
             remember.ToolTip = "Switch to the selected window showing the result you expect. Keep it still for three readings.";
             compare.ToolTip = "Reset the target first. Play once and compare the selected window with the remembered view.";
@@ -319,6 +398,8 @@ public sealed partial class StudioWindow
             Space(root, checks, 12);
             checkHint = Detail("", 12);
             Space(root, checkHint, 3);
+            Space(root, FilePanel(), 12);
+            Space(root, ExportPanel(), 8);
 
             var card = new StackPanel { Margin = new Thickness(14) };
             facts = Heading("", 15);
@@ -339,8 +420,10 @@ public sealed partial class StudioWindow
             keysPanel = ShortcutPanel();
             Space(root, keysPanel, 12);
             ShowSlot();
-            if (!blocked) RefreshWindows();
+            bool openTasks = !blocked && !Busy && !library.Slots.Any(s => s.Take != null);
+            if (!blocked && !openTasks) RefreshWindows();
             panel.Show();
+            if (openTasks) taskPanel.Switch(true);
         }
 
         FrameworkElement ShortcutPanel()
@@ -382,6 +465,20 @@ public sealed partial class StudioWindow
             return studio.LivingCard(content);
         }
 
+        void ChangeTarget(VisionWindowSource selected)
+        {
+            // Only the demonstrated action can follow a window switch.
+            HideNotice();
+            ForgetView();
+            ClearTransfer(false);
+            pending = null;
+            bindings[library.Active] = selected;
+            status = selected == null ? "Choose a visible window to continue." :
+                lesson != null ? "Window changed. Bind a new result in the selected test app." :
+                library.Selected.Take == null ? "Window selected. Record one demonstration." :
+                "Window selected. Preview the recording before playback.";
+        }
+
         void RefreshWindows()
         {
             if (Busy || panel == null) return;
@@ -391,7 +488,7 @@ public sealed partial class StudioWindow
                 var current = bindings[library.Active];
                 var list = ObservationWindows.Choices();
                 var match = list.FirstOrDefault(c => c.SameWindow(current));
-                if (match == null) ForgetView();
+                if (current != null && match == null) ChangeTarget(null);
                 windows.ItemsSource = list;
                 windows.SelectedItem = bindings[library.Active] = match;
                 if (list.Count == 0 && !blocked) status = "No visible app windows. Open one and refresh.";
@@ -403,6 +500,7 @@ public sealed partial class StudioWindow
         void ShowSlot()
         {
             if (panel == null) return;
+            ClearTransfer(true);
             updating = true;
             try
             {
@@ -428,7 +526,10 @@ public sealed partial class StudioWindow
         {
             if (panel == null) return;
             message.Text = status;
-            bool available = !Busy && !blocked;
+            taskPanel?.RefreshMode();
+            bool available = !Busy && !blocked && fileJob == null && !choosingOutput && !DoingTask;
+            RefreshFiles();
+            RefreshTransfer(available);
             keysPanel.IsEnabled = setup.IsEnabled = speed.IsEnabled = available;
             var saved = library.Selected.Take;
             var selected = bindings[library.Active] != null;
@@ -440,14 +541,18 @@ public sealed partial class StudioWindow
             fileCheck.Visibility = forget.Visibility;
             fileCheck.IsEnabled = available;
             fileCheck.Content = output == null ? "Check file…" : "Remove file check";
+            fileCheck.ToolTip = output == null ? "Choose an example, then move it aside. Replay checks for a new file at that path." :
+                "Keep the expected screen and stop checking the file. The file stays on disk.";
             checkHint.Text = expected == null
                 ? "Optional visual check. Remember the final view of the selected window. Only tile fingerprints stay in memory while this panel is open."
                 : (expected.Button.IsEmpty ? "Full view." : "Excludes the last pushbutton to ignore hover.") +
-                  (output == null ? " Reset the window before Play + check. Add a file check for an export."
-                  : " Move your sample aside and reset the window. Replay checks for a new file at the same path.");
+                  (output == null ? " Reset the window. Play + check watches the result for 5.5 seconds. Add a file check for an export."
+                  : " Move the sample aside and reset the window. Replay checks both the screen and the new file for 5.5 seconds.");
+            if (lastPlaybackFile != null)
+                checkHint.Text = "Compare exports can check this exact file against a rule. Use Stable columns to teach from reviewed CSV or TSV results.";
             record.Content = Listening ? "Save" : saved != null ? "Re-record" : "Record";
             record.IsEnabled = Listening || available && selected;
-            stop.IsEnabled = Busy;
+            stop.IsEnabled = Busy || fileJob != null || choosingOutput;
             undo.IsEnabled = available && library.Selected.Previous != null;
             facts.Text = saved == null ? "No recording yet" :
                 $"{saved.GestureText}  ·  {saved.Duration / 1000.0:0.0}s  ·  {saved.Width} × {saved.Height}";

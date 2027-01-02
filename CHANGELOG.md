@@ -1,5 +1,142 @@
 ## Unreleased
 
+- Open [ReflexReplay](docs/REFLEXREPLAY.md) from **Workspace**, just below **Agent**. Reopen the same window and keep the current Studio page.
+- [Studio scrolling](docs/BENCHMARKS.md#studio-wheel-input) now keeps rapid wheel input between layout passes, changes direction immediately and lets the outer page scroll at a panel edge.
+
+- [Inspect an interrupted Replay exercise](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) to tell a Windows Find checkbox change from a completed search. Partial results stay out of learning.
+
+- [Choose a demonstrated search setting](docs/REPLAY-DECISIONS.md#choose-between-saved-lessons) by intent. Replay checks that the original lesson still matches the selection and skips studies from incompatible builds.
+
+- Replay can check a saved filter in [Windows Find](docs/REPLAY-DECISIONS.md#include-windows-find) inside its test notebook. Two searches measure the effect before and after the change. The original demonstration and its training settings remain unchanged.
+
+- Replay history separates confirmed examples from UI results. Missing or changed training rows cannot count as a verified pair.
+
+- [Reuse a demonstrated search option](docs/REPLAY-DECISIONS.md#use-the-lesson-in-a-new-process) in a fresh Windows exercise. Confirm the named filter once. Replay finds it on three documents without another example or a new training vote.
+
+- Replay history checks the original lesson, capsule and source retention together before showing a preview again. Each matching step includes the time from the decision to independent readback.
+
+- After stopping a suggested pair of search settings, use **Check result** to see whether Replay can finish only the unsent second step. It asks again before changing anything.
+
+- The Windows Replay exercise announces when to demonstrate a search option. The two test windows now build from both Windows PowerShell 5.1 and PowerShell 7.
+
+- Inspect [Replay exercise history](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) without reopening applications. See which step was interrupted and compare earlier search counts with the application's own record.
+
+- Replay now waits for the last independent target check and a clean exit before showing a skill in the exercise registry. An interrupted exercise keeps earlier verified examples without publishing the skill.
+
+- Replay can suggest two familiar search settings together in a smaller app. It checks that both choices repeated with the extra option on and off or at different list positions.
+
+- **Check result** now follows a search lesson through Settings or straight to an option in a different layout. After a stop it reports the last identified control for one minute without retrying or counting a success.
+
+- **Check size** reads the original Paint canvas after a stopped resize. It leaves pending dialogs alone and never repeats the command or records a lesson.
+
+- [Compare source replay](docs/TRANSFER-LAB.md#matched-source-replay) with two target-only schedules that have the same adaptation budget. In the fixed synthetic study, replay slightly improved source retention and reduced target utility. No policy was activated.
+
+- [Replay decision qualification](docs/REPLAY-DECISIONS.md) now connects an observed search option to a frozen lesson, an independent result from a second Windows application and a return to the original app. Training examples and local preview admission are separate opt-ins in this developer exercise.
+
+- **Preview next file** and **Preview next size** open a new Paint preview from the result. A corrected selection can reuse the same windows. A changed editor tab requires a new choice.
+
+- Replay now waits briefly when Windows still reports the old selection after a drag or the old canvas size after a Paint resize. It reads the result again without repeating the action.
+
+- In **Replay → Tasks**, choose **[Size by file](docs/REFLEXREPLAY.md#resize-by-file-code)** to look up dimensions from a selected Explorer name and preview a resize in Paint. When a code repeats, show the first or last size directly in the list. **Correct code order** lets you change that choice, even if the previous row had the wrong aspect ratio. This order also works in **File status**.
+
+- In Replay **Tasks**, request **Size from text** or **Размер из текста**. Replay checks for an extra dimension on either side of the selection. After a successful resize, **Next size** checks a fresh selection in the same editor tab and previews it in Paint. Front and back labels help distinguish stacked Notepad windows.
+
+- **[Size from text](docs/REFLEXREPLAY.md#resize-from-selected-text)** reads a pixel size selected in an editor, calculates a proportional resize for the current Paint canvas and checks the result twice. Choose whether to keep the percentage for future tasks.
+
+- Replay gives you 90 seconds to confirm a demonstrated resize in Paint, starting at **Ready**. Numeric lessons accept a selected line ending. If a number needs rounding, Replay suggests which multiples to use instead.
+
+- **[Teach a percentage](docs/REFLEXREPLAY.md#reuse-a-scale-in-paint)** in the Replay draft. Show **12 → 9** and **24 → 18**, then apply **75%** to an open Paint canvas. A resize demonstrated in Paint can also drive a numeric search in another app. Replay requires exact whole results.
+
+- **[Same log + guide](docs/REFLEXREPLAY.md#reuse-two-editors)** offers the last verified pair of editors in a new Replay task. Pick a different source and preview the current answer. Changing the active tab blocks the shortcut.
+
+- **[Explain a status](docs/REFLEXREPLAY.md#explain-a-status)** in Replay follows a code from Explorer or a text selection through a log to a separate guide. Teach an order once and switch sources. A partial code or conflicting explanation leaves the current selection alone and offers a fresh check.
+
+- **[File status](docs/REFLEXREPLAY.md#find-a-status-by-file-code)** in Replay uses the code in one selected Explorer name to find the corresponding value in an open editor. Show a first or last record once, then change files and choose **Check again**. An invalid first selection can now be corrected in place.
+
+- **[Teach an exact code](docs/REFLEXREPLAY.md#teach-an-exact-code)** in Replay. If a partial or lowercase match hides the record you wanted, show the first or last complete identifier. Replay can use that correction on other codes while keeping your ordinary match preference.
+
+- **[Correct a live match](docs/REFLEXREPLAY.md#correct-a-live-match)** in the Windows Replay draft. Show which copy you wanted in the current document. Try a new input in the same windows or carry the choice into another task.
+
+- **[Check the next number](docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples)** in the Windows Replay draft. After teaching a rule in two windows, try a fresh input in place. A first or last match lesson now distinguishes a standalone number from the beginning of a longer one.
+
+- **[Teach a number rule with two examples](docs/REFLEXREPLAY.md#teach-a-number-rule-with-two-examples)** in the Windows Replay draft. Show inputs and answers in separate apps. Review the one operation that fits both pairs, then try it on another number or a Paint canvas. **Check again** now survives an invalid selection when switching sources.
+
+- **[Reuse a scale in Paint](docs/REFLEXREPLAY.md#reuse-a-scale-in-paint)** in the Windows Replay draft. Teach a multiplier in Calculator and preview both dimensions in Paint. Or demonstrate a proportional resize, save the operation and use it to find a different value in an editor. Every image change needs a separate approval. Replay leaves saving to you.
+
+- **[Choose three editors together](docs/REFLEXREPLAY.md#choose-the-three-editors-together)** in the Replay draft. A verified lookup can offer the same windows after a move or reuse their arrangement with a new journal, history and guide.
+
+- **[Go straight to the guide](docs/REFLEXREPLAY.md#go-straight-to-the-guide)** in Replay Tasks combines an optional calculation, a learned lookup and a status with a single final preview. A whole numeric journal field now excludes decimal and code fragments.
+
+- **[Follow a calculated amount](docs/REFLEXREPLAY.md#follow-a-calculated-amount)** in the Replay draft. Use a demonstrated operation to find a reference, its status and an explanation across windows. If a repeat finds two numbers in a file name, correct the selection and use **Check again** while the original window choices are still available.
+
+- **[Reuse a calculation](docs/REFLEXREPLAY.md#reuse-a-calculation)** in the Replay draft. Show one finished operation in Windows Calculator. Find the result for a different number selected in an editor or in a File Explorer name. **New source…** keeps the chosen destination. Window position labels stay consistent when a picker hides windows already in use.
+
+- **Show + move** in Replay can highlight a live result and place its window beside the source with one approval. A changed input triggers a fresh preview. You can still highlight without moving or undo only the move.
+
+- [Keep a result beside its source](docs/REFLEXREPLAY.md#keep-a-result-beside-its-source) in the Replay draft. Reuse a taught window position while keeping another app clear. Calculator can now supply a placement example. Preview the move and undo it without resizing either window.
+
+- **[Look up answer](docs/REFLEXREPLAY.md#use-an-answer-in-a-guide)** in the Replay draft can carry a learned result into a third editor. For example, find a shipment status and highlight its meaning. Teach which history record to use without picking all the windows again.
+
+- Replay now distinguishes three or more windows of the same process by position when there is a clear order. Hints stay consistent as you choose the source and journal.
+
+- **[New source](docs/REFLEXREPLAY.md#keep-the-documents-and-change-the-input)** lets you keep the same journal and history open while switching between a selected file, Calculator and a text selection. Each new lookup has its own preview.
+
+- **[Teach order](docs/REFLEXREPLAY.md#show-the-answer-beside-a-key)** lets you refine a single-record example when the next reference has several answers. Show the first or last answer once. The existing journal lookup stays in place.
+
+- **[Reuse a lookup with File Explorer](docs/REFLEXREPLAY.md#use-a-number-from-file-explorer)** in the Replay draft. Select one item and use the number in its displayed name. Tasks also offers Calculator and Selected text. Two demonstrated selections can transfer between these sources without opening the selected file.
+
+- **[Teach the answer](docs/REFLEXREPLAY.md#show-the-answer-beside-a-key)** in the Replay draft. Show the status beside a reference once. Replay can find that status for a new input even if the columns swap sides. You review the line before it highlights anything.
+
+- **[Teach a record link](docs/REFLEXREPLAY.md#teach-a-link-by-showing-one-record)** with a selection in a journal. Follow it into another editor and try a fresh input. Replay retains compatible lookup rules separately from the destination preference.
+
+- **[Check again](docs/REFLEXREPLAY.md#find-a-value-from-another-app)** reads new values in the same windows for up to a minute after a live search. A fresh preview lets you confirm the new match. The window picker shows relative positions when two windows share a process and have distinct centres.
+
+- **[Follow a reference across two documents](docs/REFLEXREPLAY.md#follow-a-reference-across-documents)** in the Replay draft. Show which field links the documents. One task can then find a value in a journal and locate its related code in a second window.
+
+- **[Search with a value from another app](docs/REFLEXREPLAY.md#find-a-value-from-another-app)** in the Replay draft. Use a Calculator result or a selection from another editor. Replay reuses your match preferences, checks both windows and requests a fresh review when the source value changes.
+
+- **[Teach Replay which match to show](docs/REFLEXREPLAY.md#teach-which-match-to-show)**. Demonstrate a first or last selection in one document and reuse the preference with another query. Override it once, correct it by example or forget it on this PC.
+
+- **[Find a match in an open editor](docs/REFLEXREPLAY.md#search-an-open-document)** in the Replay draft. A single request combines independently taught search settings. Check the match count and line before letting Replay select and reveal the result. It checks the selection and text again.
+
+- **[Ask Replay for an app skill](tests/replay_apps/README.md#ask-for-a-suggestion)** from Overview or Tasks. Type **Suggest an app skill**, choose a window and review the proposed change. Closing the picker without a selection cancels the request. Applying still takes a separate click.
+
+- **[Review two familiar choices together](tests/replay_apps/README.md#combine-two-familiar-choices)** in the Replay draft. Separately learned search options can now share one approval. Review both changes or narrow the preview to the first one. After a stop, **Check result** shows the current values of both options without changing them or adding credit.
+
+- **[Teach a search option in Windows Find and use it in another program](tests/replay_apps/README.md#try-windows-find)** in the Replay draft. The picker distinguishes a standard dialog from its owner. After an interrupted check, **Check result** reads the original option without toggling it again or crediting the attempt.
+
+- **[Teach a preference and correct it across two apps](tests/replay_apps/README.md#teach-a-preference-and-correct-it)** in the Replay draft. Try `-ManualChoices` to see how showing or hiding results changes the suggestion. Replay now rechecks controls that arrive late and rejects a lesson when a different button covers the option you clicked.
+
+- **[Suggest a learned search choice in a simpler window](docs/REFLEXREPLAY.md)** in the Replay draft. When one control is missing, Replay checks whether you made the same choices across its different states and explains the comparison before you apply it.
+
+- **[Combine two separate lessons](tests/replay_apps/README.md#combine-separate-lessons)** in the Replay draft. Show how to open Settings in one window and how to change a search option in another. Preview the combined steps before using them. Only a verified option change counts. The preview notice moves away from covered controls when there is room.
+
+- **[Transfer a tab action to and from Windows Calculator](tests/replay_apps/README.md#try-windows-calculator)** in the Replay draft. Show either end of a visible tab row and preview it in another app. Replay identifies supported apps inside Windows frames, moves its prompt away from the controls and lets you restore a minimized window before a fresh preview.
+
+- **[Teach a search option inside Settings](tests/replay_apps/README.md#open-settings-and-change-an-option-that-starts-hidden)** in the Windows draft. Replay can open the matching tab in another app and find an option that only appears there. When the destination has the same option directly on its search panel and no Settings tab, Replay offers to skip the first step. A native child panel taking focus no longer cancels the lesson.
+
+- **[Teach Replay an action in one Windows app and use it in another](docs/REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another)** in the draft branch. Use **Add a step** to extend an existing search action while keeping the original. Replay can also find the leftmost or rightmost tab when names and counts change. Correcting a pair resets only its history. Conflicting examples can block a suggestion. Closing the target cancels its preview. [Try it with two local notebooks](tests/replay_apps/README.md).
+
+- **[Replay keeps up to three report checks](docs/REFLEXREPLAY.md#learn-from-your-choices)** in the Windows draft. A new reference selects the check by column count for review. Each ordered rule has separate file preferences, so choosing the largest price list can coexist with choosing the newest build report. Refresh pending suggestions across both panels when the underlying lesson changes. [Results with five Windows jobs and three orders files](tests/replay_export/RESULTS.md#keeping-a-second-report-check).
+
+- **[ReflexReplay can learn from your file choices](docs/REFLEXREPLAY.md#learn-from-your-choices)** in the Windows draft. With learning enabled, mark results in Tasks, show Replay a folder of existing copies or confirm a copy. If date and size both fit, Replay can ask for another example when the choices differ. It can suggest the newest or largest files in a different batch, including one per folder. Pass a verified column check between Tasks and Record & check in either direction with one fresh reference. Clearing memory keeps the current check usable. Changing folders clears the old search selection. [Windows results](tests/replay_export/RESULTS.md#learning-from-selections).
+
+- **[Find the newest or largest files](docs/REFLEXREPLAY.md#tasks-preview)** ranks matches across a folder and its subfolders, even beyond the first 5,000 results. A follow-up copy uses just the list displayed. Searches with skipped items no longer teach a selection rule.
+
+- **[Continue a Replay task](docs/REFLEXREPLAY.md#continue-in-the-same-session)** keeps a saved selection limit and an approved report check when you change folders or switch between CSV and TSV. Every copy still starts with a preview.
+- **[Reuse a file selection](docs/REFLEXREPLAY.md#save-a-task-for-another-pc)** offers a newest or largest rule when exactly one explains a verified choice. Open a saved task beside local `In` and `Out` folders to preview fresh matches. Checked copies can pick up one reference in the same step.
+- **[Reuse a report check](docs/REFLEXREPLAY.md#reuse-a-report-check-with-one-new-example)** lets Replay learn from three CSV or TSV examples directly in Tasks. Save a verified copy with its column checks, then open it in a new session with one local reference. You review the rule and the selected files before copying.
+
+- **[Save task](docs/REFLEXREPLAY.md#save-a-task-for-another-pc)** exports a verified file search or copy to a small text template. Drop the file or paste its text into **Ask Reflex** to review it. Standard folders resolve locally. Personal paths and permission to write stay out of the file.
+
+- **[Replay Tasks](docs/REFLEXREPLAY.md#tasks-preview)** accepts English and Russian requests in Overview, Agent and Replay. Search for files, act on the exact results, or filter incoming reports with a rule you approved. Check Temp and DirectX cache sizes, then review individual old files. Photo searches use Openverse and Media Hunter. A Reddit title opens in the browser for manual review and posting.
+
+- **[Teach from a playback file](docs/REFLEXREPLAY.md#teach-from-a-file-you-just-exported)** lets you mark three different reports as correct, review a proposed column rule and check later exports against it. The rule stays in the open Replay panel.
+
+- **[Compare exports](docs/REFLEXREPLAY.md#compare-exports-from-different-apps)** checks up to 12 local files. Compare exact contents, column layout or all CSV and TSV values against one example. With **Stable columns**, review a rule inferred from three correct reports. A price list can keep product IDs and names in order while allowing new amounts. Replay explains differences by column or record, overlaps file waits and forgets the examples when you close the panel.
+- **[Play + check](docs/REFLEXREPLAY.md#check-a-result-after-playback)** now watches the screen for 5.5 seconds even without a file. Replay shows the frame age and time left, then reports whether the view still matches. Stop cancels a pending sample read. Screen readers follow the current button labels.
+- **[Export transfer lab](tests/replay_export/README.md)** uses one demonstrated click and a new preview per layout in two dedicated Windows test apps. The user binds the expected result separately in each window. Both apps now announce the file revision they published so a matching copy from a different writer cannot complete the check.
+- **[Desktop observation study](docs/SKILL-TRANSFER.md#owned-desktop-study)** compares learned and fixed reading orders on the same recorded screen and file events. The CLI inspects receipts. Only the opt-in test fits a table.
 - **Tray** opens Studio once on a double-click. A second launcher now allows the first Studio time to publish its window controls.
 
 ## 0.7.1 Beta 1 Build 35

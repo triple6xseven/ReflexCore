@@ -13,7 +13,7 @@ namespace ReflexCore.Studio;
 
 // Live authority is an exact, foreground client, never a saved executable
 // name, PID or coordinate. Record only the mouse, only while visibly armed.
-internal sealed class ReplayTarget : IDisposable
+internal sealed partial class ReplayTarget : IDisposable
 {
     readonly Process process;
     readonly VisionWindowSource source;
@@ -21,7 +21,25 @@ internal sealed class ReplayTarget : IDisposable
     internal IntPtr Window => source.Window;
     internal VisionWindowSource Source => source;
     internal bool Foreground => GetForegroundWindow() == Window;
+    // Cheap liveness check while awaiting focus or an approval. Binding and
+    // dispatch also verify the process start time. A sibling need not be main.
+    internal static bool WindowPresent(VisionWindowSource choice) =>
+        GetWindowThreadProcessId(choice.Window, out uint pid) != 0 && pid == choice.Pid &&
+        GetAncestor(choice.Window, 2) == choice.Window;
     internal static IntPtr Front => GetForegroundWindow();
+
+    // A native checkbox provider can temporarily activate its TabPage HWND.
+    // After the foreground handoff, accept only descendants of that exact
+    // root on its UI thread. Owned dialogs and sibling windows have other roots.
+    internal static bool AppFocus(VisionWindowSource choice, IntPtr front)
+    {
+        if (front == IntPtr.Zero || choice == null) return false;
+        if (front == choice.Window) return true;
+        if (GetAncestor(front, 2) != choice.Window) return false;
+        uint thread = GetWindowThreadProcessId(front, out uint pid);
+        return thread != 0 && pid == choice.Pid &&
+            GetWindowThreadProcessId(choice.Window, out uint rootPid) == thread && rootPid == pid;
+    }
     internal bool Held { get; private set; }
     internal int Width { get; private set; }
     internal int Height { get; private set; }
@@ -73,25 +91,37 @@ internal sealed class ReplayTarget : IDisposable
             ? value.Substring(0, tail) + "]" : value;
     }
 
-    int Surface(Point p)
+    int Surface(Point p) => SurfaceAt(Window, process.Id, p);
+
+    internal static int SurfaceAt(IntPtr window, int processId, Point p, VisionWindowSource tabContent = null)
     {
         var child = WindowFromPoint(p);
-        if (child == IntPtr.Zero || GetAncestor(child, 2) != Window) return 0;
+        if (child == IntPtr.Zero || GetAncestor(child, 2) != window) return 0;
         GetWindowThreadProcessId(child, out uint pid);
-        if (pid != process.Id) return 0;
+        if (tabContent == null ? pid != processId :
+            pid != tabContent.Pid || (child != tabContent.Window && !IsChild(tabContent.Window, child))) return 0;
         // A relative point must still land on the same kind of control.
         int hash = 17;
         foreach (char c in ClassName(child)) hash = unchecked(hash * 31 + c);
         return hash == 0 ? 1 : hash;
     }
 
-    internal ReplayStep Sample(ReplayOp op, int at, int wheel)
+    [DllImport("user32.dll")] static extern uint GetMessagePos();
+
+    internal ReplayStep Sample(ReplayOp op, int at, int wheel, bool appGesture = false, VisionWindowSource tabContent = null,
+        bool queuedPoint = false)
     {
         using var dpi = new Physical();
-        if (!Foreground || !Measure(true) || !GetCursorPos(out var p)) return null;
+        // A short drag can finish before the UI thread samples its press.
+        // For this lesson use each input message's original screen point.
+        var packed = queuedPoint ? GetMessagePos() : 0;
+        if (!(appGesture ? AppFocus(source, Front) : Foreground) || !Measure(true)) return null;
+        Point p;
+        if (queuedPoint) p = new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
+        else if (!GetCursorPos(out p)) return null;
         int x = p.X - origin.X, y = p.Y - origin.Y;
         if ((uint)x >= Width || (uint)y >= Height) return null;
-        int control = Surface(p);
+        int control = appGesture ? SurfaceAt(Window, process.Id, p, tabContent) : Surface(p);
         return control == 0 ? null : new ReplayStep { X = x, Y = y, Op = op, Ms = at, Wheel = wheel, Surface = control };
     }
 
@@ -139,7 +169,21 @@ internal sealed class ReplayTarget : IDisposable
         catch (Exception) { return false; }
     });
 
-    internal bool Send(ReplayStep step, ReplayTake take)
+    internal bool Send(ReplayStep step, ReplayTake take) => SendCore(step, take, false);
+
+    // The local button centre comes from this window's second observation.
+    // Never replay a coordinate or an app identity from the demonstration.
+    internal bool ExportOnce(ReplayExportObservation seen, uint inputMark)
+    {
+        if (seen == null || !seen.Fresh || !seen.IsFor(source) || Held ||
+            seen.Width != Width || seen.Height != Height || ReplayExportBinding.Digest(Name) == null)
+            return false;
+        var local = new ReplayTake { Width = Width, Height = Height, App = App };
+        var step = new ReplayStep { X = seen.X, Y = seen.Y, Surface = seen.Surface, Op = ReplayOp.Press };
+        return SendCore(step, local, true, inputMark);
+    }
+
+    bool SendCore(ReplayStep step, ReplayTake take, bool completeClick, uint inputMark = 0)
     {
         if (!Foreground || take.App != App || !Measure(true) || !take.Fits(Width, Height) ||
             (!Held && Mouse.AnyButton)) return false;
@@ -162,9 +206,18 @@ internal sealed class ReplayTarget : IDisposable
             case ReplayOp.Wheel when !Held: command.Flags = 0x800; command.Data = step.Wheel; break;
             default: return false;
         }
-        var batch = command.Flags == 0 ? new[] { move } : new[] { move, command };
+        var batch = completeClick ? new[] { move, command, new MouseInput { Flags = 4 } } :
+            command.Flags == 0 ? new[] { move } : new[] { move, command };
         for (int i = 0; i < batch.Length; ++i) batch[i].DataBlock.Extra = (UIntPtr)ReplayTag;
-        if (SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(MouseInput))) != batch.Length) return false;
+        if (completeClick && (ControlWindow.InputMark() != inputMark || Mouse.StopKey ||
+            Mouse.Modified || Mouse.AnyButton || !Foreground)) return false;
+        uint sent = SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(MouseInput)));
+        if (completeClick)
+        {
+            Held = sent == 2; // Dispose releases only our own outstanding down.
+            return sent == batch.Length;
+        }
+        if (sent != batch.Length) return false;
         if (step.Op == ReplayOp.Press) Held = true;
         if (step.Op == ReplayOp.Release) Held = false;
         return true;
@@ -198,7 +251,7 @@ internal sealed class ReplayTarget : IDisposable
             internal UIntPtr Extra;
         }
     }
-    readonly struct Physical : IDisposable
+    internal readonly struct Physical : IDisposable
     {
         readonly IntPtr before;
         public Physical()
@@ -212,6 +265,7 @@ internal sealed class ReplayTarget : IDisposable
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
     [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr w, uint flag);

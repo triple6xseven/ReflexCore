@@ -1,10 +1,9 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Threading.Tasks;
+using System.Threading;
 using static ReflexCore.Studio.OrdinaryFile;
 
 namespace ReflexCore.Studio;
@@ -30,7 +29,8 @@ internal sealed class ReplayOutput
         a.Volume == b.Volume && a.IndexLow == b.IndexLow && a.IndexHigh == b.IndexHigh &&
         a.CreatedLow == b.CreatedLow && a.CreatedHigh == b.CreatedHigh;
 
-    static ReplayOutput Read(string path, ReplayOutput sample, bool onlyAbsent)
+    static ReplayOutput Read(string path, ReplayOutput sample, bool onlyAbsent,
+        CancellationToken cancel = default, Action<int> afterChunk = null)
     {
         var parent = Path.GetDirectoryName(path);
         return WithFolder(parent, false, dir =>
@@ -46,7 +46,25 @@ internal sealed class ReplayOutput
                 throw new InvalidDataException();
             using var input = new FileStream(handle, FileAccess.Read);
             using var sha = SHA256.Create();
-            var bytes = sha.ComputeHash(input);
+            byte[] bytes;
+            if (!cancel.CanBeCanceled && afterChunk == null) bytes = sha.ComputeHash(input);
+            else
+            {
+                var chunk = new byte[65536];
+                int count;
+                while (true)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    count = input.Read(chunk, 0, chunk.Length);
+                    if (count == 0) break;
+                    if (input.Position > Limit) throw new InvalidDataException();
+                    afterChunk?.Invoke(count);
+                    cancel.ThrowIfCancellationRequested();
+                    sha.TransformBlock(chunk, 0, count, chunk, 0);
+                }
+                sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                bytes = sha.Hash;
+            }
             var end = Validate(handle, false);
             if (!Same(id, end) || input.Position != id.SizeLow || id.SizeHigh != end.SizeHigh || id.SizeLow != end.SizeLow ||
                 id.WrittenLow != end.WrittenLow || id.WrittenHigh != end.WrittenHigh) throw new IOException();
@@ -54,13 +72,15 @@ internal sealed class ReplayOutput
         }) ?? throw new InvalidDataException();
     }
 
-    internal static ReplayOutput Remember(string path)
+    internal static ReplayOutput Remember(string path) => ReadSample(path, default);
+
+    internal static ReplayOutput ReadSample(string path, CancellationToken cancel)
     {
         if (string.IsNullOrEmpty(path) || path.Length < 4 || path[1] != ':' || path[2] != '\\' ||
             path.IndexOf(':', 2) >= 0 || path != Path.GetFullPath(path) ||
             path.Substring(3).Split('\\').Any(p => p.Length == 0 || p.EndsWith(".") || p.EndsWith(" ")))
             throw new InvalidDataException();
-        var sample = Read(path, null, false);
+        var sample = Read(path, null, false, cancel);
         return sample.digest == null ? throw new InvalidDataException() : sample;
     }
 
@@ -70,53 +90,43 @@ internal sealed class ReplayOutput
         catch (Exception) { return false; }
     }
 
-    internal enum Result { Pending, Matched, Different, Unknown }
-
-    // One bounded, asynchronous read at a time. Space the two reads after
-    // the first finishes, not from dispatch. Restart after any rewrite.
-    internal sealed class Watch
+    internal bool CurrentSample()
     {
-        readonly ReplayOutput sample;
-        readonly Stopwatch clock = Stopwatch.StartNew();
-        Task<ReplayOutput> read;
-        ReplayOutput previous;
-        long next;
-        int reads;
-        Result result;
-
-        internal Watch(ReplayOutput sample) { this.sample = sample; }
-
-        internal Result Poll()
-        {
-            if (result != Result.Pending) return result;
-            if (clock.ElapsedMilliseconds >= 5500) return result = Result.Unknown;
-            if (read != null)
-            {
-                if (!read.IsCompleted) return Result.Pending;
-                var file = read.Result;
-                read = null;
-                bool stable = file?.digest != null && previous?.digest != null && Same(file.file, previous.file) &&
-                    file.file.WrittenLow == previous.file.WrittenLow && file.file.WrittenHigh == previous.file.WrittenHigh &&
-                    file.digest.SequenceEqual(previous.digest);
-                if (stable)
-                {
-                    if (file.digest.SequenceEqual(sample.digest)) return result = Result.Matched;
-                    if (clock.ElapsedMilliseconds >= 4000) return result = Result.Different;
-                }
-                previous = file;
-                // A differing pair may still be a partial export. Give the
-                // writer until the existing four-second mismatch threshold.
-                next = stable ? 4000 : clock.ElapsedMilliseconds +
-                    (file?.digest == null ? 260 : PendingReadback.SettleMs);
-            }
-            if (clock.ElapsedMilliseconds < next) return Result.Pending;
-            if (++reads > 20) return result = Result.Unknown;
-            read = Task.Run(() =>
-            {
-                try { return Read(sample.path, sample, false); }
-                catch (Exception) { return null; }
-            });
-            return Result.Pending;
-        }
+        try { return SameRevision(Remember(path)); }
+        catch (Exception) { return false; }
     }
+
+    // Keep file identities and bytes private. The temporal receipt only sees
+    // presence, byte equality and whether two reads identify the same revision.
+    internal ReplayOutput Observe(CancellationToken cancel, Action<int> afterChunk = null)
+    {
+        cancel.ThrowIfCancellationRequested();
+        return Read(path, this, false, cancel, afterChunk);
+    }
+
+    internal bool Present => digest != null;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr GetProp(IntPtr window, string name);
+
+    // Only the two pinned fixtures cooperate. An unrelated application,
+    // including one writing identical bytes, supplies no such witness.
+    internal bool AnnouncedBy(IntPtr window) => Present && window != IntPtr.Zero &&
+        GetProp(window, ReplayPublication.Key(file, digest)) == new IntPtr(1);
+
+    internal bool MatchesDigest(string expected) =>
+        Present && BitConverter.ToString(digest).Replace("-", "") == expected;
+    internal bool SameBytes(ReplayOutput other) =>
+        Present && other?.digest != null && digest.SequenceEqual(other.digest);
+    internal string ComparisonPath => path;
+
+    internal static bool SameFileVersion(HandleInfo a, HandleInfo b) => Same(a, b) &&
+        a.WrittenLow == b.WrittenLow && a.WrittenHigh == b.WrittenHigh &&
+        a.SizeLow == b.SizeLow && a.SizeHigh == b.SizeHigh;
+
+    internal bool Identifies(HandleInfo parent, HandleInfo id, byte[] hash) =>
+        Present && Same(folder, parent) && SameFileVersion(file, id) && digest.SequenceEqual(hash);
+
+    internal bool SameRevision(ReplayOutput other) =>
+        other?.Present == true && Identifies(other.folder, other.file, other.digest);
 }

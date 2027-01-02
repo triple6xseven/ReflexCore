@@ -415,6 +415,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         ["admission", "revoke"] => skill_registry::admission::revoke(),
         ["admission", "reuse"] => skill_registry::admission::reuse(),
         ["sdk", args @ ..] => skill_registry::admission::sdk::run(args),
+        ["replay", args @ ..] => skill_registry::replay::run(args),
         ["memory", "recover"] => skill_registry::admission::recover_experience(),
         ["memory"] => skill_registry::admission::inspect_experience(),
         ["registry"] => {
@@ -424,6 +425,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                 "compositions": skill_registry::composition::catalog(),
                 "fixture_admission": skill_registry::admission::catalog(),
                 "fixture_experience": skill_registry::admission::experience_catalog(),
+                "replay_qualification": skill_registry::replay::catalog(),
                 "sdk_packages": skill_registry::admission::sdk::catalog(),
                 "skills": skill_registry::SKILLS.iter().map(|s| s.catalog_entry()).collect::<Vec<_>>(),
                 "bounded_replay_statistics": reliability.into_iter().map(|(environment, skill, trials, verified)| {
@@ -438,13 +440,14 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         ["experiment"] => experiment(false),
         ["transfer-lab"] => crate::transfer_lab::run(),
+        ["transfer-lab", "replay"] => crate::transfer_lab::run_replay(),
         ["transfer-progress"] => crate::transfer_lab::run_progression(),
         ["transfer-selective"] => crate::transfer_lab::run_selective(),
         ["transfer-risk"] => crate::transfer_lab::run_risk(),
         ["transfer-acquisition"] => crate::transfer_lab::run_acquisition(),
         ["validate", id] => validate_saved(id),
         ["experiment", "--persist"] if Mode::configured()? == Mode::ExperimentalNeural => experiment(true),
-        _ => Err("Usage: learning discover | learning qualify | learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory | learning registry | learning models | learning experiment [--persist with REFLEX_LEARNING_MODE=neural] | learning transfer-lab | learning transfer-progress | learning transfer-selective | learning transfer-risk | learning transfer-acquisition | learning validate <checkpoint-id>".into()),
+        _ => Err("Usage: learning discover | learning qualify | learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory | learning registry | learning models | learning experiment [--persist with REFLEX_LEARNING_MODE=neural] | learning transfer-lab [replay] | learning transfer-progress | learning transfer-selective | learning transfer-risk | learning transfer-acquisition | learning validate <checkpoint-id>".into()),
     }
 }
 

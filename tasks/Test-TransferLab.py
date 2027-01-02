@@ -39,6 +39,23 @@ def run(exe: Path) -> None:
         pair = report["comparisons"]["target_transfer_vs_scratch"]
         assert pair["wins"] + pair["losses"] + pair["ties"] == pair["both_verified"]
         assert pair["both_verified"] + pair["a_only_verified"] + pair["b_only_verified"] + pair["neither_verified"] == pair["total"]
+        replay = request("replay")
+        assert replay.returncode == 0 and replay.stdout == request("replay").stdout
+        assert request("replay", "--persist").returncode != 0
+        study = json.loads(replay.stdout)
+        assert study["schema"] == "reflexcore.transfer-lab-replay.v1" and not study["activation"]
+        assert "replay" not in report and study["scope"] == report["scope"]
+        for key in ("panels", "arms", "training", "comparisons"):
+            assert study[key] == report[key], f"original {key} changed during replay comparison"
+        budget = study["replay"]["budget_per_adapted_arm"]
+        assert budget["sample_presentations"] == report["training"]["target_transfer"]["sample_presentations"]
+        batches = len(range(0, budget["rows_per_pass"], budget["batch_size"]))
+        assert budget["optimizer_steps"] == budget["passes"] * batches
+        for comparator in ("vs_transfer", "vs_repeated", "vs_frozen"):
+            for name in ("target", "source"):
+                p = study["replay"][comparator][name]
+                assert p["wins"] + p["losses"] + p["ties"] == p["both_verified"]
+                assert p["both_verified"] + p["a_only_verified"] + p["b_only_verified"] + p["neither_verified"] == panels[name + "_test"]["total"]
         assert list(cwd.iterdir()) == [profile] and not list(profile.iterdir()), "lab changed local state"
         print("PASS: deterministic isolated synthetic transfer report, no activation or persistence;", hashlib.sha256(first.stdout).hexdigest())
 

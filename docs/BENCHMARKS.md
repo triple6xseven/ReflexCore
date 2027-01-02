@@ -1,5 +1,264 @@
 # Windows acceptance measurements
 
+## Studio wheel input
+
+The [Windows check](../tasks/Test-StudioScroll.ps1) raises wheel events in a WPF window and applies the layout after a burst. It supplies a fixed 1/60 s step to the animation. Both runs used the same PC and Release configuration. The baseline used the same sequence with the older constructor. No system mouse input, elapsed latency or frame rate was measured.
+
+| Input | Previous Studio | Updated Studio |
+| --- | ---: | ---: |
+| Eight direct notches before layout, expected 768 units | 96 | 768 |
+| Frames to finish one smooth notch | 20 | 8 |
+| Frames to finish eight smooth notches | 25 | 8 |
+| First frame after reversing, rounded | 404 → 412 | 448 → 396 |
+| External scroll to 200 during motion | 200 | 200 |
+
+Both smooth bursts ended at 1,068 from a starting offset of 300. The updated check also covers four quarter-notches, a 200 ms step and a nested panel reaching its end. These results cover wheel handling and WPF layout only. Page content, display scaling and rendering load can still affect perceived speed.
+
+## Delayed observations
+
+In a fresh Windows profile for Replay, one drag on line 6 taught the last size for **Q-75**. For **B-43**, Replay found the value in the other column on line 7. After approval, Paint showed **648 × 324 → 324 × 162**. A file with two codes produced no preview. With **RX-913** selected, **Tasks → Next size** used line 8 without another window choice. Paint showed **162 × 81** after a second approval. Both changes were undone. The exercise used a blank canvas.
+
+The [controlled checks](../tasks/Test-ReflexReplay.ps1) supplied the previous value at 0, 200 and 400 ms and the new one at 800 and 1,000 ms. Only the last sample confirmed the change. A reversal, an unchanged value at 2,600 ms and a first change at 2,700 ms all failed. The Windows exercise checks the workflow. It did not induce or measure that delay.
+
+## Correct a size in place
+
+Two [supervised Windows runs](../tests/replay_apps/README.md#correct-a-size-in-place) used separate lesson profiles, Explorer, Notepad and a blank Paint canvas. All four approved changes reached the requested dimensions, independently checked in Paint. The two runs used successive builds on one PC.
+
+| Run | What changed | Independent observation |
+|---|---|---|
+| 1 | The first row gave **81 × 40** for a **162 × 81** canvas. Showing the last row changed the plan. | No resize on the incompatible row. After approval, **324 × 162**. |
+| 1 | A new code offered **150%**. Showing the same row kept the order. The opposite row led to **200%**. | The old preview disappeared. After a new approval, **648 × 324**. |
+| 2 | With last selected, a unique code still reported **unique row** and offered **25%**. | No correction button. After approval, **162 × 81**. |
+| 2 | Swapping files with the same code blocked correction. A fresh request for a different code went from **300%** to **400%** after a new gesture. | The stale attempt left **162 × 81** intact. The approved change reached **648 × 324**. |
+
+In the first run the same selected text, `324x162 px`, was refused inside a three-axis measurement on either side. Selecting it after the word `Box` offered **200%**. That preview was cancelled. No image was saved. These observations test a predefined workflow and an editable order preference.
+
+## From file status to an image size
+
+A second [Windows exercise](../tests/replay_apps/README.md#resize-by-file-code) began in **Tasks → Size by file** with a clean lesson profile. Changing the selected file before teaching stopped the lesson. A drag over part of the size also saved nothing. Showing the full last size on line 6 for **B-43** taught **Last exact code**. With **Q-75** selected before **Preview size**, Replay offered line 5, **25%**, without asking for the windows again. One approval changed the Paint canvas from **648 × 324** to **162 × 81**. Saving **÷ 4** and supplying **36** in a different Notepad window selected **9** in a third document. Independent reads confirmed the canvas size and the selected character.
+
+An earlier build of this lesson accepted a first-row example for **Q-75** and used that order to select the first **B-43** status in another document. The final reader also rejects a code that resembles dimensions when the operator selects the key itself. That last case was checked in the local test suite.
+
+In [a supervised Windows exercise](../tests/replay_apps/README.md#resize-by-file-code), Replay initially stopped on two sizes for **Q-75**. A single drag over the last status for **B-43** in another Notepad window taught the order. Repeating the size request for **Q-75** used line 5 with the columns reversed. One approval resized a blank Paint canvas from **324 × 162** to **162 × 81**.
+
+After **Next size** previewed **200%**, switching to another file with the same code blocked the old request. An invalid size on line 7 also left the canvas unchanged. With a fresh selection, **Next size** found line 6 without choosing windows again. A new approval restored **324 × 162**. Paint's status bar independently confirmed both changes. This checks exact row selection and composition on one machine. It does not measure image quality or model training.
+
+## Resize from selected text
+
+In a second session, **Размер из текста** led to a preview from **162х81** with a Cyrillic separator. Three stacked Notepad windows had the same dimensions and process ID. The picker distinguished them by stacking order. Paint went from **324 × 162** to **162 × 81**. A tab change blocked **Next size**. Restoring the tab and selecting the original size produced a fresh **200%** preview without another window choice. An independent status bar read confirmed **324 × 162** after approval. Declining to save the new scale preserved **÷ 2**. A repeated request for the current size offered no change, and forgetting the operation cleared the window pair.
+
+In [one supervised Windows exercise](../tests/replay_apps/README.md#resize-from-selected-text), a blank **270 × 135** Paint canvas stayed unchanged after two checks. A **324 × 161** request had incompatible proportions. Changing the selected size after a **324 × 162** preview invalidated that approval. A fresh request for **324 × 162 px** produced **120%**. After approval, Replay verified the canvas twice. An independent UI Automation read confirmed the Paint status bar.
+
+Saving the rule and supplying **35** in another Notepad window selected **42** on line 7, skipping **420** and **42.5**. The independent read confirmed two selected characters. This exercise checks explicit dimension transfer and exact arithmetic on one machine. It does not measure image quality or training of model weights. No image was saved.
+
+## Transferring a percentage
+
+In a follow-up on the same PC, Paint accepted a demonstration about 55 seconds after **Ready**. The canvas went from **180 × 90** to **270 × 135**. For **35** the resulting **150%** rule suggested an even number. Selecting the line with **12** through its line break and using **Check again** selected **18** on line 2. A separate **200%** observation expired after 90 seconds. Paint still showed the open dialog, the canvas dimensions were unchanged and Replay retained **150%**.
+
+In [one supervised Windows exercise](../tests/replay_apps/README.md#transfer-a-percentage), Replay learned **75%** from two Notepad pairs, selected **27** for a new **36** and resized a blank Paint canvas from **160 × 80** to **120 × 60**. In the reverse direction, one observation expired while the dialog stayed open. The previous operation survived. On a fresh observation, pressing **OK** changed the canvas to **180 × 90**. Replay offered **150%** and then selected **54** for **36**. A fractional result left the selection alone. A separate UI Automation read checked the two ranges and pixel sizes. No file was saved. This checks exact calculations and dimensions only.
+
+## Reusing a log and guide
+
+One [supervised Windows exercise](../tests/replay_apps/README.md#reuse-a-verified-pair) verified three selections. A Notepad selection established the pair, a new Explorer request reused it, and a new Notepad request used it again. The operator chose both editors together in the last two requests. The intermediate log selection stayed unchanged. Activating a blank guide tab blocked the preview and using the log as input hid the shortcut. Reuse after a calculated journal lookup has plan tests only.
+
+## Code to explanation
+
+In the [three-window exercise](../tests/replay_apps/README.md#explain-a-code) the operator chose the windows and approved the final selection. The first Windows build verified four selections across Explorer and Notepad, including switching the input both ways. Changing a code to one with conflicting explanations before approval prevented selection but lost the retry controls.
+
+The revised build preserved the route after an initial partial selection, an absent code, a conflicting explanation and a partial selection at approval. A drag over the last B-43 status taught the order. The three valid selections matched in Notepad, first from selected text and then from two Explorer items using another guide. A separate read confirmed the expected text and the unchanged log selection. One rapid guide pick cancelled before preview and required reopening the task. These are supervised checks on synthetic examples. Rejections and already-selected results are excluded from the selection counts.
+
+## Explorer code to status
+
+Two supervised Windows runs used [generated items and an open Notepad log](../tests/replay_apps/README.md#transfer-a-code-to-explorer). In the first build a correction to the last complete RX-913 in Notepad transferred to B-43 and Q-75 in Explorer. The resulting status selections were on lines 4 and 6. After forgetting the order, a demonstration on the first B-43 status changed Q-75 to line 2. All three selections matched the expected text. One rapid second-window pick cancelled the request before a read. Selecting the windows again worked.
+
+The second build also recovered from an ambiguous name on the first read. Switching to a different file carrying the same code invalidated a pending lesson. Showing the full Russian status on line 4 then led to the expected Q-75 status and the exact code itself on line 6 in two separate requests. Both approved selections were visible with unchanged text. These are small, operator-driven transfer checks across two builds. They measure neither arbitrary document understanding nor unattended completion.
+
+## Exact identifier correction
+
+With the same generated [shipment list](../tests/replay_apps/README.md#correct-an-identifier), literal Last again offered the lowercase code on line 7. A single drag over **RX-913** on line 5 taught **Last exact code**. Replay then selected **RX-44** on line 8 and **RX-913** on line 5. Replacing both tabs rejected the old repeat. With a fresh pair of documents, **B-43** on the right of a Russian status was selected on line 4, skipping **B-430** and **B-43-1**.
+
+Switching focus before the next demonstration settled cancelled it. After choosing the windows again, a drag over the first **Q-75** changed code order to **First**. **B-43** then selected line 1. All four approved selections passed Replay verification and a separate Windows UI Automation readback. Forgetting code order preserved general Last. These are guided examples in Notepad. The learned rule resolves identifiers by spelling, boundaries and order. It does not interpret shipment status.
+
+## Correcting a live match
+
+In the Windows [two-example exercise](../tests/replay_apps/README.md#correct-the-proposed-row) a drag over an unrelated repeated word failed. Selecting the last **36** instead of the proposed first taught **Last**. All three approved selections verified. Calculator **38** led to **19** on line 2, a Notepad selection of **72** to **36** on line 3, and a correction after verification to **36** on line 1. Changing the source before correction refused the lesson but hid **Check again**.
+
+After the retry fix, changing the selected code before correction kept both Notepad windows available. The new **RX-913** on line 1 verified. A single drag over the last **RX-44** taught **Last**, then Replay selected it on line 5. Reversing the window roles found the last of five literal matches for **RX-913** on line 7. All three selections verified against the actual editor. That last row was lowercase and marked **ignore**. Matching the demonstrated order alone did not identify a useful shipment record. These are guided observations on generated documents, across two builds.
+
+## Learn a rule from two windows
+
+Two Windows sessions used the same Calculator and Notepad [exercise](../tests/replay_apps/README.md#teach-from-two-examples). Showing **36 → 18** and **360 → 180** left **÷ 2**. With **72**, **Check next** selected nothing until approval. **Show match** revealed **36** on line 1. Switching to an empty tab prevented a repeat. Teaching the last **36** initially failed because **360** counted as another copy.
+
+After correcting numeric boundaries, a new session accepted the drag on line 3. The same examples and **72** now led to the last of two matches on line 3. Changing the input to a selection of **72** in a separate Notepad window gave the same verified result. An intervening request for **38** highlighted **19** on line 2, but opening another window during verification produced **unknown**. That attempt is excluded from verified completions. These are individual observations across builds.
+
+An operator showed [two pairs](../tests/replay_apps/README.md#teach-from-two-examples) in Windows File Explorer and Notepad in a fresh Replay lab. With **36 → 18**, Replay counted two candidates and offered no save. A repeat and **72 → 18** were rejected. Correcting the second pair to **72 → 36** left **÷ 2**. The operator approved that rule once.
+
+| Subsequent task | Observed outcome |
+|---|---|
+| New input **Invoice 144.txt** and a separate Russian journal | Selected **72** on line 1. Counted two whole matches, excluding **172**, **72.5** and **720** |
+| Switch to a selection of **36** inside **360**, then correct it | Declined the partial number. **Check again** on standalone **36** selected **18** on line 3 |
+| Switch back to a two-number file name, then correct it | Declined the ambiguous name. **Check again** on **144** selected **72** on line 1 |
+| Use the same rule on a blank Paint canvas | After **Resize once**, Paint reported **4 × 2 → 2 × 1 px**. No file was saved |
+
+The first build lost the retry option after switching to an invalid selection. The table covers the corrected run. Each selection was checked separately through the editor with the document still unmodified. Paint's status bar confirmed the final dimensions. These are guided examples on one PC with one held-out input. The rule space contains four arithmetic operators. No general accuracy or unattended completion rate was measured.
+
+## Calculator, Paint and a document lookup
+
+An operator used [the isolated Replay panel](../tests/replay_apps/README.md#transfer-a-scale) with Windows Calculator, Paint, File Explorer and Notepad. In the first build the managed point lookup failed before opening the resize dialog. The next build changed the canvas but missed two teaching examples when Paint removed fields during a read. The revised reader discards an interrupted sample and requires two fresh matching dimensions.
+
+| Action on the revised build | Independent Windows observation |
+|---|---|
+| Learn ×2 from 3 × 2 = 6 and approve a resize | Paint reported 4 × 2 → 8 × 4 pixels |
+| Enter 50% manually and confirm after Ready | Paint reported 4 × 2 pixels. Replay offered ÷2 |
+| Apply the saved division to the changed canvas | Paint reported 2 × 1 pixels |
+| Select Payment 36.txt and show the result in Notepad | Selected exactly 18 on line 5, skipping 180 |
+| Select Invoice 72.txt and check again | Selected exactly 36 on line 1, the first of two matches |
+
+The editor stayed unmodified. An active selection and a fractional output did not offer a resize. Cancelling a 200% example preserved ÷2. This was an assisted functional check on a tiny blank canvas in English. It establishes neither image quality nor throughput, file persistence, localized coverage or generalization to arbitrary programs.
+
+## Reusing three editor roles
+
+An operator demonstrated **36 ÷ 2**, a Batch field and the last status in an isolated Replay panel on Windows. The first implementation offered no shortcut for overlapping Notepad windows. The revised picker recognized those same windows by identity and required a clear arrangement to transfer to a different set. The operator approved each preview and checked selected text independently in Notepad.
+
+| Request | Window choice | Journal / history / guide lines | Selected text |
+|---|---|---|---|
+| File 72 ÷ 2 | Three individual choices | 3 / 4 / 2 | Dispatched today |
+| Calculator 18 | Same windows, overlapping | 5 / 6 / 3 | Warehouse received |
+| File 36 | Same windows, rearranged | 3 / 4 / 2 | Dispatched today |
+| File 144 ÷ 2 | Three new editors in the same order | 4 / 3 / 1 | Ready for pickup |
+| File 36 ÷ 2 | Check again in the new editors | 3 / 2 / 2 | Order accepted |
+| Calculator 18 | Original editors restored | 5 / 6 / 3 | Warehouse received |
+
+All six selections matched the expected result in one assisted run. A fourth visible editor and a single replacement each suppressed the group option. The intermediate selections and all 17 example files remained unchanged. This measures a [specific exercise](../tests/replay_apps/README.md#transfer-to-three-new-windows) on one desktop. It provides no estimate of success on arbitrary layouts or unattended tasks.
+
+## Calculation to shipment status
+
+In a separate [direct guide](REFLEXREPLAY.md#go-straight-to-the-guide) run the same input **36** produced **Warehouse received** from an Explorer label with division by two and **Dispatched today** directly from Calculator. Independent inspection after each approval confirmed the final selection and both unchanged intermediate selections. Cancelling at the history picker left the guide selection alone. Clearing the option restored the single-step preview. A regression check first misread **144.5** as **144** when transferring from a plain selection. The whole-field rule now excludes that fragment. The check used text fixtures, not a third live input.
+
+In one [assisted Windows exercise](../tests/replay_apps/README.md#follow-a-pack-count), Calculator showed **12 ÷ 2 = 6**. The operator demonstrated a batch reference and a last-record status in separate Notepad windows. An Explorer selection then drove three documents. Independent inspection of the guide selection confirmed both results.
+
+| Input | Calculated | Journal / history / guide lines | Selected text |
+|---|---:|---|---|
+| Invoice 72.txt | 36 | 3 / 4 / 2 | Dispatched today |
+| Payment 36.txt | 18 | 5 / 6 / 3 | Warehouse received |
+
+Between these inputs, a two-number name produced no new selection. The initial implementation dropped the route. The revised build kept the window choices and **Check again** used the corrected input. A missing journal match also allowed correction. Changing the file between preview and approval produced a fresh preview without selecting anything. All 14 exercise files retained their original hashes.
+
+The operator selected windows, demonstrated the rules and approved the final selections. One teaching attempt lost focus and was repeated. A separate regression fixture initially placed two numbers next to each other with only a space, which the integer matcher treats as possible digit grouping. The corrected fixture separates the fields explicitly. These observations cover one machine and a small set of structured examples.
+
+## Reusing a calculation across windows
+
+In the [manual Windows exercise](../tests/replay_apps/README.md#transfer-a-calculator-operation), one **7 × 4 = 28** demonstration was followed by four approved selections. An Explorer label supplied **18**, Notepad supplied **36**, and switching back to Explorer supplied **18** again. A new task used **36** from Notepad. Independent inspection of the selected text in a separate Notepad window returned **72**, **144**, **72**, **144** in that order. Both the short editor list and **Other apps…** were used. All 14 exercise files retained their original hashes.
+
+Between previews, replacing a selected **36** with **19** before approval triggered a fresh search. There was no **76** in the target. No new selection was sent and the previous **72** remained selected. After selecting **36** on a different row, **Check again** recovered the task. An earlier build mislabeled the middle editor as the right editor when filtering the source menu. The final run retained **Middle**. This is one operator-guided exercise on one Windows machine. The four checks reuse two inputs and one operation, so they do not estimate task success on unseen applications.
+
+## Comparing an answer with its source
+
+The combined **Show + move** path took one approval after the search preview. The separate path took three clicks for **Show match**, **Beside source** and **Move once**. This compares clicks in one exercise, not task duration.
+
+In an isolated Windows run, changing Calculator from 144 to 72 before approval left the selection empty. An early build lost the combined option at this point. In the revised build the preview changed from line 1 to line 2. After fresh approval, Replay verified the window positions and a separate read of Notepad’s selection returned exactly 72. Undo restored the position and kept the selection. Switching the destination tab after a second preview stopped the operation and left the other tab's 18-character selection intact.
+
+In the opt-in [two-window exercise](../tests/replay_apps/README.md#compare-two-windows), the ordinary position lesson would have covered the fixed window. The adjusted WPF frame had no overlap with the WinForms frame. The apps reported unchanged sizes, an exact return to the original position after undo and no move when the fixed window closed before approval.
+
+A desktop agent then tried generated examples in real Windows apps. In two Notepad windows, a search selected `delivered` on line 6. After a move and undo, changing the source selection to `shipped` found line 4 without picking the windows again. Both selections matched independent readback. Two initial picker clicks cancelled the request. Keyboard selection worked.
+
+The first build rejected Calculator's hosted window as a popup. After binding its frame and content separately, Replay learned that window's position, found 72 in Notepad on line 2 and placed the document to the right of Calculator. The selection still matched 72 after moving. Replay verified the undo and recognized the existing selection on a repeat. These are supervised examples. The preferred position comes from the demonstration. The choice of a free side uses geometry.
+
+## Following a learned answer into a fourth window
+
+A desktop agent demonstrated a batch code and one shipment status in an isolated Windows Replay session. The guide was a third Notepad window. After one additional drag to resolve a first-versus-last tie, the agent continued without reselecting any document. Each row represents a separate preview and approval.
+
+| Live input | History records for the exact key | Selected explanation, independently read from Notepad |
+| --- | ---: | --- |
+| Explorer, 144 | 1 | Handed to carrier |
+| Calculator, 15 | 2 | At destination |
+| Calculator, 72 | 3, with the last answer on the other side | Collected by recipient |
+
+Switching the input file between preview and approval left the prior 22-character selection in place. All 13 generated files retained their hashes. An earlier build dropped the document choices on the tie. It also rejected an intervening history tab change. The [exercise](../tests/replay_apps/README.md#interpret-the-answer-in-a-guide) checks a supervised workflow on chosen samples. Only the lookup rule and answer order came from demonstrations. The guide match is deterministic.
+
+A separate clean session used a different journal and a bilingual guide. After two demonstrations on 36, Replay selected the exact 16-character English explanation for a Russian status. At 18 it selected the 18-character explanation on the opposite side without another example. Both were checked in Notepad. Switching the final tab before approving a third preview blocked the selection. This is phrase matching against supplied translations.
+
+## Changing the input without choosing the editors again
+
+On Windows, a desktop agent chose a selected Explorer item, two Notepad windows and the reference and answer examples. **New source** changed the input to Calculator at 15. The unique example left two possible answers. The previous selection held until the agent demonstrated the last record. With fresh approvals Replay selected the expected text for Explorer (last of three, 9 characters), Calculator (last of two, 9) and a selection in a third Notepad window (one, 7). The three results matched independent checks of the selected text. Switching the journal to an empty tab blocked a new lookup. The picker closed at expiry. The 13 generated files retained their hashes.
+
+The two editors were chosen once for the first two results. The third followed a fresh request after the changed-tab check. Switching sources took a button and a menu choice. The test did not measure speed or discover the documents automatically.
+
+## Refining a one-record demonstration
+
+In another supervised run, Explorer supplied 144. The desktop agent showed the journal key and the only shipment status. At 72, Replay found three exact records, left the original seven-character selection unchanged and offered **Teach order**. One additional drag demonstrated the last status, on the left of the key. With 15 from Calculator, Replay found the key on journal line 8. After approval, Notepad exposed exactly the nine-character status on the right of that key on line 7. The similar key on line 8 was skipped. All twelve generated files retained their hashes. This is a single [rule refinement exercise](../tests/replay_apps/README.md#refine-a-single-answer). It measures neither accuracy on a population nor neural training.
+
+## File Explorer and Calculator as interchangeable inputs
+
+In a supervised Windows run with generated files, the initial Explorer reader failed with two tabs. Both exposed item lists. Binding the active shell tab first recovered three literal matches for 36 on the same input. A name with two numbers was rejected.
+
+A desktop agent demonstrated a batch and its status using 36 in Calculator. With 36 still displayed, selecting the file numbered 18 in Explorer and choosing two Notepad windows led to journal line 5 and a 16-character status on shipment line 6. A second pair of documents reversed the columns and changed languages. Switching from 144 to 72 during review produced a new preview without moving the selection. After fresh approvals, Notepad exposed the expected nine characters on line 8 for 72 and seven on line 5 for 144.
+
+With a fresh store and the **Tasks** buttons, the agent taught the reverse route from Explorer at 144. Calculator at 72 and a new Explorer request at 144 produced the same two expected selections. Selecting six items left the previous answer unchanged. All eleven generated files retained their hashes. The operator picked windows, showed examples and approved each selection. These are individual checks of a bounded lookup, with no estimate of success on arbitrary applications.
+
+## Calculator and two Windows Notepad windows
+
+**Two demonstrated selections.** With a fresh store, a desktop agent demonstrated a batch code on payment line 4 for 144 and a seven-character status beside its last exact occurrence on shipment line 5. After the preview expired, a fresh request with 72 highlighted the nine-character status on line 8. The payment selection remained unchanged.
+
+The same lessons then ran on a second pair of generated documents. The lookup label changed from Russian to English and the status moved to the left of the code. For 36, Replay used journal line 3 and selected 18 characters on shipment line 4. For 18, **Check again** used journal line 5 and selected 16 characters on shipment line 6. Windows exposed the expected phrases. Switching the destination tab cancelled the shortcut. Choosing that new tab explicitly found a three-column row and produced no selection. All five sample files retained their hashes.
+
+These are supervised Windows observations on constructed data. The operator selected windows and approved each highlight. No application was trained to understand arbitrary tables or to infer the meaning of the status.
+
+**Single selection trial.** In a fresh session a desktop agent selected a six-character batch code on line 4 of a generated payment journal while Calculator displayed 144. The first prototype retained the lesson but mistook the hosted Calculator for its frame during handoff. After binding both, Replay derived the last whole amount and selected the first exact code on shipment line 1 after approval. Changing the display to 72 and checking again selected a different code on line 3 from journal line 5. The first selection stayed in the journal. Both files retained their hashes. No other search options were demonstrated. These two observations used a deliberately distinguishing example and a known label vocabulary. They measure neither generalization across users nor a success rate.
+
+### Separate lessons before adding example-based links
+
+In a subsequent three-window exercise a desktop agent demonstrated a Batch field using four digits in English, last match with a different word in Russian, and whole-word search in the Windows Find dialog. A single Russian request supplied no numbers. Replay read 144 from Calculator, chose the last of two matching payments on line 4 of a new Russian journal, and resolved its alphanumeric batch code. It highlighted the six characters on shipment line 5 in a second Notepad window. The journal caret stayed on line 1. A separate query with two different batch numbers on line 7 stopped at that line and preserved the shipment selection. An operator chose both windows and approved the final highlight. The exercise used generated data, a known bilingual field vocabulary and local UI Automation.
+
+After implementing **Check again**, the operator demonstrated the field with a different example and repeated the three-window exercise. Changing the live result from 144 to 72 moved the preview from journal line 4 and shipment line 5 to journal line 5 and shipment line 8. This required one click and no new window selections. After approval, Notepad showed five selected characters on line 8. Switching the journal tab and checking again stopped the lookup without disturbing the shipment selection.
+
+### Direct transfer before adding the lookup step
+
+In an isolated draft session a desktop agent demonstrated whole-word search and last match in separate windows. With 144 on the Windows Calculator display, Replay found three whole numbers among 46 literal matches in a generated 260-line ledger. It selected the third on line 217. After a later change to 72, the original build cancelled a stale preview. A fresh request found the last match on line 222. Using that selection as the next input located 72 on line 5 in a second window, skipping 72B, 1722 and 720.
+
+After adding preview refresh, a reverse change from 72 to 144 produced a new preview for line 217. Notepad stayed at line 1 until a new approval. Its status bar then reported three selected characters at line 217. A count in the second window returned three and preserved its selection. Both generated files retained their original hashes. The operator chose the windows and approved highlights. These are individual Windows observations with generated data.
+
+## Searching a real editor with lessons from two windows
+
+On 31 December 2026 the [Windows Notepad exercise](../tests/replay_apps/README.md#search-in-windows-notepad) used one generated ten-line document. With the same request, the Replay draft counted **9 → 6 → 4 → 7** matches after successive demonstrations of case on, whole word on and case off. An independent count agreed at all four stages. The second stage was preview only. At the other three stages Notepad showed five selected characters on lines **10, 8 and 10**. The file hash remained unchanged. Repeating the third request produced no second selection. These are supervised checks on one document. The two teaching windows were test applications, one hosting the system Find dialog.
+
+In a second exercise, a desktop agent selected the last copy of an English word in Notepad. Replay transferred the direction to a different Russian word in another tab, located match 5 of 5 on line 194 of a 260-line sample and revealed four characters. Switching tabs after a later preview cancelled that action. The first exercise in drag recognition had rejected a valid short gesture. After using [message coordinates](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagepos), repeating that drag taught last. Selecting the fifth of ten occurrences left the preference unchanged. These observations do not estimate accuracy across input devices.
+
+## Using a lesson in another window
+
+Three [interactive Replay checks](../tests/replay_apps/README.md) on 31 December 2026 used separate English WinForms and Russian WPF sample notebooks. A desktop agent demonstrated each action through the source UI and approved the destination preview. Each notebook wrote its own counters.
+
+| Demonstration | Destination after one approval | Independent check |
+| --- | --- | --- |
+| Last tab in a row of three | Last tab in a row of five | One switch in each notebook, indices 2 and 4 |
+| Open Settings, then enable Match case | Open Настройки, then enable Учитывать регистр | Both counts fell from 70 to 30. Each recorded one switch and one case change. Whole word stayed off. |
+| Same two steps, destination has no Settings tab | Preview offered the visible toggle alone | The Russian app still showed 70 matches after preview. It recorded one case change, zero whole word changes and 30 matches after approval. Previewing again reported Already set. |
+
+These were development builds with controlled data. A WinForms child pane taking focus initially interrupted the automated Settings run. After the fix, the expanded `-PagesOnly` group passed all 14 cases including the direct route in both directions. A missing, duplicate or unrelated option earned no verification. The automated host supplies gesture samples. The three interactive checks above went through the panel. This measures a small set of Windows controls.
+
+## Suggesting a learned action in a changed window
+
+The [Replay preference check](../tests/replay_apps/README.md#checking-the-choice-without-a-desktop) holds the two available search actions constant and changes the visible controls. In the Windows draft, comparison of previous choices gave 16 correct suggestions on 16 synthetic cases. Exact lookup alone made none. Always choosing the same action gave eight correct and eight incorrect. Replay abstained on all twelve separate ambiguous cases. These are decisions on structured inputs. See [the interactive procedure](../tests/replay_apps/README.md) to check Windows actions separately.
+
+The expanded check on 31 December 2026 covered 59 expectations. The four familiar views, sixteen changed views and twelve ambiguous views above are part of that total. The remaining cases include competing lessons, corrected examples and changes to recent choices.
+
+| Synthetic cases | Correct suggestion | Correctly left to user | Wrong decision |
+| --- | ---: | ---: | ---: |
+| Familiar or changed views | 20 | 0 | 0 |
+| Split or conflicting choices | 0 | 12 | 0 |
+| Mixed single and paired actions | 5 | 4 | 0 |
+| Updates to choice history | 10 | 8 | 0 |
+
+These are regression cases used during development. A previous version missed eight of nine mixed cases. An intermediate version still missed six of eighteen history updates. The final check kept the same memory digest before and after scoring. It measures the choice of a lesson, independently of target recognition and execution.
+
+## Watching an export until the deadline
+
+On 30 December 2026 two local Windows apps accepted 138 exports and zero unintended previews across 160 starts. A separate observer confirmed 89 of 90 ordinary exports. All 129 uninterrupted observation windows sampled the screen in the final 650 ms. On the same 48 held-out WPF recordings, checking both sources through the last pair of reads resolved 26 successes and six mismatches. The original observation schedule resolved none. Learning the reading order tied the fixed schedule. [Results, cancellations and limits](../tests/replay_export/RESULTS.md#second-windows-panel)
+
+## Comparing eight local reports
+
+On 30 December 2026 the median time to [compare eight small CSV and TSV reports](REFLEXREPLAY.md#compare-exports-from-different-apps) fell from **10.08 s to 1.27 s** on one Windows PC. Replay now overlaps the waits between reads. It still reads one file at a time, checks each twice and preserves the order of the results. Both versions returned the expected verdict and explanation for all 40 measured comparisons. This measures the comparison code with an example already loaded. [Method, timings and a failure on large files](../tests/replay_export/RESULTS.md#batch-comparison)
+
 ## Checking a desktop export
 
 On 29 December 2026 a Windows test app delayed its export by 900 ms. We recorded one click on **Export**, taught [ReflexReplay](REFLEXREPLAY.md#check-a-result-after-playback) the expected three-row result and varied the screen and file independently. The test host supplied the sample path directly to the file reader. Each run below used the Studio **Play + check** control and the app received exactly one export request.

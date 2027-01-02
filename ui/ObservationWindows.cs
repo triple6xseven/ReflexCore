@@ -64,6 +64,9 @@ internal static class ObservationWindows
             name.ToString() is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd");
     }
 
+    internal static string Describe(string processName, Size size, int pid, IntPtr window) =>
+        $"{processName}  ·  {size}  ·  PID {pid}  ·  0x{window.ToInt64():X}";
+
     internal static List<VisionWindowSource> Choices()
     {
         var choices = new List<VisionWindowSource>();
@@ -78,8 +81,7 @@ internal static class ObservationWindows
                 using var process = Process.GetProcessById((int)owner);
                 if (process.SessionId == self.SessionId)
                 {
-                    var item = VisionFrameSession.Bind(process.Id, window,
-                        $"{process.ProcessName}  ·  {size}  ·  PID {owner}  ·  0x{window.ToInt64():X}");
+                    var item = VisionFrameSession.Bind(process.Id, window, Describe(process.ProcessName, size, process.Id, window));
                     if (item.CreationFileTime == process.StartTime.ToUniversalTime().ToFileTimeUtc()) choices.Add(item);
                 }
             }

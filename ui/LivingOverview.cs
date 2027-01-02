@@ -47,10 +47,20 @@ public sealed partial class StudioWindow
         var input = new TextBox {
             MaxLength = 8192, MinHeight = 39, MaxHeight = 110, TextWrapping = TextWrapping.Wrap,
             AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            ToolTip = "Enter to preview a task. Shift+Enter for another line. Ctrl+Z restores the previous draft."
+            ToolTip = "Enter to preview. Drop a saved Replay .txt task here or paste its text. Shift+Enter for another line. Ctrl+Z restores the previous draft."
         };
         AutomationProperties.SetName(input, "Ask Reflex");
         input.SetResourceReference(StyleProperty, "LivingInput");
+        AttachReplayDrop(input, paths =>
+        {
+            if (paths.Length != 1 || replay == null) throw new InvalidOperationException();
+            replay.ReviewTask(ReplayTaskFile.Read(paths[0]), paths[0]);
+            pasteHint.Visibility = Visibility.Collapsed;
+        }, () =>
+        {
+            pasteHint.Text = "Drop one local .txt task saved by ReflexReplay.";
+            pasteHint.Visibility = Visibility.Visible;
+        });
         Func<string, bool> indexedSearch = null;
         Action checkFolder = null;
         void Preview()
@@ -62,6 +72,7 @@ public sealed partial class StudioWindow
                 return;
             }
             if (RedirectChromeCode(brief)) return;
+            if (replay != null && replay.OpenRequest(brief)) return;
             if (indexedSearch?.Invoke(brief) == true) return;
             if (checkFolder != null) checkFolder();
             else Dispatch(() => actions?.Preview?.Invoke(brief));
@@ -111,7 +122,8 @@ public sealed partial class StudioWindow
             pasteHint.Visibility = Visibility.Collapsed;
             bool secret = RedirectChromeCode(input.Text);
             run.IsEnabled = !secret && !String.IsNullOrWhiteSpace(input.Text) &&
-                (actions?.Preview != null || indexedSearch != null || IsStrategyGamesRequest(input.Text));
+                (actions?.Preview != null || indexedSearch != null || IsStrategyGamesRequest(input.Text) ||
+                    replay?.CanPreview(input.Text) == true);
         };
         input.PreviewKeyDown += (_, e) =>
         {
@@ -185,7 +197,7 @@ public sealed partial class StudioWindow
         if (actions != null)
         {
             var replayButton = LivingButton("ReflexReplay", ShowReplay);
-            replayButton.ToolTip = "Record mouse actions in one window and repeat them with a shortcut.";
+            replayButton.ToolTip = "Ask for files, photos or a cache check here. ReflexReplay also records and verifies actions in one window.";
             replayButton.Margin = new Thickness(8, 0, 0, 3);
             samples.Children.Add(replayButton);
         }
