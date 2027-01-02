@@ -1,14 +1,33 @@
 //! Compare the side table with already checked decisions. No saved row is
 //! deserialized as a training sample or allowed to authorize another action.
 use super::{
-    decision::{self, Phase, State},
+    decision::{self, Phase, Provenance, State},
     ledger,
 };
 use crate::Result;
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::Value;
+
+#[derive(serde::Serialize)]
+pub(super) struct Report {
+    pub status: &'static str,
+    opted_in: bool,
+    pub confirmed_examples: usize,
+    model_updated: bool,
+    #[serde(skip)]
+    identity: (String, String),
+}
+
+impl Report {
+    // Two studies that share either identity cannot be counted as two
+    // independent demonstrations. Keep the IDs out of the public summary.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.identity.0 == other.identity.0 || self.identity.1 == other.identity.1
+    }
+}
 
 pub(super) struct Audit {
+    identity: (String, String),
     opted_in: bool,
     rows: Vec<(String, String)>,
     matched: usize,
@@ -17,12 +36,20 @@ pub(super) struct Audit {
 
 impl Audit {
     pub fn new(db: &Connection) -> Result<Self> {
-        let enabled: i64 = db.query_row("SELECT collect_samples FROM run_policy", [], |row| {
-            row.get(0)
-        })?;
+        let (enabled, identity) = db.query_row(
+            "SELECT collect_samples, session, run FROM run_policy",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    (r.get::<_, String>(1)?, r.get::<_, String>(2)?),
+                ))
+            },
+        )?;
         let mut query = db.prepare("SELECT effect,sample_json FROM examples LIMIT 3")?;
         let mut rows = Vec::new();
-        let mut conflict = !matches!(enabled, 0 | 1);
+        let mut conflict =
+            !matches!(enabled, 0 | 1) || identity.0.is_empty() || identity.1.is_empty();
         for row in query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             match row {
                 Ok(pair) => rows.push(pair),
@@ -30,6 +57,7 @@ impl Audit {
             }
         }
         Ok(Self {
+            identity,
             opted_in: enabled == 1,
             rows,
             matched: 0,
@@ -37,7 +65,14 @@ impl Audit {
         })
     }
 
-    pub fn observe(&mut self, phase: Phase, before: &Value, result: &Value, effect: &str) {
+    pub fn observe(
+        &mut self,
+        phase: Phase,
+        before: &Value,
+        result: &Value,
+        effect: &str,
+        origin: Option<&Provenance>,
+    ) {
         let wanted = self.opted_in && phase.panel().is_some_and(|p| p.is_training());
         self.conflict |= before["scope"]["collect"] != wanted;
         if !wanted {
@@ -45,7 +80,7 @@ impl Audit {
             return;
         }
         if self.rows.iter().any(|(id, body)| {
-            id == effect && agrees(phase, before, result, effect, body) == Some(true)
+            id == effect && agrees(phase, before, result, effect, body, origin) == Some(true)
         }) {
             self.matched += 1;
         } else {
@@ -53,7 +88,7 @@ impl Audit {
         }
     }
 
-    pub fn report(self, sealed: Option<bool>, changed: usize, unresolved: usize) -> Value {
+    pub fn report(self, sealed: Option<bool>, changed: usize, unresolved: usize) -> Report {
         let state = if self.conflict || self.rows.len() != self.matched || self.matched > 2 {
             "conflict"
         } else if !self.opted_in {
@@ -67,15 +102,26 @@ impl Audit {
         } else {
             "matched"
         };
-        json!({"status":state,"opted_in":self.opted_in,
-          "confirmed_examples":if state=="matched" {self.matched} else {0},
-          "model_updated":false})
+        Report {
+            identity: self.identity,
+            status: state,
+            opted_in: self.opted_in,
+            confirmed_examples: if state == "matched" { self.matched } else { 0 },
+            model_updated: false,
+        }
     }
 }
 
 // The history reader has already checked the phase, state transition,
 // selected option and monotonic clock bounds before calling this comparison.
-fn agrees(phase: Phase, b: &Value, r: &Value, effect: &str, body: &str) -> Option<bool> {
+fn agrees(
+    phase: Phase,
+    b: &Value,
+    r: &Value,
+    effect: &str,
+    body: &str,
+    origin: Option<&Provenance>,
+) -> Option<bool> {
     let s = &b["scope"];
     let obs = &b["observation"];
     let episode = &r["episode"];
@@ -115,6 +161,7 @@ fn agrees(phase: Phase, b: &Value, r: &Value, effect: &str, body: &str) -> Optio
                     s["compatibility"].as_str()?,
                     decision::features(age, chosen, chosen),
                     metrics,
+                    origin,
                 ),
     )
 }

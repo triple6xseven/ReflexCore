@@ -1336,6 +1336,8 @@ public sealed partial class StudioWindow
                     return run.Preview?.Plan == null ? run.Status : $"{run.Status}  ·  {run.Preview.Source.Label}";
                 }
                 if (run.Restoring) return "Restored the original position. Window size verified.";
+                if (run.RemainingOnly && run.FollowUp == null)
+                    return $"Verified · {run.VerifiedGoal}. Step 2 verified. Step 1 stayed set. History unchanged.";
                 if (run.OnlyOpened) return $"Already set · {run.VerifiedGoal}. Opened Settings only. No option change counted.";
                 try
                 {

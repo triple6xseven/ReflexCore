@@ -1,9 +1,14 @@
 ## Unreleased
 
+- Replay can suggest a familiar pair of search filters partway down a list in another app after you repeat the same choices at both ends. If the list scrolls after review, Replay skips the remaining changes.
+- [Resume inside Settings](docs/REFLEXREPLAY.md#teach-an-action-in-one-app-and-use-it-in-another) after stopping a Replay lesson. When the option was already visible and never touched, review and apply just that option without reopening the tab.
+- After stopping a two-option lesson, use **Check result** to review what changed. **Apply step 2** is available only if Replay can still verify the first change and has never tried the second. It needs fresh approval and gives no extra credit for completing the pair.
+- The [Windows exercise](docs/REPLAY-DECISIONS.md#pick-a-retained-lesson-by-task) can keep separate demonstrated search settings in a local registry. It checks the original and new documents, distinguishes opted-in examples from controls, and shows when different actions have the same model inputs. The installed skill list stays unchanged.
+
 - Open [ReflexReplay](docs/REFLEXREPLAY.md) from **Workspace**, just below **Agent**. Reopen the same window and keep the current Studio page.
 - [Studio scrolling](docs/BENCHMARKS.md#studio-wheel-input) now keeps rapid wheel input between layout passes, changes direction immediately and lets the outer page scroll at a panel edge.
 
-- [Inspect an interrupted Replay exercise](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) to tell a Windows Find checkbox change from a completed search. Partial results stay out of learning.
+- When a Replay exercise loses a reply, it [checks the last application record](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) automatically. It can distinguish a Windows Find checkbox change from a completed search. Partial results stay out of learning.
 
 - [Choose a demonstrated search setting](docs/REPLAY-DECISIONS.md#choose-between-saved-lessons) by intent. Replay checks that the original lesson still matches the selection and skips studies from incompatible builds.
 

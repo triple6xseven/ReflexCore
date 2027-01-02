@@ -388,16 +388,20 @@ internal sealed partial class ReplayAppSurface
         return mask;
     }
 
-    bool Unchanged(ReplayAppSurface fresh) => Same(fresh) && area == fresh.area &&
-        Checked == fresh.Checked && Percent == fresh.Percent && (tab == null || tab.SameSelection(fresh.tab));
+    bool MatchesState(ReplayAppSurface fresh, bool toggled = false) => Same(fresh) && area == fresh.area &&
+        fresh.Checked == (toggled ? !Checked : Checked) && Percent == fresh.Percent &&
+        (tab == null || tab.SameSelection(fresh.tab));
 
-    internal static bool SameView(ReplayAppSurface[] initial, ReplayAppSurface[] current) =>
-        initial.Length == current.Length && initial.All(old => current.Count(old.Unchanged) == 1);
+    // Between two filters only the first checkbox should have changed.
+    // Preserve the original controls, selection and precise scroll position.
+    internal static bool SameView(ReplayAppSurface[] initial, ReplayAppSurface[] current,
+        ReplayAppSurface toggled = null) => initial.Length == current.Length &&
+        initial.All(old => current.Count(item => old.MatchesState(item, old == toggled)) == 1);
 
     internal bool StillPresent(ReplayAppSurface[] current, bool mayBeHidden = false)
     {
         var matches = current.Where(c => c.Action == Action).Take(2).ToArray();
-        return matches.Length == 0 ? mayBeHidden : matches.Length == 1 && Unchanged(matches[0]);
+        return matches.Length == 0 ? mayBeHidden : matches.Length == 1 && MatchesState(matches[0]);
     }
 
     // The Win32 list-box percentage provider can briefly deactivate its
@@ -431,7 +435,7 @@ internal sealed partial class ReplayAppSurface
             var scan = Scan(source, stop, Action, out var candidate, tab?.Order != null);
             // A vote belongs to the reviewed context. A verified first step
             // may legitimately change that context before the second step.
-            if ((preview != null && Profile(scan) != preview.ExpectedProfile(this)) ||
+            if ((preview != null && !preview.MatchesView(this, scan)) ||
                 (preview?.Plan.Reveal == true && scan.Any(c => c.Action == preview.Plan.SecondAction)) ||
                 (preview?.Plan.DirectOption == true && scan.Any(c => c.Action == ReplayAppAction.SettingsTab)) ||
                 !StillPresent(scan) || partner?.StillPresent(scan) == false ||
@@ -444,7 +448,7 @@ internal sealed partial class ReplayAppSurface
             // Read the parent chain again after hit testing. A provider can
             // reparent a control without changing its ID or screen position.
             if (OnSettingsPage && settingsHost.Hosts(candidate, source.Pid)) fresh.settingsHost = settingsHost;
-            if (!Unchanged(fresh) || !Uninterrupted()) return false;
+            if (!MatchesState(fresh) || !Uninterrupted()) return false;
             if (role == ControlType.List && pattern is ScrollPattern && ListEdge(candidate, desired) is { } edge)
                 pattern = edge;
             if (Geometry(source, out var currentDpi) != client || currentDpi != dpi ||

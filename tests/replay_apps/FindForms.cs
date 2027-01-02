@@ -41,6 +41,7 @@ internal sealed class FindForms : Form
         switch (mode)
         {
             case "normal": case "retain": case "recall": case "case-on": case "duplicate": case "late-duplicate": case "revert":
+            case "list-start": case "list-end":
             case "normal-plus": case "simple-plus": case "normal-wrap": case "simple-wrap": case "edges":
             case "pages": case "pages-on": case "pages-open":
             case "try-choices": case "position": case "tabs": case "showcase": case "pair-on": case "simple": case "simple-on": break;
@@ -126,7 +127,8 @@ internal sealed class FindForms : Form
             Publish();
         };
         Shown += delegate {
-            if (!Simple) results.TopIndex = 32;
+            if (!Simple) results.TopIndex = mode == "list-start" ? 0 :
+                mode == "list-end" ? results.Items.Count - 1 : 32;
             if (mode == "sibling")
             {
                 new WindowBounds(Handle, sibling ? 0.98 : 0.02, 0.50);

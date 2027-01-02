@@ -347,6 +347,8 @@ After teaching a single action in one sample window, choose **Tasks** and type *
 
 ## Try Windows Find
 
+Use `-WindowsFindOnly -AllowInput` for the supplied-gesture check. For each filter it checks a complete search, Stop after the checkbox notification, an immediate reversal by the notebook, and replacement of both owner and dialog after preview. A notification alone must not count as a second search. The replacement dialog must receive zero changes and zero searches.
+
 Replace `-Manual` above with `-ManualWindows`. One notebook uses the standard [Windows Find dialog](https://learn.microsoft.com/en-us/windows/win32/dlgbox/find-and-replace-dialog-boxes). The other uses a Russian WPF search panel. The sample query is **fox**. Leave it unchanged.
 
 1. Click **Find Next** in the Windows dialog. The notebook should report **7 of 8** matches. In Replay select **(dialog) FindForms**, not the window displaying the count.
@@ -371,9 +373,13 @@ To try an interruption instead, press **Esc** after Match case turns on, while W
 
 When the first change is visible and the second was never attempted, **Apply step 2** offers just the remaining setting. The button requires a new click. The WPF exercise checks that each option changes exactly once and only Whole word gains a verified use. It also introduces a duplicate option after this preview and checks that neither copy changes. A different list position blocks the offer.
 
-With one change outstanding, use **Suggest** again to find the remaining lesson. If you taught an explicit pair with **Teach two steps**, preview that pair again. Expect **Only step 2 will run**. **Apply once** should finish the second step without toggling Match case off.
+The WPF fixture also scrolls between two interior positions. Both count as the same position for choosing a lesson. Move the list after preview and expect 70 matches with no filter change. Move it after the first filter and expect 30 matches, one Match case change and no Whole word change. Repeat the latter check after stopping and reviewing **Apply step 2**. With no movement, the two filters should leave 10 matches.
+
+For two search filters recorded together with **Teach two steps**, check the same stop in WinForms and WPF. **Check result** should offer **Apply step 2**. Both settings should change once and the interrupted pair should earn no history credit. The `-PairsOnly` check also stops after both settings change and tests an application that immediately reverses the second change. Even though that last view looks like a stop after step one, the result must remain read-only.
 
 The order comes from two independent choices in two visible states. It does not require the two demonstrations to have occurred in the same session. Replay never captures the intervening activity. Use **Teach two steps** if you need to specify a different order.
+
+**ChoicesOnly** also checks a position the examples skip. The harness supplies two separate gestures twice at the top of a WinForms list. Replay should offer no pair halfway down the Russian WPF list. Repeat both choices twice at the bottom in WinForms. Now **Apply both** should change each filter once and leave 10 of the original 70 matches, with the same first visible row. Reload the lessons. Each should have four demonstrations and one verified suggestion. The suggestion adds no independent vote.
 
 To try a destination without a results list, start a fresh example and **keep the list visible** in FindWpf. Show Match case and then Whole word as two individual actions twice with the list halfway down, resetting the filters each time. The Windows dialog should still have no clear preference. Scroll to the top of the list in FindWpf and repeat both examples there twice. Ask for a suggestion in the Windows dialog. Check the order, then choose **Apply both** and click **Find Next**. The expected count is 1 of 8. The list positions are used only to compare choices. Replay does not scroll the destination.
 
@@ -407,6 +413,8 @@ Replace `-Manual` with `-ManualPages` in the command above and use a fresh scrat
 1. Select **FindForms** and **Teach two steps**. At the first prompt click **Settings**. At **Ready · Step 2** turn on **Match case**. Wait for **Learned**.
 2. Select **FindWpf** and the learned pair. Choose **Preview in app**. The second notebook should still be on **Главная** with 70 matches.
 3. Choose **Apply once**. Wait for **Verified**. The notebook should open **Настройки**, enable **Учитывать регистр** and show 30 matches. Check both JSON records for `tabChanges=1`, `caseChanges=1`, `wordsChanges=0` and `matches=30`.
+
+In another run, stop after the page settles and before the checkbox changes. **Check result** must leave 70 matches. If Replay already recognized the control, choose **Apply step 2** and expect 30 matches and one change to each of the tab and checkbox. Stopping while the page is still loading only permits a read of the tab. `-PagesOnly` checks both a taught pair and two separate lessons, including the original expiry clock, unchanged history and read-only outcomes for missing, ambiguous, unrelated or already satisfied options.
 
 To transfer the lesson to a search panel without tabs, use `-ManualDirect` instead of `-ManualPages` in a new scratch folder. Teach the same two steps in FindForms. FindWpf now shows the option immediately. Its preview should say that Replay will skip opening Settings. After approval, expect 30 matches, one case change and no change to whole words. A second preview should say **Already set**.
 

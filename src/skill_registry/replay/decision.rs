@@ -10,6 +10,12 @@ use serde::{Deserialize, Serialize};
 pub(super) const FRESH_US: u64 = 1_500_000;
 pub(super) const HORIZON_US: u64 = 30_000_000;
 
+// One monotonic clock per exercise. A new generation cannot turn an older
+// read into new evidence, and writing the receipt consumes the same TTL.
+pub(super) fn fresh(start: u64, now: u64) -> bool {
+    now.checked_sub(start).is_some_and(|age| age < FRESH_US)
+}
+
 // Shared by acquisition and read-only audits. Inputs here are limited to
 // the offer and its age. The resulting state cannot affect the inputs.
 pub(super) fn features(age: u64, goal: u8, id: u8) -> [f32; 8] {
@@ -82,7 +88,8 @@ pub(super) enum App {
     WindowsFind,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Scope {
     pub session: String,
     pub run: String,
@@ -211,7 +218,8 @@ impl State {
     }
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Read {
     pub scope: String,
     pub environment: String,
@@ -219,11 +227,69 @@ pub(super) struct Read {
     pub state: State,
 }
 
+// Labels 1 and 2 repeat across applications. Bind candidates to one
+// independent read and its scope before dispatch. The observed teaching
+// gesture has no preselected candidate.
+#[derive(Debug, Serialize)]
+pub(super) struct Candidates {
+    observation: String,
+    ids: [String; 2],
+    selected: Option<String>,
+}
+
+impl Read {
+    fn id(&self) -> Result<String> {
+        Ok(canonical_digest("reflexcore.replay.read.v1", self)?)
+    }
+
+    pub fn candidates(&self, selected: u8) -> Result<Candidates> {
+        let observation = self.id()?;
+        let slot = |id: u8| canonical_digest("reflexcore.replay.option.v1", &(&observation, id));
+        let ids = [slot(1)?, slot(2)?];
+        let selected = match selected {
+            0 => None,
+            1 | 2 => Some(ids[usize::from(selected - 1)].clone()),
+            _ => return Err("unsupported Replay candidate".into()),
+        };
+        Ok(Candidates {
+            observation,
+            ids,
+            selected,
+        })
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct Provenance {
+    run: String,
+    session: String,
+    generation: u8,
+    candidates: Candidates,
+    witness: String,
+}
+
+impl Provenance {
+    pub fn bind(scope: &Scope, candidates: Candidates, after: &Read) -> Result<Self> {
+        let witness = after.id()?;
+        if candidates.observation == witness || after.scope != scope.id()? {
+            return Err("missing independent Replay read".into());
+        }
+        Ok(Self {
+            run: scope.run.clone(),
+            session: scope.session.clone(),
+            generation: scope.generation,
+            candidates,
+            witness,
+        })
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub(super) struct Choice {
     pub scope: Scope,
     offer: Offer,
     before: Read,
+    candidates: Candidates,
     observation: Option<Observation>,
     pub issued: u64,
 }
@@ -246,8 +312,7 @@ impl Choice {
             || scope.revision != offer.revision
             || (scope.revision == 0) != scope.phase.teaching()
             || !before.state.initial(scope.phase)
-            || now < before.tick
-            || now - before.tick >= FRESH_US
+            || !fresh(before.tick, now)
         {
             return Err("unbound or stale replay choice".into());
         }
@@ -274,10 +339,12 @@ impl Choice {
         if let Some(obs) = &observation {
             obs.validate()?;
         }
+        let candidates = before.candidates(offer.selected)?;
         Ok(Self {
             scope,
             offer,
             before,
+            candidates,
             observation,
             issued: now,
         })
@@ -285,6 +352,14 @@ impl Choice {
 
     pub fn id(&self) -> Result<String> {
         Ok(canonical_digest("reflexcore.replay.selection.v1", self)?)
+    }
+
+    pub fn observed_at(&self) -> u64 {
+        self.before.tick
+    }
+
+    pub fn dispatchable_at(&self, now: u64) -> bool {
+        now >= self.issued && fresh(self.observed_at(), now)
     }
 
     // Consume this selection. Nothing read from disk can reconstruct it.
@@ -319,7 +394,9 @@ impl Choice {
                 metrics: metrics(self.before.state, after.state, elapsed),
             }),
         });
+        let provenance = Provenance::bind(&self.scope, self.candidates, &after)?;
         Ok(Settlement {
+            provenance,
             selection,
             selected: reply.selected,
             scope: self.scope,
@@ -333,6 +410,7 @@ impl Choice {
 
 #[derive(Debug, Serialize)]
 pub(super) struct Settlement {
+    pub provenance: Provenance,
     pub selection: String,
     pub selected: u8,
     pub scope: Scope,
@@ -343,6 +421,10 @@ pub(super) struct Settlement {
 }
 
 impl Settlement {
+    pub fn observed_at(&self) -> u64 {
+        self.after.tick
+    }
+
     pub fn effect(&self) -> Result<String> {
         Ok(canonical_digest("reflexcore.replay.effect.v1", self)?)
     }
@@ -353,6 +435,9 @@ impl Settlement {
         };
         if !opted_in || !episode.observation.panel.is_training() {
             return Ok(None);
+        }
+        if self.disposition != "verified" || self.provenance.candidates.selected.is_none() {
+            return Err("unbound Replay example".into());
         }
         Ok(episode.training_sample()?)
     }

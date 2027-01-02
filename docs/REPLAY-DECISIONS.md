@@ -35,7 +35,13 @@ Source success freezes the demonstrated operation, revision, compatibility and e
 
 The private `study/experience.sqlite3` stores exercise policy, package identity, decisions, application counters, capsules and any preview entry. The generated windows also write their own counters in `study/apps`. Only opted-in source training and target adaptation include feature vectors and outcomes. The shared transfer contract validates those examples inside the settlement transaction. Demonstrations, controls, retention and final target checks never produce samples. Disabling collection still records verification facts. No weights change. Keep the generated kit and evidence private for as long as you want to review or recall the lesson.
 
+The start of each new observation must follow the previous independent read on the owner's monotonic clock. The 1.5 second freshness limit starts at observation and includes writing the selection. A late write cannot renew it. The history reader also checks the order of pending and settled observations.
+
 ## Inspect an interrupted exercise
+
+When the exercise loses the reply for a pending step, it closes that decision as unknown and checks the application records once. A report with `interruption` identifies the affected step and the last earlier verified step whose record still matches. For example, a Windows Find checkbox can change before the new search starts. Replay reports the observed change, leaves the result unknown and exits with the original error. It sends nothing else.
+
+The same check runs on explicit inspection, including after a crash. It can describe newer evidence without changing the saved decision. In Studio, **Check result** checks the settings only. It cannot verify the number of search matches.
 
 After the exercise has exited, use the same developer build and the original study directory.
 
@@ -55,6 +61,55 @@ For unconfirmed steps, `after_interruption` describes the last record in the sam
 Each matching step reports `receipt_to_readback_us` on the owner's monotonic clock. It includes the durable write before dispatch, UI work and settling, the adapter's wait and the independent read. It also includes operator time on demonstrations. Compare like phases only. Unconfirmed or missing results have no timing.
 
 `$history.experience` checks the optional numeric examples separately from the demonstrated setting. It compares both original candidates, the selected option, panel, package, decision and effect IDs, input features and measured outcomes. The reader reports two confirmed examples only for a complete opted-in run with matching independent records. It never imports an example or changes weights. A changed sample leaves the original UI outcome visible and the audit reports `conflict`. An interrupted run may still contain earlier rows, but it contributes no confirmed pair. Compare runs from different builds separately.
+
+New sessions bind each candidate to the original observation before the UI actor receives its receipt. A demonstration has no preset selection. Replay derives another ID from the independent readback. A verified, opted-in training example carries both IDs, the selected candidate, run, session and generation in `reflexcore.replay.sample.v2`. `verified_bindings` counts independently matched, verified decisions with this provenance, including checks that are never eligible for training. Older histories remain inspectable without acquiring these IDs. Digests link records locally and cannot authenticate who wrote them.
+
+## Pick a retained lesson by task
+
+The owned Windows build can keep several demonstrations beside one kit. Use a short, fresh local directory. Build once. Keep the matching owner executable and kit together. A different owner build cannot apply these lessons. This example records the lesson with numeric sample collection off. See the [Windows results](BENCHMARKS.md#retained-search-lessons) for the two-lesson check.
+
+```powershell
+$owner = '.\target\debug\reflexcore.exe'
+$library = Join-Path $env:TEMP ('Replay-' + [guid]::NewGuid().ToString('N'))
+.\tests\replay_apps\Test-Decision.ps1 -Scratch $library
+& $owner learning replay teach $library --allow-owned-input
+& $owner learning registry replay $library
+$out = Join-Path $library ('return-' + [guid]::NewGuid().ToString('N'))
+& $owner learning replay apply $library $out match-case --allow-owned-input --windows-find
+& $owner learning replay inspect $out
+```
+
+In the teaching window select **Run app checks**, wait for **Ready**, then click **Match case** once. Repeat the teaching command to show **Whole words only** and use `whole-word` to request it. Add `--learn` to a teaching command to collect its two eligible examples. Applying an existing lesson cannot train on itself. Confirm the named operation in Replay before each use.
+
+The scoped Skill Registry checks at most 24 fixed slots (`study`, then `lesson-01` through `lesson-23`). It has no separate mutable index. Every lookup requires the current package, the operator demonstration, four independently verified decisions, six negative controls, the encrypted Apps store and a complete receipt. Missing source retention hides that entry. Multiple eligible demonstrations of one setting require `--expect-capsule <id>` after the other flags. A failed or interrupted attempt keeps its directory. No command installs a skill, grants input access to the default runtime or scans other folders.
+
+### Check a retained demonstration independently
+
+The registry reports experience separately for each lesson. `off` means collection was disabled. `conflict` withholds an altered or missing sample pair without erasing independently verified UI effects. Two retained lessons with a shared run or session ID both report `reused_identity` and contribute zero examples. A busy application file temporarily withholds its lesson. Read the registry again once that file is available.
+
+The total counts examples from retained, independently matched pairs. `distinct_chosen_inputs_excluding_age` compares the selected features with the same observation age. Both filters currently produce one such input. Even a large collection of these examples could not teach a model to distinguish the filters from these features alone. The transfer uses the demonstrated intent and the new UI preview. There is no model update.
+
+Use Node.js 24 on a trusted local study from the current exercise. The optional second argument is a return session for **that exact lesson**. For an example using the first library slot, run
+
+```powershell
+node .\tests\replay_apps\check-replay.mjs "$library\study" $out
+```
+
+The checker opens SQLite read-only and recomputes the receipt, candidate, witness and capsule IDs independently of Rust. It checks both offered feature vectors for opted-in examples, the ordered application counters and the matching return session. It rejects a return session for the other setting. It does not authenticate the author, replay inputs, check NTFS file identity or grant admission. Use `learning replay inspect` on the original files for the identity check.
+
+To check the specific interruption between a filter notification and the second Windows search, append `--stopped-find` after the return directory. This requires one completed WPF step, one unknown Windows Find step, the original seven matches, one notification, no following steps, no completion and no samples. It rejects a completed return. The default check still requires the complete route.
+
+### Can the examples distinguish the actions?
+
+Demonstrate both settings in separate sessions with the same kit and `--learn`. Pass the two original studies in either order.
+
+```powershell
+node .\tests\replay_apps\check-replay.mjs "$library\study" "$library\lesson-01" --compare-intents
+```
+
+The checker verifies both complete routes. Only the opted-in source and adaptation steps enter the comparison. It groups the selected features without clock age, then separately considers the requested filter and the initial fraction of matching rows. The last two comparisons are diagnostic. They do not change the stored inputs. `distinct` counts input groups. `different_progress` counts groups in which the same input was followed by different fractions of matches removed.
+
+An application can apply the correct filter every time even when that fraction is hard to predict. The [measured example](BENCHMARKS.md#can-the-inputs-explain-the-counts) illustrates why the number of matches removed should never choose the user's filter.
 
 ## Use the lesson in a new process
 

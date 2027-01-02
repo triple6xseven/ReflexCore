@@ -976,6 +976,28 @@ mod evidence_tests {
     use super::*;
     use std::{fs, path::PathBuf, sync::atomic::{AtomicU64, Ordering}};
 
+    // The PowerShell consistency check covers links and routing. A routed
+    // record can still make its whole shard unreadable by the observer.
+    #[test]
+    fn shipped_knowledge_passes_the_observer_reader() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let read = |file: &str| {
+            let bytes = fs::read(root.join(file)).unwrap();
+            assert!(bytes.len() <= MAX_EVIDENCE_BLOB, "{file}");
+            bytes
+        };
+        let index = evidence_directory(&read(CATALOG)).unwrap();
+        let mut checked = HashSet::new();
+        for route in &index.routes {
+            let shard = route.shard.as_str();
+            if checked.insert(shard) {
+                let bytes = read(&format!("docs/knowledge/{shard}.json"));
+                let catalog = evidence_catalog(&bytes).unwrap_or_else(|e| panic!("{shard}: {e}"));
+                verify_evidence_admission(&catalog, &index, shard).unwrap();
+            }
+        }
+    }
+
     // Test only private fixture repositories. No process-wide chdir or Git
     // environment mutation; parallel unit tests cannot cross one another.
     struct Fixture {

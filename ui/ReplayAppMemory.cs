@@ -196,8 +196,9 @@ internal sealed class ReplayAppMemory
     internal bool IsExact(ReplayAppLesson lesson, int profile) =>
         Habits.Any(h => h.Profile == profile && h.Majority == lesson.Revision);
 
-    // Both choices must repeat in the same context. If one control is
-    // absent, require the entire sequence in two states of that control.
+    // Both choices must repeat with all other controls fixed. An absent
+    // control needs two observed states. An unseen interior scroll position
+    // needs both ends of the list. Never extrapolate to an unseen end.
     // A single dissenting vote at either step vetoes the projection.
     long ProjectSequence(int before, int after, long first, out ReplayAppAction? omitted)
     {
@@ -208,13 +209,16 @@ internal sealed class ReplayAppMemory
         {
             if (!ReplayAppLesson.Search(action) && action != ReplayAppAction.Scroll) continue;
             int shift = 2 * MaskIndex(action);
-            if ((before & (3 << shift)) != 0) continue;
+            int mask = 3 << shift;
+            bool interior = action == ReplayAppAction.Scroll && (before & mask) == mask;
+            if ((before & mask) != 0 && !interior) continue;
+            int lastState = action == ReplayAppAction.Scroll && !interior ? 3 : 2;
             int supported = 0;
-            for (int state = 1; state <= (action == ReplayAppAction.Scroll ? 3 : 2); state++)
+            for (int state = 1; state <= lastState; state++)
             {
                 int extra = state << shift;
-                var start = Habits.FirstOrDefault(h => h.Profile == (before | extra));
-                var end = Habits.FirstOrDefault(h => h.Profile == (after | extra));
+                var start = Habits.FirstOrDefault(h => h.Profile == ((before & ~mask) | extra));
+                var end = Habits.FirstOrDefault(h => h.Profile == ((after & ~mask) | extra));
                 if (start != null && start.Votes.Any(v => v != first)) return 0;
                 if (end == null) continue;
                 if (second == 0) second = end.Votes[0];
@@ -709,27 +713,33 @@ internal sealed class ReplayAppMemory
         check(m.FollowUp(a, initial, out _) == null);
         m.Validate();
 
-        foreach (var missing in new[] { ReplayAppAction.WrapSearch, ReplayAppAction.Scroll })
+        foreach (var (field, other, target) in new[]
         {
-            int shift = 2 * MaskIndex(missing);
-            int low = 1 << shift, high = (missing == ReplayAppAction.Scroll ? 3 : 2) << shift;
+            (ReplayAppAction.WrapSearch, 2, 0), (ReplayAppAction.Scroll, 3, 0),
+            (ReplayAppAction.Scroll, 2, 3)
+        })
+        {
+            int shift = 2 * MaskIndex(field);
+            int low = 1 << shift, high = other << shift;
+            int before = initial | (target << shift), after = afterCase | (target << shift);
             var user = new ReplayAppMemory();
             a = user.Teach(ReplayAppAction.MatchCase, true, initial | low);
             b = user.Teach(ReplayAppAction.WholeWord, true, afterCase | low);
             user.Confirm(a, initial | low);
             user.Confirm(b, afterCase | low);
-            check(user.Choose(user.Lessons, initial, out _) == null);
+            check(user.Choose(user.Lessons, before, out _) == null);
             user.Confirm(a, initial | high);
             user.Confirm(a, initial | high);
             user.Confirm(b, afterCase | high);
             user.Confirm(b, afterCase | high, suggested: true);
-            check(user.FollowUp(a, initial, out _) == null);
+            check(user.FollowUp(a, before, out _) == null);
             user.Confirm(b, afterCase | high);
-            check(user.ChooseForPreview(user.Lessons, initial, out bool known, out var omitted)?.Revision == a.Revision &&
-                known && omitted == missing && user.FollowUp(a, initial, out view)?.Revision == b.Revision && view == afterCase);
-            check(user.FollowUp(a, initial | 64, out _) == null);
-            user.Confirm(b, initial | low);
-            check(user.FollowUp(a, initial, out _) == null);
+            check(user.ChooseForPreview(user.Lessons, before, out bool known, out var omitted)?.Revision == a.Revision &&
+                known && omitted == field && user.FollowUp(a, before, out view)?.Revision == b.Revision && view == after);
+            check(user.FollowUp(a, before | 64, out _) == null);
+            if (other == 3) check(user.FollowUp(a, initial | (2 << shift), out _) == null);
+            user.Confirm(b, target == 3 ? before : initial | low);
+            check(user.FollowUp(a, before, out _) == null);
             user.Validate();
         }
     }

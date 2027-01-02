@@ -22,6 +22,7 @@ internal sealed class WindowsFind : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindText(IntPtr request);
+    [DllImport("user32.dll")] static extern bool CheckDlgButton(IntPtr dialog, int id, uint check);
     const uint Down = 1, WholeWord = 2, MatchCase = 4, FindNext = 8, DialogTerm = 64, EnableHook = 256;
     // comdlg32 calls the owner's FRHookProc only for this FindText dialog.
     // Count checkbox notifications separately from the reported search flags.
@@ -61,7 +62,11 @@ internal sealed class WindowsFind : Form
             }
             // A change can outlive a stopped actor. Record the notification
             // with the last search result, never predict the next result.
-            if (searches != 0) RecordMeasured();
+            RecordMeasured();
+            // An owned fault case. Restore the box without sending a
+            // second click notification or requesting a new search.
+            if (File.Exists(path + ".undo"))
+                CheckDlgButton(dialog, (int)command.ToUInt32(), 0);
         }
         return UIntPtr.Zero; // Let Windows handle the commands.
     }
@@ -85,7 +90,7 @@ internal sealed class WindowsFind : Form
         if (dialog == IntPtr.Zero) throw new InvalidOperationException("Windows Find unavailable.");
         new WindowBounds(dialog, 0.04, 0.31);
         using (var initial = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write)))
-            initial.Write("{\"searches\":0}");
+            initial.Write("{\"searches\":0,\"caseChanges\":0,\"wordsChanges\":0}");
     }
 
     protected override void WndProc(ref Message message)

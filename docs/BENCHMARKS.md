@@ -1,5 +1,72 @@
 # Windows acceptance measurements
 
+## Retained search lessons
+
+On one Windows PC at `e7965a3d`, a test operator using Computer Use demonstrated each of two search options once in an owned WinForms window. The actual Replay mouse hook captured the gestures. A distinct teaching action made the intended filter older than the most recent setting. Numeric examples were enabled for both demonstrations. The test documents were generated and the possible actions were known.
+
+| Check | Result |
+| --- | --- |
+| Source, changed target, source retention and final target | 8 of 8 verified across the two lessons |
+| Stop, stale preview and an application reversal in both apps | 12 control outcomes as expected, zero examples from controls |
+| New process, one approval per lesson, four applications of each saved rule | 8 of 8 verified, zero new lessons or examples |
+| Windows Find inside the test notebook | 7 → 3 matches with case sensitivity and 7 → 4 with whole words, one toggle and two searches per run |
+| Experience | 4 verified examples, 1 distinct chosen input after excluding age, no model update |
+
+The [independent checker](../tests/replay_apps/check-replay.mjs) recomputed 32 records and rejected a return session paired with the other lesson. The last target repeats an earlier check. These counts establish deterministic reuse in this exercise. They do not measure prediction quality or success on arbitrary software. See the [procedure and negative attempts](REPLAY-DECISIONS.md).
+
+### Can the inputs explain the counts?
+
+The [paired check](REPLAY-DECISIONS.md#can-the-examples-distinguish-the-actions) read two opted-in demonstrations from the `00c3d1f1` kit. Both documents started with 87.5% of rows matching. The two filters ran in separate sessions on the same generated document for each phase.
+
+| Document | Initial matches | Removed by Match case | Removed by Whole words only |
+| --- | ---: | ---: | ---: |
+| WinForms source | 70 of 80 | 40 | 30 |
+| WPF adaptation | 77 of 88 | 22 | 44 |
+
+The four records shared one selected input after excluding age. Adding the requested filter distinguished two groups. Adding the initial match fraction left the same two groups. In each group the fraction removed differed across documents. Reversing the input order gave the same counts. A repeated session, mixed kits, disabled collection and a return substituted for a demonstration all failed the comparison.
+
+The experiment changes the document and application together. It cannot attribute the difference to either one. These four observations measure input ambiguity only. No retention case entered the comparison and no model was fitted.
+
+### Stop between two Windows searches
+
+At `00c3d1f1`, a fresh kit repeated the two demonstrations, the 12 control cases and both four-document returns. All eight original and eight return effects matched the application records. The registry still had two lessons and four examples after the returns. The new kit required its own demonstrations.
+
+In a separate return, Computer Use pressed Esc in Replay after the WPF result changed from 72 to 24 matches. The Windows notebook recorded one checkbox notification, one search and seven matches. No second search or later step was recorded. Replay reported step 1 verified and step 2 unknown. Inspection after exit and the independent checker agreed. The stopped session added no example or lesson. Its process exited with an error as expected. Two earlier attempts to interrupt the previous build with a moving Stop button missed the action window and finished normally. Neither counts as a successful interruption.
+
+### Combining separately taught options
+
+The WinForms exercise supplied two examples of each filter at the top of a list and two at the bottom. On `ae58a319`, Replay offered no pair in a Russian WPF window showing rows 36–47 (zero-based). The count stayed at 70. On `f01b7112`, the same window and examples produced a pair. The application reported 70 → 30 → 10 matches, one change per filter and the same visible rows. Examples at just the top were insufficient on both builds.
+
+The [choice exercise](../tests/replay_apps/README.md#combine-two-familiar-choices) passed 23 checks on `f01b7112`. Separately, 31 Settings checks passed on `ae58a319`, including resuming an untouched option after a stop. These checks use supplied gestures against running Windows applications. They test the suggestion and its effect independently of mouse recording. No model weights changed.
+
+In a separate run on `f01b7112`, Computer Use clicked **Teach one action** and used the live Replay hook in WinForms. Two demonstrations per option at the top and one at the bottom did not produce a suggestion. The second demonstration at the bottom for each option completed the pair. One timed-out recording added no example. One approval in the Russian WPF notebook reduced the match count from 70 to 10. Each filter changed once. Rows 37–46 stayed visible. The lesson still had four demonstrations after use.
+
+### Scrolling after review
+
+On `323101bf` the WPF list moved to rows 18–29 after the first filter. Replay applied the second filter anyway. A first local fix covered separately learned choices but still failed for a pair taught as one lesson. On `e207628a`, both paths checked the original controls and scroll position. The application counters below come from the supplied-gesture exercise.
+
+| List movement | Match case changes | Whole word changes | Matches left |
+| --- | ---: | ---: | ---: |
+| None, including an approved continuation | 1 | 1 | 10 |
+| Before applying the suggestion | 0 | 0 | 70 |
+| Between filters, either teaching method | 1 | 0 | 30 |
+| After reviewing the remaining step | 1 | 0 | 30 |
+
+Replay uses the [scroll percentage that WPF reports](https://github.com/dotnet/wpf/blob/ed59e16a27cee51eea0d10171abaa20101fd8d4f/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Automation/Peers/ScrollViewerAutomationPeer.cs#L187-L195) for the active check. The fixture records row numbers independently. Identical scroll percentages do not establish that the text of the rows is unchanged.
+
+The same Studio assembly passed 26 choice checks, 15 two-step checks, 31 Settings checks and 10 Windows Find checks. These are assertions in four supervised runs on one Windows PC.
+
+### One busy record
+
+The Windows Rust test held one source-retention file open without sharing, with one additional eligible lesson and one ineligible study. Six repeated catalog reads on each side of the change used the same synthetic setup and debug profile on a PC with 7.4 GiB usable RAM.
+
+| Closed history read | Median | p95 (nearest rank) | Correct available lesson |
+| --- | ---: | ---: | ---: |
+| Before (`51b53ddc` with measurement loop) | 492.7 ms | 502.1 ms | 6/6 |
+| After (single read, included in `ca533882`) | 94.7 ms | 98.8 ms | 6/6 |
+
+The timing covers registry read and catalog creation within a process. It excludes process startup, live UI and training. The p95 is the slowest of six samples. Filesystem caches and background load were uncontrolled. The blocked lesson became available again after the handle closed. Live actions still allow up to 400 ms for the application to finish writing its counter file.
+
 ## Studio wheel input
 
 The [Windows check](../tasks/Test-StudioScroll.ps1) raises wheel events in a WPF window and applies the layout after a burst. It supplies a fixed 1/60 s step to the animation. Both runs used the same PC and Release configuration. The baseline used the same sequence with the older constructor. No system mouse input, elapsed latency or frame rate was measured.

@@ -2,7 +2,7 @@
 //! training sample can be constructed here. Files are local history, not
 //! authentication of their author.
 use super::{
-    decision::{App, Phase, State, FRESH_US, HORIZON_US},
+    decision::{fresh, App, Phase, Provenance, Read as Reading, Scope, State, HORIZON_US},
     experience, ledger, owner,
 };
 use crate::{
@@ -12,11 +12,7 @@ use crate::{
 };
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
-use std::{
-    io::Read,
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{io::Read, path::Path, time::Duration};
 
 fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
     let mut statement =
@@ -26,12 +22,77 @@ fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
 }
 
 pub(super) fn inspect(path: &Path) -> Result<Value> {
-    Ok(read(path)?.report)
+    let mut study = read(path)?;
+    if let Some(review) = study.interruption {
+        study.report["interruption"] = json!(review);
+    }
+    Ok(study.report)
+}
+
+// Read the same records at interruption and on later inspection. In particular
+// a check-box notification is not a second Windows Find request.
+#[derive(serde::Serialize)]
+pub(super) struct Interruption {
+    generation: u8,
+    app: App,
+    phase: Phase,
+    last_verified_generation: Option<u8>,
+    last_record: &'static str,
+}
+
+impl Interruption {
+    pub fn message(&self) -> String {
+        let detail = match self.last_record {
+            "toggle_without_search" => "Filter change recorded. No follow-up search recorded.",
+            "matching_state" => "The saved state matches, but the action was never confirmed.",
+            "last_record_unchanged" => "The last saved state is unchanged.",
+            "other_change" => "The application recorded a different change.",
+            _ => "The application record could not be checked.",
+        };
+        let previous = self
+            .last_verified_generation
+            .map(|n| format!("Step {n} verified. "))
+            .unwrap_or_default();
+        format!(
+            "{previous}Step {} ({:?}) unconfirmed. {detail} No retry.",
+            self.generation, self.app
+        )
+    }
+}
+
+pub(super) fn interrupted(db: &Connection, apps: &Directory) -> Result<Option<Interruption>> {
+    // The owner still holds the original database exclusively. No reopen,
+    // retry, or read of an archived lesson is needed on the failure path.
+    Ok(snapshot(db, Some(apps), true, false)?.interruption)
 }
 
 struct History {
     report: Value,
+    interruption: Option<Interruption>,
     archive: Option<(ledger::Capsule, Vec<u8>)>,
+    bound: usize,
+    experience: experience::Report,
+}
+
+pub(super) struct Retained {
+    pub rule: ledger::Capsule,
+    pub profile: Vec<u8>,
+    pub experience: experience::Report,
+}
+
+pub(super) fn retained(path: &Path, compatibility: &str) -> Result<Retained> {
+    let study = read(path)?;
+    // Source, target, source retention and final target must independently
+    // agree. The two teaching gestures and six controls earn no credit.
+    let (rule, profile) = study
+        .archive
+        .filter(|(rule, _)| study.bound == 4 && rule.compatibility == compatibility)
+        .ok_or("no retained lesson in this library slot")?;
+    Ok(Retained {
+        rule,
+        profile,
+        experience: study.experience,
+    })
 }
 
 // At most one entry per supported intent, in the caller's order. A later
@@ -69,7 +130,7 @@ pub(super) fn choices(studies: &[&str], compatibility: &str) -> Result<Value> {
     }))
 }
 
-fn goal_name(id: u8) -> &'static str {
+pub(super) fn goal_name(id: u8) -> &'static str {
     if id == 1 {
         "match_case"
     } else {
@@ -162,12 +223,22 @@ fn snapshot(
     let mut audit = experience::Audit::new(db)?;
     let mut unresolved = 0;
     let mut changed = 0;
+    let mut last_read = None;
+    let mut last_verified_generation = None;
+    let mut interruption = None;
     if db.query_row("SELECT COUNT(*) FROM run_policy", [], |r| {
         r.get::<_, i64>(0)
     })? != 1
     {
         return Err("missing or ambiguous Replay session".into());
     }
+    let scoped: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM run_policy p JOIN compatibility k ON k.digest=p.compatibility
+         WHERE json_extract(k.record,'$.evidence')='scoped_candidates_v1')",
+        [],
+        |r| r.get(0),
+    )?;
+    let mut bound = 0;
     let mut query = db.prepare(
         "SELECT generation, selection, before_json, disposition, effect, after_json,
                 json_extract(before_json,'$.scope'), session, run, compatibility
@@ -182,10 +253,16 @@ fn snapshot(
         let scope: String = row.get(6)?;
         let before: Value = serde_json::from_str(&raw)?;
         let s = &before["scope"];
-        let app: App = serde_json::from_value(s["app"].clone())?;
-        let phase: Phase = serde_json::from_value(s["phase"].clone())?;
+        let context: Scope = serde_json::from_value(s.clone())?;
+        let app = context.app;
+        let phase = context.phase;
         let id = before["offer"]["scope"].as_str().ok_or("missing scope")?;
+        let reading: Reading = serde_json::from_value(before["before"].clone())?;
+        let start = reading.tick;
+        let issued = before["issued"].as_u64().ok_or("missing receipt time")?;
         if usize::from(n) != steps.len() + 1
+            || last_read.is_some_and(|end| start <= end)
+            || !fresh(start, issued)
             || n > 12
             || unresolved != 0
             || s["generation"] != n
@@ -201,6 +278,18 @@ fn snapshot(
         {
             return Err("inconsistent Replay selection".into());
         }
+        let candidates = if scoped || before.get("candidates").is_some() {
+            let candidates = reading.candidates(context.goal)?;
+            if before["candidates"] != json!(candidates)
+                || (context.goal == 0) != (phase == Phase::Demonstrate)
+                || !reading.state.initial(phase)
+            {
+                return Err("inconsistent Replay candidate identity".into());
+            }
+            Some(candidates)
+        } else {
+            None
+        };
         let mut counts = None;
         let mut elapsed = None;
         let mut interrupted = None;
@@ -212,16 +301,22 @@ fn snapshot(
                 // Even if a file now shows the expected result, the owner did
                 // not settle it within its deadline. Never award late credit.
                 unresolved += 1;
-                let initial: State = serde_json::from_value(before["before"]["state"].clone())?;
-                let goal = serde_json::from_value(s["goal"].clone())?;
-                interrupted = Some(
-                    match apps.and_then(|a| owner::observe(a, id, Instant::now()).ok()) {
-                        Some(actual) if actual.environment == before["before"]["environment"] => {
-                            after_stop(phase, goal, initial, actual.state)
-                        }
-                        _ => "unavailable",
-                    },
-                );
+                let initial = reading.state;
+                let goal = context.goal;
+                let last_record = match apps.and_then(|a| owner::read_saved(a, id).ok()) {
+                    Some(actual) if actual.environment == before["before"]["environment"] => {
+                        after_stop(phase, goal, initial, actual.state)
+                    }
+                    _ => "unavailable",
+                };
+                interrupted = Some(last_record);
+                interruption = Some(Interruption {
+                    generation: n,
+                    app,
+                    phase,
+                    last_verified_generation,
+                    last_record,
+                });
                 "unconfirmed"
             }
             (Some(effect), Some(body))
@@ -234,11 +329,10 @@ fn snapshot(
                 let saved = &result["after"];
                 let selected: u8 = serde_json::from_value(result["selected"].clone())?;
                 let revision: u64 = serde_json::from_value(result["revision"].clone())?;
-                let start: u64 = serde_json::from_value(before["before"]["tick"].clone())?;
-                let issued: u64 = serde_json::from_value(before["issued"].clone())?;
                 let end: u64 = serde_json::from_value(saved["tick"].clone())?;
-                let initial: State = serde_json::from_value(before["before"]["state"].clone())?;
-                let mut expected: State = serde_json::from_value(saved["state"].clone())?;
+                let initial = reading.state;
+                let after: Reading = serde_json::from_value(saved.clone())?;
+                let mut expected = after.state;
                 if !matches_record("reflexcore.replay.effect.v1", &body, &effect)
                     || result["selection"] != selection
                     || result["scope"] != *s
@@ -253,8 +347,6 @@ fn snapshot(
                         } else {
                             selected
                         }
-                    || issued < start
-                    || issued - start >= FRESH_US
                     || end <= issued
                     || end - issued > HORIZON_US
                     || !initial.initial(phase)
@@ -264,16 +356,23 @@ fn snapshot(
                 {
                     return Err("inconsistent Replay outcome".into());
                 }
-                audit.observe(phase, &before, &result, &effect);
+                last_read = Some(end);
+                let origin = candidates
+                    .map(|offer| Provenance::bind(&context, offer, &after))
+                    .transpose()?;
+                if result.get("provenance").cloned() != origin.as_ref().map(|p| json!(p)) {
+                    return Err("inconsistent Replay witness binding".into());
+                }
+                audit.observe(phase, &before, &result, &effect, origin.as_ref());
                 effects.push(Fact {
                     app,
                     phase,
                     selected,
                     revision,
                     effect,
-                    capsule: serde_json::from_value(s["capsule"].clone())?,
+                    capsule: context.capsule,
                 });
-                match apps.and_then(|a| owner::observe(a, id, Instant::now()).ok()) {
+                match apps.and_then(|a| owner::read_saved(a, id).ok()) {
                     None => {
                         changed += 1;
                         "unavailable"
@@ -281,6 +380,10 @@ fn snapshot(
                     Some(actual) => {
                         expected.deactivations = actual.state.deactivations;
                         if saved["environment"] == actual.environment && expected == actual.state {
+                            if origin.is_some() && status == "verified" {
+                                bound += 1;
+                                last_verified_generation = Some(n);
+                            }
                             counts = Some([initial.matches, actual.state.matches]);
                             elapsed = Some(end - issued);
                             "matches"
@@ -334,14 +437,19 @@ fn snapshot(
     } else {
         None
     };
+    let experience = audit.report(sealed, changed, unresolved);
     Ok(History {
+        bound,
+        interruption,
         report: json!({
             "schema":"reflexcore.replay.history.v1", "steps":steps, "completion_recorded":sealed,
             "reviewed_preview":preview, "lesson_store_matches":archive.is_some(),
-            "experience":audit.report(sealed,changed,unresolved),
+            "experience":experience,
             "unresolved":unresolved, "changed_or_missing":changed,
+            "verified_bindings":bound,
             "dispatch_authority":false,"model_updated":false
         }),
+        experience,
         archive,
     })
 }

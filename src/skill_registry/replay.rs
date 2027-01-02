@@ -11,6 +11,8 @@ mod history;
 mod ledger;
 #[cfg(any(test, feature = "owned-replay"))]
 mod owner;
+#[cfg(any(test, feature = "owned-replay"))]
+mod registry;
 #[cfg(test)]
 mod tests;
 
@@ -22,6 +24,7 @@ pub(crate) fn catalog() -> Value {
         "operations":["match_case_on","whole_word_on"],
         "default_training":false,
         "admission":"preview_only_after_target_and_source_retention",
+        "retained_lessons":"learning registry replay <library>",
         "execution_authority":false
     })
 }

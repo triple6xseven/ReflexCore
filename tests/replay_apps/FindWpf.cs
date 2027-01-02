@@ -51,7 +51,8 @@ internal sealed class FindWpf : Window
             case "edges-stale": case "edges-bounce": case "edges-overlay":
             case "pages": case "pages-on": case "pages-open":
             case "pages-duplicate": case "pages-missing": case "pages-delay": case "pages-outside":
-            case "try-choices": case "try-windows": case "pair-on": case "pair-loss": case "pair-break": case "simple": break;
+            case "try-choices": case "try-windows": case "pair-on": case "pair-loss": case "pair-break":
+            case "pair-return": case "simple": break;
             default: return 2;
         }
         var app = new Application();
@@ -140,6 +141,8 @@ internal sealed class FindWpf : Window
             }
             if (mode == "late-scroll" && File.Exists(path + ".scroll"))
                 results.ScrollIntoView(results.Items[0]);
+            if (mode == "late-scroll" && File.Exists(path + ".shift"))
+                results.ScrollIntoView(results.Items[18]);
             if (mode == "late-list" && Simple && File.Exists(path + ".list"))
             {
                 Place(results, 18, 42);
@@ -465,6 +468,7 @@ internal sealed class FindWpf : Window
         {
             if (mode == "pair-loss" && sender == match) { words.IsChecked = false; return; }
             if (mode == "pair-break" && sender == words) { match.IsChecked = false; return; }
+            if (mode == "pair-return" && sender == words) { words.IsChecked = false; return; }
         }
         CountMatches();
         Publish();

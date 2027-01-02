@@ -243,7 +243,7 @@ After a stop, use **Check result** within one minute to read the original search
 
 The check never clicks or updates history, even when both options match. A missing, replaced or ambiguous option cannot confirm a result. Changing the window or lesson clears the check.
 
-If you stopped a suggested pair after the first setting changed, look for **Apply step 2**. This fresh preview is available only when Replay has never attempted the second change and still recognizes the original options and the expected intermediate view. The original one-minute deadline still applies. Review the second setting before clicking. Replay checks the view again and credits only the verified second change. An uncertain second attempt remains read-only.
+If you stopped after the first search setting changed, choose **Check result**. For a pair you taught together or a pair Replay suggested, **Apply step 2** appears only when the second change was never attempted and the original controls still match the expected view. The original one-minute deadline still applies. Review the second setting before clicking. A suggested pair credits only the second lesson. A pair taught together keeps its earlier count. If the application accepted and reversed the second change, the check stays read-only even when the screen looks ready to continue.
 
 In the window list, **(dialog)** identifies a standard Windows dialog separately from the program that opened it. [Try transferring a lesson between Windows Find and a WPF notebook](../tests/replay_apps/README.md#try-windows-find).
 
@@ -251,11 +251,17 @@ In the window list, **(dialog)** identifies a standard Windows dialog separately
 
 **If the option is inside Settings**, teach Replay to open the **Settings** tab first. Wait for **Ready · Step 2**, then change an option that appeared on that page. In the next app, choose this lesson explicitly. The preview names both steps and leaves the page closed. **Apply once** opens Settings if necessary and checks the new page for one matching option. A missing, ambiguous or unrelated control stops the attempt. Settings may stay open.
 
+If you stop after Settings opens, choose **Check result**. Replay offers **Apply step 2** only if it identified the option on a stable page before you stopped, the same page and lessons still match, and it never tried to change the option. This also works when you taught the two actions separately. The original minute still applies. Finishing the option leaves both lesson counts unchanged. If you stopped earlier, the check only reports the tab state.
+
 **If the next app already shows the option and has no Settings tab**, the preview shows just the option and explains that Replay will skip navigation. One approval changes that control. If it already has the desired value, Replay leaves it alone. If a separate Settings tab and a matching option outside it are both present, choose a single-action lesson instead.
 
 **Two visible search options.** If you repeatedly choose Match case, then choose Whole word when Match case is on, **Suggest** can offer both changes together. Review the order before clicking **Apply both**. Choose **Preview in app** for the first option alone. Replay checks the first change and the expected controls before continuing. If the view changes unexpectedly it stops, leaving the first change in place. [Try it in Windows Find](../tests/replay_apps/README.md#combine-two-familiar-choices).
 
 The other app can lack one search option or a scrollable list. Replay can still offer both steps if you repeated each choice at least twice in each of two states of that extra control. For example, try the same choices with Wrap search on and off. A conflicting choice blocks the inferred pair. Accepting a suggestion does not teach Replay to suggest it again. A choice already recorded in the smaller view takes priority.
+
+If you repeat both choices twice at the top and twice at the bottom of a list, Replay can suggest the pair partway down a different list. It keeps your place. The other options must match. Examples from the top and middle alone cannot predict what you want at the bottom.
+
+Keep the list still after reviewing two search filters. If the reported scroll position changes, even from one middle row to another, Replay skips any remaining change. Use **Check result** to see which filter changed, then preview the new view. The precise scroll position stays in memory during the check and is never saved as a preference.
 
 **A hidden search option.** Select the search option and click **Preview in app**. When the option is hidden and one closed Settings tab is available, Replay can propose **Open Settings → Match case · on** using your two lessons. **Apply once** opens Settings and checks for the option on that page. It can leave the tab open. If the setting already matches, neither lesson earns a change. Replay keeps the lessons separate. **Suggest** never adds a step to reach a hidden option. [Try the two examples](../tests/replay_apps/README.md#combine-separate-lessons).
 

@@ -787,11 +787,70 @@ internal sealed partial class ReplayLab
         Note("PASS prompt_one_window_read_only");
     }
 
+    // Both positions look like "middle" to the stored preference.
+    async Task ShiftWithinList()
+    {
+        int row = State()["first"];
+        File.WriteAllText(Evidence + ".shift", "1");
+        await WaitFor(() => State()["first"] != row, "list_shift_timeout");
+        var at = State();
+        Require(at["first"] > 0 && at["last"] < at["count"] - 1, "list_shift_hit_edge");
+    }
+
+    async Task ShiftAfterFirst()
+    {
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || State()["caseChanges"] == 1, "before_shift");
+        Require(Busy && State()["wordsChanges"] == 0, "late_shift");
+        await ShiftWithinList();
+        await WaitFor(() => !Busy, "shifted_sequence");
+        Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 &&
+            State()["matches"] == 30, "changed_middle_sent_second");
+    }
+
     async Task FollowUpCases()
     {
         var picker = (ComboBox)Get(Apps, "appSkills");
         var apply = (Button)Get(Apps, "applyApp");
         const string prefix = "Suggested from your recent choices", sequence = "Match case · on → Whole word · on";
+        // The middle of a list was never demonstrated. Repeat both choices
+        // at both ends in WinForms before asking the Russian WPF notebook.
+        foreach (var edge in new[] { "list-start", "list-end" })
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                await Choose(true, edge);
+                var location = State();
+                Require(edge == "list-start" ? location["first"] == 0 : location["last"] == location["count"] - 1,
+                    "list_position_" + edge);
+                await Teach("caseFlag", true, "Match case");
+                await Teach("wordFlag", true, "Whole word");
+                Require(State()["matches"] == 10 && State()["first"] == location["first"], "source_list_moved");
+            }
+            await Choose(false);
+            if (edge == "list-start")
+            {
+                await Suggest("No clear preference", false);
+                Note("PASS one_list_edge_insufficient");
+            }
+        }
+        var middle = State();
+        Require(middle["first"] > 0 && middle["last"] < middle["count"] - 1, "list_not_between_edges");
+        await Suggest("Suggested from similar windows", true);
+        Require(Caption.Contains(sequence) && Caption.Contains("different scroll positions") &&
+            (string)apply.Content == "Apply both" && State()["matches"] == 70, "middle_preview");
+        await Apply(true);
+        var applied = State();
+        Require(applied["matches"] == 10 && applied["first"] == middle["first"] &&
+            applied["caseChanges"] == 1 && applied["wordsChanges"] == 1, "middle_effect");
+        PressApp("refreshApp");
+        Require(picker.Items.Count == 2 && picker.Items.Cast<object>().All(item =>
+            (int)Property(item, "Demonstrations") == 4 && (int)Property(item, "Verified") == 1 &&
+            (int)Property(item, "SuggestedVerifications") == 1), "middle_credit");
+        Note("PASS sequence_at_unseen_scroll_position");
+        PressApp("forgetApp");
+        PressApp("forgetApp");
+
         void Counts(int value)
         {
             Require(picker.Items.Count == 2 && picker.Items.Cast<object>().All(item =>
@@ -817,6 +876,23 @@ internal sealed partial class ReplayLab
             await Choose(true, "case-on");
             await Teach("wordFlag", true, "Whole word");
         }
+        await Choose(false, "late-scroll");
+        await Suggest(prefix, true);
+        Require((string)apply.Content == "Apply both", "missing_sequence");
+        await ShiftAfterFirst();
+        await Inspect("1 of 2 match. Match case · on. Whole word · off.", 0);
+        Require(!apply.IsEnabled, "shifted_sequence_offered_resume");
+        Note("PASS changed_middle_no_second_or_resume");
+
+        await Choose(false, "late-scroll");
+        await Suggest(prefix, true);
+        await ShiftWithinList();
+        await Apply(false);
+        Require(State()["caseChanges"] == 0 && State()["wordsChanges"] == 0 &&
+            State()["matches"] == 70, "changed_middle_sent_first");
+        Counts(0);
+        Note("PASS changed_middle_no_first_step");
+
         await Choose(false, "late-scroll");
         await AskForSkill(prefix);
         Require(Caption.Contains(sequence) && (string)apply.Content == "Apply both" &&
@@ -886,6 +962,14 @@ internal sealed partial class ReplayLab
             State()["duplicateChanges"] == 0, "stale_resume_changed_window");
         Counts(1);
         Note("PASS replacement_after_remaining_preview_no_input");
+
+        await OfferRemaining("late-scroll");
+        await ShiftWithinList();
+        await Apply(false);
+        Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 &&
+            State()["matches"] == 30, "changed_middle_resumed_second");
+        Counts(1);
+        Note("PASS changed_middle_after_resume_preview");
 
         await OfferRemaining("normal");
         await Apply(true);
@@ -1040,6 +1124,57 @@ internal sealed partial class ReplayLab
         await Apply(true);
         Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 1 && State()["matches"] == 10, "pair_result");
         Note("PASS compound_setting");
+        var picker = (ComboBox)Get(Apps, "appSkills");
+        var apply = (Button)Get(Apps, "applyApp");
+        int Credit() => (int)Property(picker.SelectedItem, "Verified");
+        await Choose(false, "late-scroll");
+        await Preview();
+        await ShiftAfterFirst();
+        await Preview(false);
+        Require(Caption.StartsWith("1 of 2 match.") && !apply.IsEnabled && Credit() == 1,
+            "changed_middle_pair_resume");
+        Note("PASS changed_middle_taught_pair");
+
+        async Task StopAfterFirst(bool forms, string layout)
+        {
+            await Choose(forms, layout);
+            await Preview();
+            PressApp("applyApp");
+            await WaitFor(() => !Busy || State()["caseChanges"] == 1, "pair_first_timeout");
+            Require(Busy && State()["wordsChanges"] == 0, "missed_pair_stop");
+            PressApp("stopApp");
+            Require(!Busy && !apply.IsEnabled && Credit() == 1, "pair_auto_resume");
+            await Preview();
+            Require(Caption.StartsWith("1 of 2 match.") && (string)apply.Content == "Apply step 2" &&
+                State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 && Credit() == 1,
+                "pair_no_resume_preview");
+        }
+        await StopAfterFirst(false, "late-duplicate");
+        File.WriteAllText(Evidence + ".duplicate", "1");
+        await WaitFor(() => State()["hasDuplicate"] == 1, "pair_duplicate_timeout");
+        await Apply(false);
+        Require(State()["caseChanges"] == 1 && State()["wordsChanges"] == 0 &&
+            State()["duplicateChanges"] == 0 && Credit() == 1, "pair_changed_on_stale_resume");
+        Note("PASS stopped_pair_stale_step_two");
+        foreach (bool forms in new[] { true, false })
+        {
+            await StopAfterFirst(forms, "normal");
+            await Apply(true);
+            Require(Caption.Contains("Step 2 verified") && State()["caseChanges"] == 1 &&
+                State()["wordsChanges"] == 1 && State()["matches"] == 10 && Credit() == 1,
+                "pair_resume_repeat_or_credit");
+            Note(forms ? "PASS stopped_pair_forms" : "PASS stopped_pair_wpf");
+        }
+        await Choose(true);
+        await Preview();
+        PressApp("applyApp");
+        await WaitFor(() => !Busy || State()["wordsChanges"] == 1, "pair_second_timeout");
+        Require(Busy, "missed_second_stop");
+        PressApp("stopApp");
+        await Preview(false);
+        Require(Caption.StartsWith("2 of 2 match.") && Credit() == 1 &&
+            State()["caseChanges"] == 1 && State()["wordsChanges"] == 1, "second_reissued");
+        Note("PASS stopped_after_both_no_reissue");
         await Choose(false, "case-on");
         await Preview();
         Require(Caption.Contains("Only step 2"), "pair_initial_state");
@@ -1064,8 +1199,25 @@ internal sealed partial class ReplayLab
             Require(Caption.StartsWith("Could not verify both") && State()["caseChanges"] == (lost ? 1 : 2) &&
                 State()["wordsChanges"] == 1 && State()["matches"] == (lost ? 30 : 40), mode);
             Require((int)Property(((ComboBox)Get(Apps, "appSkills")).SelectedItem, "Verified") == 2, "wrong_pair_credit");
+            if (lost)
+            {
+                await Preview(false);
+                Require(Caption.StartsWith("1 of 2 match.") && Credit() == 2 &&
+                    State()["caseChanges"] == 1 && State()["wordsChanges"] == 1, "uncertain_second_reissued");
+                Note("PASS changed_partner_read_only");
+            }
             Note("PASS " + mode);
         }
+        // Same visible end state as a clean stop after step 1. In this case
+        // the application actually accepted step 2 and undid it immediately.
+        await Choose(false, "pair-return");
+        await Preview();
+        await Apply(false);
+        await Preview(false);
+        Require(Caption.StartsWith("1 of 2 match.") && Credit() == 2 &&
+            State()["caseChanges"] == 1 && State()["wordsChanges"] == 2 && State()["matches"] == 30,
+            "reversed_second_reissued");
+        Note("PASS attempted_second_read_only");
         await Choose(true, "sibling");
         await WaitFor(() => File.Exists(Evidence + ".sibling"), "sibling_timeout");
         int first = State()["hwnd"], second = State(".sibling")["hwnd"];
@@ -1229,9 +1381,41 @@ internal sealed partial class ReplayLab
             Note("PASS interrupted_" + mode + (beforeOption ? "_tab_only" : "_option") + "_no_credit");
         }
 
-        // Two independent examples. Neither one demonstrates a pair.
         const string single = "Open Settings", match = "Match case · on";
         object Lesson(string label) => picker.Items.Cast<object>().Single(l => l.ToString() == label);
+
+        // Stop after the Settings controls have settled but before Replay
+        // is allowed to queue the second action. The app owns the counters.
+        async Task StopOnPage(string mode, string label, bool resume)
+        {
+            await Choose(false, mode);
+            picker.SelectedItem = Lesson(label);
+            string prior = LessonState(picker.SelectedItem);
+            await Preview();
+            var originalClock = Property(Get(Apps, "appPreview"), "Age");
+            PressApp("applyApp");
+            await WaitFor(() => !Busy || (int)Get(Get(desk, "appRun"), "confirmedAt") >= 0, "page_settle");
+            Require(Busy && State()["tabChanges"] == 1 && State()["caseChanges"] == 0, "page_stop_gap");
+            PressApp("stopApp");
+            Require(!Busy && (string)((Button)Get(Apps, "previewApp")).Content == "Check result", "page_check");
+            await Preview(resume);
+            Check("page_review", 1, 1, mode == "pages-on" ? 1 : 0, 0,
+                missing: mode == "pages-missing", duplicate: mode == "pages-duplicate");
+            if (resume)
+            {
+                Require(Caption.Contains("Review step 2 only") && Caption.Contains(match) &&
+                    (string)((Button)Get(Apps, "applyApp")).Content == "Apply step 2" &&
+                    ReferenceEquals(originalClock, Property(Get(Apps, "appPreview"), "Age")), "page_suffix");
+                await Apply(true);
+                Check("page_resume", 1, 1, 1, 1);
+                Require(Caption.Contains("History unchanged"), "page_resume_status");
+            }
+            PressApp("refreshApp");
+            Require(LessonState(Lesson(label)) == prior, "page_resume_credit");
+            Note("PASS stopped_after_settings_" + mode + (resume ? "_resume_once" : "_read_only"));
+        }
+
+        // Two independent examples. Neither one demonstrates a pair.
         await Choose(true);
         await Teach("caseFlag", true, match);
         await Choose(false, "pages");
@@ -1246,6 +1430,8 @@ internal sealed partial class ReplayLab
         string Votes() => Json.Serialize(((Array)Property(Call(store, "Load"), "Habits")).Cast<object>()
             .Select(h => new[] { Property(h, "Profile"), Property(h, "Votes") }).ToArray());
         var initialVotes = Votes();
+        await StopOnPage("pages", match, true);
+        Require(LessonState(Lesson(single)) == route && Votes() == initialVotes, "page_resume_route_credit");
         foreach (var mode in new[] { "pages", "pages-on", "pages-duplicate", "pages-outside" })
         {
             await Choose(false, mode);
@@ -1289,6 +1475,9 @@ internal sealed partial class ReplayLab
         Require((int)Property(picker.SelectedItem, "Verified") == 1, "pages_first_credit");
         Note("PASS pages_settings_then_case");
         await Interrupted("pages", beforeOption: true);
+        await StopOnPage("pages", enable, true);
+        foreach (var mode in new[] { "pages-on", "pages-duplicate", "pages-missing", "pages-outside" })
+            await StopOnPage(mode, enable, false);
         foreach (var mode in new[] { "pages", "pages-open", "normal", "late-duplicate" })
             await Interrupted(mode);
         foreach (var mode in new[] { "pages-duplicate", "pages-missing", "pages-outside" })
