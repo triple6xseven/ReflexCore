@@ -68,6 +68,20 @@ $again = Join-Path $scratch ('return-' + [guid]::NewGuid().ToString('N'))
 
 Check the filter named on **Use saved…** before clicking. Replay opens a new WPF document, a new WinForms document and the earlier WPF check in fresh windows. It loads a private copy of the exercise's encrypted Apps memory. The earlier lesson must match both the admitted revision and the intended setting even though the other filter was taught last. Each window requires a live selection and its own effect witness. Press Esc to interrupt.
 
+### Include Windows Find
+
+Add `--windows-find` to the recall command to include a fourth document. This path requires the same original, admitted demonstration. Use a fresh directory.
+
+```powershell
+$native = Join-Path $scratch ('find-' + [guid]::NewGuid().ToString('N'))
+& $owner learning replay recall "$scratch\kit" $native $study --allow-owned-input --windows-find
+(& $owner learning replay inspect $native | ConvertFrom-Json).steps | Format-Table app,phase,witness,matches
+```
+
+The additional window is the standard [Windows Find dialog](https://learn.microsoft.com/en-us/windows/win32/dlgbox/find-and-replace-dialog-boxes) in the exercise's own notebook. The notebook starts with eight words. The adapter requests **Find Next** once before Replay previews the setting and once after Replay applies it. Windows sends the active search options to the notebook, which computes the results. The owner checks both counts and the number of changes. Missing or extra searches, repeated toggles and a different filter all fail the check. The two search requests are part of the test. The learned operation is the filter choice.
+
+For a quick dialog check with a supplied gesture, run `tests/replay_apps/Test-Apps.ps1 -Assembly <Studio DLL> -Scratch <new directory> -AllowInput -WindowsFindOnly`. This checks the adapter independently of the lesson archive.
+
 The original completion and the digest of its generated lesson file commit together. Inspection reports `lesson_store_matches` when the original application records and store still agree. Recall also checks package compatibility. Older sessions without that digest, supplied gestures and interrupted sessions cannot seed a recall. The new session cannot train, publish a second entry or teach itself another preference. The original store, installed Studio and operator files stay untouched.
 
 ## Observed results
@@ -94,4 +108,13 @@ After each demonstration, a new process used the saved capsule on three document
 
 An independent comparison found one change per return document and the original lesson revision in each case. The first two documents were new. The last was a repeatability check.
 
-This tests two known operations in two instrumented applications. The limited choice set and generated effects cannot establish performance in an unrelated application or game. See [the acquisition experiment](TRANSFER-ACQUISITION.md) for the separate synthetic comparison and [Oracle's evidence boundary](TRANSFER-ORACLE-BOUNDARY.md) for unresolved field requirements.
+Two new click demonstrations then tested the four-window route on one Windows PC. Both passed the original four applications and six controls. The return sessions used the original lesson revisions with no new samples or registry entries.
+
+| Saved choice | New WPF | Windows Find | New WinForms | WPF check |
+| --- | --- | --- | --- | --- |
+| Whole words only | 72 → 48 | 7 → 4 | 35 → 14 | 45 → 18 |
+| Match case | 72 → 24 | 7 → 3 | 35 → 21 | 45 → 36 |
+
+An independent reader checked the 32 records against the applications. Each native run had exactly two searches and one checkbox change. Earlier attempts exposed a hidden dialog during initialization and an incorrect main-window check on the owned dialog. Neither attempt confirmed a native change.
+
+This tests two known operations in instrumented applications, including a real Windows control. The limited choice set and generated effects cannot establish performance in an unrelated application or game. See [the acquisition experiment](TRANSFER-ACQUISITION.md) for the separate synthetic comparison and [Oracle's evidence boundary](TRANSFER-ORACLE-BOUNDARY.md) for unresolved field requirements.

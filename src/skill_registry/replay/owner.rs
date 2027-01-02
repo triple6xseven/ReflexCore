@@ -30,7 +30,7 @@ const FILES: [&str; 5] = [
     "ReflexCore.Studio.dll",
     "Fonts/catalog.json",
 ];
-const USAGE: &str = "learning replay inspect <study> | recall <kit> <new directory> <original study> --allow-owned-input | qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
+const USAGE: &str = "learning replay inspect <study> | recall <kit> <new directory> <original study> --allow-owned-input [--windows-find] | qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
 const PROFILE: &str = "replay-apps-v1.bin";
 
 pub(super) const KIT_TABLE: &str =
@@ -201,10 +201,9 @@ fn exercise(ledger: &mut Ledger, apps: &Directory, mut actor: Actor) -> Result<(
     let start = Instant::now();
     while let Some(scope) = ledger.next_scope()? {
         let id = scope.id()?;
-        let app = if scope.app == App::Forms {
-            "forms"
-        } else {
-            "wpf"
+        let app = match scope.app {
+            App::Forms | App::WindowsFind => "forms",
+            App::Wpf => "wpf",
         };
         let mode = match scope.phase {
             Phase::Demonstrate => "show",
@@ -213,6 +212,7 @@ fn exercise(ledger: &mut Ledger, apps: &Directory, mut actor: Actor) -> Result<(
             Phase::Retain => "retain",
             Phase::TargetCheck => "challenge",
             Phase::ReopenTarget | Phase::ReopenSource => "recall",
+            Phase::NativeFind => "native",
             Phase::Stale => "stale",
             Phase::Stop => "stop",
             Phase::Revert => "revert",
@@ -295,10 +295,13 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     let [cmd, kit, directory, input, "--allow-owned-input", flags @ ..] = args else {
         return Err(USAGE.into());
     };
-    if flags
-        .iter()
-        .any(|f| !matches!(*f, "--learn" | "--admit-preview" | "--controls"))
-        || flags.iter().collect::<std::collections::HashSet<_>>().len() != flags.len()
+    if flags.iter().any(|f| {
+        !matches!(
+            (*cmd, *f),
+            ("qualify", "--learn" | "--admit-preview" | "--controls")
+                | ("recall", "--windows-find")
+        )
+    }) || flags.iter().collect::<std::collections::HashSet<_>>().len() != flags.len()
         || std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some()
         || std::env::var_os("REFLEXCORE_GUARD_MANIFEST").is_some()
     {
@@ -307,14 +310,17 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     let kit = Kit::open(Path::new(kit))?;
     let compatibility = canonical_digest("reflexcore.replay.compatibility.v1", &kit.compatibility)?;
     let (task, mode, archive) = match *cmd {
-        "recall" if flags.is_empty() => {
+        "recall" => {
             let (rule, bytes) = super::history::for_recall(Path::new(input), &compatibility)?;
-            let mode = if rule.goal == 1 {
-                "--recall-case"
-            } else {
-                "--recall-word"
+            let windows_find = flags.contains(&"--windows-find");
+            let mode = match (rule.goal, windows_find) {
+                (1, false) => "--recall-case",
+                (2, false) => "--recall-word",
+                (1, true) => "--recall-case-windows",
+                (2, true) => "--recall-word-windows",
+                _ => return Err("unknown recall lesson".into()),
             };
-            (Task::Recall(rule), mode, Some(bytes))
+            (Task::Recall { rule, windows_find }, mode, Some(bytes))
         }
         "qualify" => {
             let goal = match *input {

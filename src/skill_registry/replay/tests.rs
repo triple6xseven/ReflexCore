@@ -33,6 +33,7 @@ fn initial() -> State {
         last: 42,
         count: 80,
         matches: 70,
+        searches: None,
         deactivations: None,
     }
 }
@@ -43,6 +44,7 @@ fn prepare(scope: Scope) -> (Scope, Offer, Read) {
         Phase::Adapt => (88, 77),
         Phase::TargetCheck => (72, 45),
         Phase::ReopenTarget => (96, 72),
+        Phase::NativeFind => (8, 7),
         Phase::ReopenSource => (56, 35),
         _ => (80, 70),
     };
@@ -52,7 +54,7 @@ fn prepare(scope: Scope) -> (Scope, Offer, Read) {
         selected: scope.goal,
         options: [1, 2],
     };
-    let before = Read {
+    let mut before = Read {
         scope: offer.scope.clone(),
         environment: "window".into(),
         tick: 10,
@@ -62,6 +64,11 @@ fn prepare(scope: Scope) -> (Scope, Offer, Read) {
             ..initial()
         },
     };
+    if scope.phase == Phase::NativeFind {
+        before.state.first = -1;
+        before.state.last = -1;
+        before.state.searches = Some(1);
+    }
     (scope, offer, before)
 }
 
@@ -73,6 +80,12 @@ fn state_after(choice: &Choice) -> (Reply, Read) {
         Phase::Adapt => (88, 55, 33),
         Phase::TargetCheck => (72, 36, 18),
         Phase::ReopenTarget => (96, 24, 48),
+        Phase::NativeFind => {
+            state.searches = Some(2);
+            state.first = -1;
+            state.last = -1;
+            (8, 3, 4)
+        }
         Phase::ReopenSource => (56, 21, 14),
         _ => (80, 30, 40),
     };
@@ -275,25 +288,31 @@ fn unknown_effect_cannot_be_upgraded_by_a_late_reply_or_reissued() {
 
 #[test]
 fn recalled_lessons_have_a_fresh_route_and_cannot_reinforce_or_readmit_themselves() {
-    for selected in [1, 2] {
+    for (selected, windows_find) in [(1, false), (2, false), (1, true), (2, true)] {
         let start = |kit: &str| {
             Ledger::new(
                 Connection::open_in_memory().unwrap(),
                 "new_session".into(),
                 "new_run".into(),
                 kit.into(),
-                Task::Recall(super::ledger::Capsule::new(
-                    "kit".into(),
-                    "demo".into(),
-                    "source".into(),
-                    selected,
-                    27,
-                )),
+                Task::Recall {
+                    windows_find,
+                    rule: super::ledger::Capsule::new(
+                        "kit".into(),
+                        "demo".into(),
+                        "source".into(),
+                        selected,
+                        27,
+                    ),
+                },
             )
         };
         assert!(start("different_kit").is_err());
         let mut ledger = start("kit").unwrap();
-        for (i, (app, phase)) in super::ledger::RECALL.into_iter().enumerate() {
+        for (i, (app, phase)) in super::ledger::recall_route(windows_find)
+            .into_iter()
+            .enumerate()
+        {
             let scope = ledger.next_scope().unwrap().unwrap();
             assert_eq!(
                 (scope.app, scope.phase, scope.goal, scope.revision),
@@ -304,6 +323,48 @@ fn recalled_lessons_have_a_fresh_route_and_cannot_reinforce_or_readmit_themselve
             let pending = choice(scope);
             ledger.reserve(&pending).unwrap();
             let (reply, post) = state_after(&pending);
+            if phase == Phase::NativeFind {
+                let before = State {
+                    count: 8,
+                    matches: 7,
+                    searches: Some(1),
+                    first: -1,
+                    last: -1,
+                    ..initial()
+                };
+                assert!(before.initial(phase));
+                assert!(!State {
+                    searches: None,
+                    ..before
+                }
+                .initial(phase));
+                for searches in [None, Some(1), Some(3)] {
+                    assert!(!before.confirms(
+                        selected,
+                        phase,
+                        State {
+                            searches,
+                            ..post.state
+                        }
+                    ));
+                }
+                assert!(!before.confirms(
+                    selected,
+                    phase,
+                    State {
+                        matches: 7,
+                        ..post.state
+                    }
+                ));
+                assert!(!before.confirms(
+                    selected,
+                    phase,
+                    State {
+                        case_changes: 2,
+                        ..post.state
+                    }
+                ));
+            }
             let settled = pending.settle(reply, post, false).unwrap();
             assert!(settled.sample(true).unwrap().is_none());
             ledger.finish(settled).unwrap();
@@ -312,8 +373,15 @@ fn recalled_lessons_have_a_fresh_route_and_cannot_reinforce_or_readmit_themselve
         assert!(ledger.seal(Some("extra".into())).is_err());
         ledger.seal(None).unwrap();
         let report = ledger.report().unwrap();
-        assert_eq!(report["verified"], 3);
-        assert_eq!(report["gesture"], "recall");
+        assert_eq!(report["verified"], if windows_find { 4 } else { 3 });
+        assert_eq!(
+            report["gesture"],
+            if windows_find {
+                "recall_windows"
+            } else {
+                "recall"
+            }
+        );
         assert_eq!(report["samples"], 0);
         assert_eq!(report["preview_admitted"], false);
         assert_eq!(report["archive_recorded"], false);

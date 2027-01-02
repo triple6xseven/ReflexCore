@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Replay can check a saved filter in [Windows Find](docs/REPLAY-DECISIONS.md#include-windows-find) inside its test notebook. Two searches measure the effect before and after the change. The original demonstration and its training settings remain unchanged.
+
 - Replay history separates confirmed examples from UI results. Missing or changed training rows cannot count as a verified pair.
 
 - [Reuse a demonstrated search option](docs/REPLAY-DECISIONS.md#use-the-lesson-in-a-new-process) in a fresh Windows exercise. Confirm the named filter once. Replay finds it on three documents without another example or a new training vote.

@@ -28,10 +28,10 @@ internal sealed class FindForms : Form
     {
         if (args.Length < 1 || args.Length > 2 || File.Exists(args[0])) return 2;
         string mode = args.Length == 1 ? "normal" : args[1];
-        if (mode == "try-windows")
+        if (mode == "try-windows" || mode == "native")
         {
             Application.EnableVisualStyles();
-            using (var owner = new WindowsFind(Path.GetFullPath(args[0]))) Application.Run(owner);
+            using (var owner = new WindowsFind(Path.GetFullPath(args[0]), mode == "native")) Application.Run(owner);
             return 0;
         }
         bool interactive = mode.StartsWith("try-", StringComparison.Ordinal);

@@ -14,6 +14,7 @@ param([Parameter(Mandatory)][string]$Scratch,
       [switch]$ManualDirect,
       [switch]$ManualChoices,
       [switch]$ManualWindows,
+      [switch]$WindowsFindOnly,
       [switch]$ChoicesOnly,
       [switch]$ScrollOnly,
       [switch]$Manual)
@@ -42,6 +43,7 @@ if (!$AllowInput) { Write-Output 'Built only. Use -AllowInput on a free interact
 if (![Environment]::UserInteractive) { throw 'An interactive desktop is required.' }
 $session = [IO.Directory]::CreateDirectory("$root/session").FullName
 $mode = if ($ManualWindows) { '--manual-windows' }
+        elseif ($WindowsFindOnly) { '--windows-find' }
         elseif ($ManualChoices) { '--manual-choices' }
         elseif ($ManualDirect) { '--manual-direct' }
         elseif ($ManualPages -or ($Manual -and $PagesOnly)) { '--manual-pages' }
@@ -58,4 +60,5 @@ $rc = $LASTEXITCODE
 if (Test-Path -LiteralPath "$session/checks.log") { Get-Content -LiteralPath "$session/checks.log" }
 if ($rc -ne 0 -or (Get-FileHash -LiteralPath $studio).Hash -cne $studioHash) { throw "Application checks failed ($rc)." }
 if ($mode.StartsWith('--manual')) { Write-Output 'Manual example windows closed. Inspect their outcome records separately.' }
+elseif ($WindowsFindOnly) { Write-Output 'PASS Windows Find with one supplied gesture and two searches.' }
 else { Write-Output 'PASS owned WinForms and WPF windows with supplied gesture samples. No physical input hook tested.' }

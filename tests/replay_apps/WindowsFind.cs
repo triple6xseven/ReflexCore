@@ -22,22 +22,43 @@ internal sealed class WindowsFind : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindText(IntPtr request);
-    const uint Down = 1, WholeWord = 2, MatchCase = 4, FindNext = 8, DialogTerm = 64;
+    const uint Down = 1, WholeWord = 2, MatchCase = 4, FindNext = 8, DialogTerm = 64, EnableHook = 256;
+    // comdlg32 calls the owner's FRHookProc only for this FindText dialog.
+    // Count checkbox notifications separately from the reported search flags.
+    delegate UIntPtr FindProc(IntPtr dialog, uint message, UIntPtr command, IntPtr control);
+    readonly FindProc countChanges;
     readonly uint notification = RegisterWindowMessage("commdlg_FindReplace");
     readonly Label output = new Label { Dock = DockStyle.Fill };
     readonly string path;
     IntPtr request, query;
-    int searches;
+    int searches, caseChanges, wordChanges;
 
-    internal WindowsFind(string path)
+    internal WindowsFind(string path, bool measure)
     {
         this.path = path;
-        Text = "Windows Find · Choose (dialog) FindForms in Replay";
+        if (measure) countChanges = CountChanges;
+        Text = measure ? "Windows Find · Replay search check" : "Windows Find · Choose (dialog) FindForms in Replay";
         ClientSize = new Size(540, 142);
         Font = new Font("Segoe UI", 10);
         Padding = new Padding(12);
         Controls.Add(output);
         output.Text = "Use Find Next in the Windows dialog to count matches.";
+    }
+
+    UIntPtr CountChanges(IntPtr dialog, uint message, UIntPtr command, IntPtr control)
+    {
+        // FINDREPLACE.lpfnHook must return TRUE on WM_INITDIALOG for
+        // Windows to display this modeless dialog and choose initial focus.
+        if (message == 0x110) return new UIntPtr(1);
+        if (message == 0x111 && control != IntPtr.Zero) // WM_COMMAND, BN_CLICKED has high word zero.
+        {
+            switch (command.ToUInt64())
+            {
+                case 0x410: ++wordChanges; break; // dlgs.h chx1
+                case 0x411: ++caseChanges; break; // dlgs.h chx2
+            }
+        }
+        return UIntPtr.Zero; // Let Windows handle the commands.
     }
 
     protected override void OnShown(EventArgs e)
@@ -50,7 +71,9 @@ internal sealed class WindowsFind : Form
         query = Marshal.StringToHGlobalUni("fox".PadRight(79, '\0'));
         request = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Request)));
         Marshal.StructureToPtr(new Request {
-            Size = (uint)Marshal.SizeOf(typeof(Request)), Owner = Handle, Flags = Down,
+            Size = (uint)Marshal.SizeOf(typeof(Request)), Owner = Handle,
+            Flags = countChanges == null ? Down : Down | EnableHook,
+            Hook = countChanges == null ? IntPtr.Zero : Marshal.GetFunctionPointerForDelegate(countChanges),
             Find = query, FindLength = 80
         }, request, false);
         var dialog = FindText(request);
@@ -89,6 +112,15 @@ internal sealed class WindowsFind : Form
         output.Text = string.Join("    ", words) + "\r\n\r\n" + count + " of " + words.Length +
             " matches    ·    Match case " + (match ? "on" : "off") + "    ·    Whole word " + (whole ? "on" : "off") +
             "\r\nUse Find Next to update this count.";
+        if (countChanges != null)
+        {
+            File.WriteAllText(path, string.Format(CultureInfo.InvariantCulture,
+                "{{\"searches\":{0},\"caseOn\":{1},\"wordsOn\":{2},\"matches\":{3},\"count\":{4}," +
+                "\"caseChanges\":{5},\"wordsChanges\":{6},\"first\":-1,\"last\":-1," +
+                "\"hasDuplicate\":0,\"duplicateOn\":0,\"duplicateChanges\":0}}",
+                searches, match ? 1 : 0, whole ? 1 : 0, count, words.Length, caseChanges, wordChanges));
+            return;
+        }
         File.WriteAllText(path, string.Format(CultureInfo.InvariantCulture,
             "{{\"searches\":{0},\"caseOn\":{1},\"wordsOn\":{2},\"matches\":{3}}}",
             searches, match ? 1 : 0, whole ? 1 : 0, count));

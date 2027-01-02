@@ -306,14 +306,13 @@ fn review(db: &Connection, facts: &[Fact]) -> Result<Option<(Value, ledger::Caps
     let admit: i64 = row.get(1)?;
     let compatibility: String = row.get(2)?;
     let digest: String = row.get(4)?;
-    let recall = source == "recall";
-    let route = if recall {
-        ledger::RECALL.to_vec()
-    } else {
-        ledger::route(source == "replay_hook", facts.len() == 12)
+    let recall = matches!(source.as_str(), "recall" | "recall_windows");
+    let route = match source.as_str() {
+        "recall" | "recall_windows" => ledger::recall_route(source == "recall_windows"),
+        "replay_hook" | "supplied" => ledger::route(source == "replay_hook", facts.len() == 12),
+        _ => return Err("invalid Replay route".into()),
     };
-    if !matches!(source.as_str(), "replay_hook" | "supplied" | "recall")
-        || !matches!(admit, 0 | 1)
+    if !matches!(admit, 0 | 1)
         || (admit == 1 && facts.len() != 12)
         || facts.len() != route.len()
         || !matches_record(

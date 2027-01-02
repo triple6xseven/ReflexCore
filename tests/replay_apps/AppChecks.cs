@@ -25,12 +25,15 @@ internal sealed partial class ReplayLab
 {
     internal static int CheckApps(string[] args)
     {
-        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--decision" or "--recall-case" or "--recall-word" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
+        if (args.Length != 3 || args[0] is not ("--allow-owned-apps" or "--decision" or "--recall-case" or "--recall-word" or
+                "--recall-case-windows" or "--recall-word-windows" or "--manual" or "--manual-edges" or "--manual-pages" or "--manual-direct" or
                 "--position" or "--tabs" or "--edges" or "--pairs" or "--correction" or "--extend" or
-                "--choices" or "--manual-choices" or "--manual-windows" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
+                "--choices" or "--manual-choices" or "--manual-windows" or "--windows-find" or "--scroll" or "--pages") || !File.Exists(args[1]) ||
             !Directory.Exists(args[2])) return 2;
         string run = Path.GetFullPath(args[2]);
-        int recall = args[0] switch { "--recall-case" => 1, "--recall-word" => 2, _ => 0 };
+        int recall = args[0] switch { "--recall-case" or "--recall-case-windows" => 1,
+            "--recall-word" or "--recall-word-windows" => 2, _ => 0 };
+        bool windowsFind = args[0] is "--recall-case-windows" or "--recall-word-windows";
         if (recall == 0 ? Directory.EnumerateFileSystemEntries(run).Any() : !RecallFolder(run)) return 2;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         int exit = 1;
@@ -49,8 +52,8 @@ internal sealed partial class ReplayLab
                 else if (args[0] == "--manual-windows") await host.LearnByHand("try-windows");
                 else
                 {
-                    await host.Consent(recall);
-                    if (args[0] == "--decision" || recall != 0) { host.PressApp("apps"); await host.Decisions(recall); }
+                    await host.Consent(recall, windowsFind);
+                    if (args[0] == "--decision" || recall != 0) { host.PressApp("apps"); await host.Decisions(recall, windowsFind); }
                     else if (args[0] == "--position") { host.PressApp("apps"); await host.PositionCases(); }
                     else if (args[0] == "--tabs") await host.TabCases();
                     else if (args[0] == "--edges") { host.PressApp("apps"); await host.TabEdgeCases(); }
@@ -66,6 +69,7 @@ internal sealed partial class ReplayLab
                         await host.ProfileCases();
                     }
                     else if (args[0] == "--scroll") { host.PressApp("apps"); await host.ScrollCases(); }
+                    else if (args[0] == "--windows-find") { host.PressApp("apps"); await host.WindowsFindCase(); }
                     else await host.AppCases();
                 }
                 exit = 0;
@@ -127,7 +131,7 @@ internal sealed partial class ReplayLab
 
     // Let Windows grant focus to the test host through a real button.
     // Background launches must not try to force an unrelated app aside.
-    async Task Consent(int recall)
+    async Task Consent(int recall, bool windowsFind)
     {
         var panel = (Window)Get(desk, "panel");
         var page = (StackPanel)((ScrollViewer)panel.Content).Content;
@@ -137,6 +141,7 @@ internal sealed partial class ReplayLab
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
         box.Children.Add(new TextBlock {
             Text = recall == 0 ? "Windows test · Two temporary search windows will take focus. Use Esc to stop." :
+                windowsFind ? "Apply the saved filter to four samples, including Windows Find. Two searches compare results before and after. No training. Esc stops." :
                 "Apply this saved filter to three generated documents in two test apps. No new demonstration or training. Esc stops.",
             Foreground = System.Windows.Media.Brushes.White, TextWrapping = TextWrapping.Wrap
         });
@@ -190,6 +195,7 @@ internal sealed partial class ReplayLab
     async Task OpenAppFixture(string name, string mode)
     {
         CloseAppFixture();
+        nativeDialog = mode == "native";
         Evidence = Path.Combine(scratch, (decisionScope ?? (++appId).ToString()) + ".json");
         fixture = Process.Start(new ProcessStartInfo(Bin(name), "\"" + Evidence + "\" " + mode)
             { UseShellExecute = false, WorkingDirectory = scratch });
@@ -202,8 +208,12 @@ internal sealed partial class ReplayLab
         await Task.Delay(220);
     }
 
+    bool nativeDialog;
     object AppWindowFor(Process child) => AppWindows.Items.Cast<object>().SingleOrDefault(w =>
-        (int)Property(w, "Pid") == child.Id && (IntPtr)Property(w, "Window") == child.MainWindowHandle);
+        (int)Property(w, "Pid") == child.Id && (nativeDialog ?
+            (string)Method("ReplayTarget", "ClassName", Property(w, "Window")) == "#32770" &&
+            GetWindow((IntPtr)Property(w, "Window"), 4) == child.MainWindowHandle : // GW_OWNER
+            (IntPtr)Property(w, "Window") == child.MainWindowHandle));
 
     async Task Choose(bool forms, string mode = "normal")
     {
@@ -214,7 +224,8 @@ internal sealed partial class ReplayLab
         Require(target != null, "window_missing_" + name);
         AppWindows.SelectedItem = target;
         Note("window_" + name + "_" + mode + "_front_" + Method("ControlWindow", "Foreground", target) +
-            "_current_" + Method("ControlWindow", "Current", target));
+            "_current_" + (nativeDialog ? Method("ReplayTarget", "RefreshChoice", target) != null :
+                (bool)Method("ControlWindow", "Current", target)));
         Require(Caption.Contains("window") || Caption.Contains("action"), "selection");
         var controls = await Task.Run(() => (Array)Method("ReplayAppSurface", "Read", target, CancellationToken.None));
         Note("controls_" + string.Join("_", controls.Cast<object>().Select(c => Get(c, "Action").ToString())));

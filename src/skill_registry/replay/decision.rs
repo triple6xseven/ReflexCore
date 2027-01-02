@@ -43,6 +43,7 @@ pub(super) enum Phase {
     Retain,
     TargetCheck,
     ReopenTarget,
+    NativeFind,
     ReopenSource,
     Stop,
     Stale,
@@ -78,6 +79,7 @@ impl Phase {
 pub(super) enum App {
     Forms,
     Wpf,
+    WindowsFind,
 }
 
 #[derive(Debug, Serialize)]
@@ -135,12 +137,14 @@ pub(super) struct State {
     pub last: i32,
     pub count: u8,
     pub matches: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub searches: Option<u8>,
     #[serde(default, skip_serializing)]
     pub deactivations: Option<u32>,
 }
 
 impl State {
-    // Independent counts for the four generated documents. No transcript or
+    // Independent counts for the generated documents. No transcript or
     // filter text needs to cross the actor boundary.
     fn corpus(phase: Phase) -> (u8, u8, u8, u8) {
         match phase {
@@ -148,6 +152,7 @@ impl State {
             Phase::Retain => (64, 48, 24, 32),
             Phase::TargetCheck => (72, 45, 36, 18),
             Phase::ReopenTarget => (96, 72, 24, 48),
+            Phase::NativeFind => (8, 7, 3, 4),
             Phase::ReopenSource => (56, 35, 21, 14),
             _ => (80, 70, 30, 40),
         }
@@ -164,9 +169,16 @@ impl State {
             && self.duplicate_on == 0
             && self.duplicate_changes == 0
             && self.has_duplicate == 0
-            && 0 <= self.first
-            && self.first <= self.last
-            && self.last < i32::from(count)
+            && if phase == Phase::NativeFind {
+                // No list in the Windows dialog. The owner must have
+                // received one real Find Next request before the choice.
+                self.searches == Some(1) && self.first == -1 && self.last == -1
+            } else {
+                self.searches.is_none()
+                    && 0 <= self.first
+                    && self.first <= self.last
+                    && self.last < i32::from(count)
+            }
     }
     pub fn confirms(self, id: u8, phase: Phase, after: State) -> bool {
         let mut expected = self.changed(id, phase);
@@ -176,6 +188,9 @@ impl State {
     }
 
     fn changed(mut self, id: u8, phase: Phase) -> Self {
+        if phase == Phase::NativeFind {
+            self.searches = Some(2);
+        }
         if phase == Phase::Stale {
             self.has_duplicate = 1;
         } else {

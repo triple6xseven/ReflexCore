@@ -9,6 +9,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 
 internal sealed partial class ReplayLab
@@ -53,7 +54,53 @@ internal sealed partial class ReplayLab
             Directory.EnumerateFileSystemEntries(presets).SequenceEqual(new[] { Path.Combine(presets, "replay-apps-v1.bin") });
     }
 
-    async Task Decisions(int recall)
+    // IDOK on this owned, modeless FindText dialog requests a search.
+    // The host receives its flags via FINDMSGSTRING. Replay never supplies counts.
+    async Task FindNext(object window, int previous)
+    {
+        Require(nativeDialog && !fixture.HasExited && ReferenceEquals(window, AppWindowFor(fixture)) &&
+            ReferenceEquals(window, AppWindows.SelectedItem) && State()["searches"] == previous &&
+            ((Window)Get(desk, "panel")).IsVisible, "find_not_ready");
+        var dialog = (IntPtr)Property(window, "Window");
+        int pid = fixture.Id;
+        var input = InputMark();
+        await Task.Run(() =>
+        {
+            var root = AutomationElement.FromHandle(dialog);
+            var buttons = root.FindAll(TreeScope.Children, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "1")));
+            Require(buttons.Count == 1 && buttons[0].Current.ProcessId == pid && buttons[0].Current.IsEnabled &&
+                !buttons[0].Current.IsOffscreen, "find_button");
+            // The main window receives the search. Its owned dialog receives the input.
+            Require(!fixture.HasExited && fixture.MainWindowHandle != IntPtr.Zero && GetWindow(dialog, 4) == fixture.MainWindowHandle &&
+                Method("ReplayTarget", "RefreshChoice", window) != null &&
+                (bool)Method("ControlWindow", "Foreground", window) && InputMark() == input &&
+                !(bool)StudioType("ControlWindow").GetProperty("Escape", Static).GetValue(null), "find_changed");
+            ((InvokePattern)buttons[0].GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        });
+        await WaitFor(() => State()["searches"] > previous, "find_timeout", 3000);
+        Require(State()["searches"] == previous + 1, "find_repeated");
+    }
+
+    async Task WindowsFindCase()
+    {
+        await Choose(true);
+        await Teach("caseFlag", true, "Match case");
+        await Choose(true, "native");
+        var window = AppWindows.SelectedItem;
+        await FindNext(window, 0);
+        Require(State()["matches"] == 7, "unexpected_find_baseline");
+        await Preview();
+        await Apply(true);
+        await FindNext(window, 1);
+        var result = State();
+        Require(result["matches"] == 3 && result["caseChanges"] == 1 && result["wordsChanges"] == 0,
+            "unexpected_find_result");
+        Note("PASS case_windows_find");
+    }
+
+    async Task Decisions(int recall, bool windowsFind)
     {
         Require(Console.IsInputRedirected && Console.IsOutputRedirected, "missing_owner");
         var picker = (ComboBox)Get(Apps, "appSkills");
@@ -65,20 +112,21 @@ internal sealed partial class ReplayLab
             var fields = await ReceiveDecision();
             if (fields.Length == 1 && fields[0] == "finish") return;
             Require(fields.Length == 5 && DigestId(fields[0]) && seen.Add(fields[0]) &&
-                fields[1] is "forms" or "wpf" && fields[2] is "show" or "teach" or "replay" or "stop" or "stale" or "revert" or "adapt" or "retain" or "challenge" or "recall" &&
+                fields[1] is "forms" or "wpf" && fields[2] is "show" or "teach" or "replay" or "stop" or "stale" or "revert" or "adapt" or "retain" or "challenge" or "recall" or "native" &&
                 (fields[2] == "show" ? step == 0 && fields[3] == "0" : fields[3] is "1" or "2"), "invalid_offer");
             string scope = decisionScope = fields[0], kind = fields[2];
             bool teach = kind is "teach" or "show";
             int goal = fields[3][0] - '0';
-            Require(recall == 0 ? kind != "recall" :
-                goal == recall && step < 3 && fields[1] == (step == 1 ? "forms" : "wpf") &&
-                kind == (step == 2 ? "challenge" : "recall"), "different_recall");
+            int last = windowsFind ? 3 : 2;
+            Require(recall == 0 ? kind is not ("recall" or "native") :
+                goal == recall && step <= last && fields[1] == (step == 0 || step == last ? "wpf" : "forms") &&
+                kind == (step == last ? "challenge" : windowsFind && step == 1 ? "native" : "recall"), "different_recall");
             long revision = long.Parse(fields[4], NumberStyles.None, CultureInfo.InvariantCulture);
             Require(teach == (revision == 0), "invalid_revision");
             string layout = kind switch
             {
                 "stale" => "late-duplicate",
-                "adapt" or "retain" or "challenge" or "revert" or "recall" => kind,
+                "adapt" or "retain" or "challenge" or "revert" or "recall" or "native" => kind,
                 _ => "normal"
             };
             await Choose(fields[1] == "forms", layout);
@@ -92,6 +140,7 @@ internal sealed partial class ReplayLab
             else
             {
                 picker.SelectedItem = picker.Items.Cast<object>().Single(l => (long)Property(l, "Revision") == revision);
+                if (kind == "native") await FindNext(window, 0);
                 await Preview();
                 preview = Get(Apps, "appPreview");
                 var plan = Get(preview, "Plan");
@@ -144,9 +193,10 @@ internal sealed partial class ReplayLab
                 revision = (long)Property(saved, "Revision");
                 outcome = "learned";
             }
-            else if (kind is "replay" or "adapt" or "retain" or "challenge" or "recall")
+            else if (kind is "replay" or "adapt" or "retain" or "challenge" or "recall" or "native")
             {
                 await Apply(true);
+                if (kind == "native") await FindNext(window, 1);
                 outcome = "verified";
             }
             else

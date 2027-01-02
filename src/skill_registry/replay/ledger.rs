@@ -109,11 +109,15 @@ pub(super) fn route(demonstrated: bool, controls: bool) -> Vec<(App, Phase)> {
     route
 }
 
-pub(super) const RECALL: [(App, Phase); 3] = [
-    (App::Wpf, Phase::ReopenTarget),
-    (App::Forms, Phase::ReopenSource),
-    (App::Wpf, Phase::TargetCheck),
-];
+pub(super) fn recall_route(windows_find: bool) -> Vec<(App, Phase)> {
+    let mut route = vec![(App::Wpf, Phase::ReopenTarget)];
+    if windows_find {
+        route.push((App::WindowsFind, Phase::NativeFind));
+    }
+    route.push((App::Forms, Phase::ReopenSource));
+    route.push((App::Wpf, Phase::TargetCheck));
+    route
+}
 
 pub(super) enum Task {
     Qualify {
@@ -122,7 +126,10 @@ pub(super) enum Task {
         admit: bool,
         controls: bool,
     },
-    Recall(Capsule),
+    Recall {
+        rule: Capsule,
+        windows_find: bool,
+    },
 }
 
 pub(super) fn example(
@@ -179,15 +186,19 @@ impl Ledger {
                 if goal == 0 { "replay_hook" } else { "supplied" },
                 None,
             ),
-            Task::Recall(rule)
+            Task::Recall { rule, windows_find }
                 if rule.compatibility == compatibility && (1..=2).contains(&rule.goal) =>
             {
                 (
                     rule.goal,
                     false,
                     false,
-                    RECALL.to_vec(),
-                    "recall",
+                    recall_route(windows_find),
+                    if windows_find {
+                        "recall_windows"
+                    } else {
+                        "recall"
+                    },
                     Some(rule),
                 )
             }
