@@ -20,6 +20,12 @@ At `00c3d1f1`, a fresh kit repeated the two demonstrations, the 12 control cases
 
 In a separate return, Computer Use pressed Esc in Replay after the WPF result changed from 72 to 24 matches. The Windows notebook recorded one checkbox notification, one search and seven matches. No second search or later step was recorded. Replay reported step 1 verified and step 2 unknown. Inspection after exit and the independent checker agreed. The stopped session added no example or lesson. Its process exited with an error as expected. Two earlier attempts to interrupt the previous build with a moving Stop button missed the action window and finished normally. Neither counts as a successful interruption.
 
+### Combining separately taught options
+
+The WinForms exercise supplied two examples of each filter at the top of a list and two at the bottom. On `ae58a319`, Replay offered no pair in a Russian WPF window showing rows 36–47 (zero-based). The count stayed at 70. On `f01b7112`, the same window and examples produced a pair. The application reported 70 → 30 → 10 matches, one change per filter and the same visible rows. Examples at just the top were insufficient on both builds.
+
+The [choice exercise](../tests/replay_apps/README.md#combine-two-familiar-choices) passed 23 checks on `f01b7112`. Separately, 31 Settings checks passed on `ae58a319`, including resuming an untouched option after a stop. These checks use supplied gestures against running Windows applications. They test the suggestion and its effect independently of mouse recording. No model weights changed.
+
 ### One busy record
 
 The Windows Rust test held one source-retention file open without sharing, with one additional eligible lesson and one ineligible study. Six repeated catalog reads on each side of the change used the same synthetic setup and debug profile on a PC with 7.4 GiB usable RAM.
