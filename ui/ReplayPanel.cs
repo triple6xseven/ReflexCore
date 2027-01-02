@@ -328,7 +328,9 @@ public sealed partial class StudioWindow
                 MinWidth = 540, MinHeight = 380, ShowInTaskbar = false,
                 Content = scroll
             };
-            studio.ConfigureScroll(scroll, shell, panel);
+            studio.ConfigureScroll(scroll, shell);
+            var owner = panel;
+            new WindowWheel(owner, () => studio.smooth && studio.DecorativeMotion && owner.IsActive);
             panel.Resources.MergedDictionaries.Add(studio.Resources);
             panel.SetResourceReference(BackgroundProperty, "LivingPanel");
             panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; Stop(); taskPanel = null; ForgetView(); ClearTransfer(true); ForgetFiles(); };

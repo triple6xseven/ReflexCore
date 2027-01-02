@@ -319,8 +319,11 @@ public sealed partial class StudioWindow
             var events = Block("This session");
             events.Children.Add(history);
             Space(content, studio.LivingCard(events), 10);
-            studio.ConfigureScroll(scroll, content);
+            scroll.Content = content;
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             scroll.Margin = new Thickness(0, 10, 0, 0);
+            scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = studio.Resources["LivingScroll"];
             Panel.Children.Add(scroll);
             studio.body.Children.Add(Panel);
             foreach (var label in new[] { screen, target, outcome }) label.TextWrapping = TextWrapping.Wrap;

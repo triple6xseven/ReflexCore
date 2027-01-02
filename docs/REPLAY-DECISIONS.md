@@ -84,6 +84,8 @@ The additional window is the standard [Windows Find dialog](https://learn.micros
 
 For a quick dialog check with a supplied gesture, run `tests/replay_apps/Test-Apps.ps1 -Assembly <Studio DLL> -Scratch <new directory> -AllowInput -WindowsFindOnly`. This checks the adapter independently of the lesson archive.
 
+One Windows run stopped after a single toggle when focus moved to the checkbox. The adapter now shares Studio's focus check. It accepts the selected dialog or a child with the same root window, process and UI thread. The owner window, unrelated windows and missing focus still stop the run. Both filters passed on a fresh dialog after this change. The interrupted run stays unconfirmed.
+
 The original completion and the digest of its generated lesson file commit together. Inspection reports `lesson_store_matches` when the original application records and store still agree. Recall also checks package compatibility. Older sessions without that digest, supplied gestures and interrupted sessions cannot seed a recall. The new session cannot train, publish a second entry or teach itself another preference. The original store, installed Studio and operator files stay untouched.
 
 ### Choose between saved lessons

@@ -134,8 +134,9 @@ public sealed partial class StudioWindow
                 caption.Children.Add(brand);
 
                 var body = new StackPanel { Margin = new Thickness(15, 11, 15, 15) };
-                var scroll = new ScrollViewer();
-                view.studio.ConfigureScroll(scroll, body, this);
+                var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+                scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = view.studio.Resources["LivingScroll"];
                 var outline = new Border { BorderThickness = new Thickness(1), Child = frame };
                 outline.SetResourceReference(Border.BorderBrushProperty, "LivingLine");
                 Content = outline;

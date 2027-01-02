@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -125,6 +126,44 @@ sealed class HostedWheel : IDisposable
     public void Dispose() { ComponentDispatcher.ThreadFilterMessage -= Wheel; active = null; }
 }
 
+// One handler per window, including pages created after startup. Do not retain
+// viewers from previous searches, inspectors or Replay previews.
+sealed class WindowWheel
+{
+    readonly ConditionalWeakTable<ScrollViewer, SmoothWheel> viewers = new();
+    readonly Func<bool> enabled;
+
+    public WindowWheel(Window owner, Func<bool> enabled)
+    {
+        this.enabled = enabled;
+        owner.PreviewMouseWheel += Wheel;
+    }
+
+    internal SmoothWheel For(ScrollViewer view) => viewers.GetValue(view, v => new SmoothWheel(v, enabled));
+
+    void Wheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || e.Delta == 0) return;
+        for (var node = e.OriginalSource as DependencyObject; node != null && node != sender; node = Parent(node))
+        {
+            if (node is ComboBox or ListBox or Slider or System.Windows.Controls.Primitives.TextBoxBase ||
+                node is Sld && Sld.Wheel == 1) return;
+            if (node is not ScrollViewer view) continue;
+            // Templated and item-based viewers use their control's own scroll units.
+            if (view.TemplatedParent != null || view.CanContentScroll) return;
+            if (view.ScrollableHeight <= 0 || view.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled) continue;
+            if (For(view).Move(e.Delta))
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+    }
+
+    static DependencyObject Parent(DependencyObject node) =>
+        node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+}
+
 sealed class SmoothWheel
 {
     readonly ScrollViewer viewer;
@@ -139,7 +178,6 @@ sealed class SmoothWheel
     {
         this.viewer = viewer;
         this.enabled = enabled;
-        viewer.PreviewMouseWheel += Wheel;
         viewer.ScrollChanged += (_, e) =>
         {
             if (e.OriginalSource != viewer || e.VerticalChange == 0) return;
@@ -158,34 +196,21 @@ sealed class SmoothWheel
         active--;
     }
 
-    void Wheel(object sender, MouseWheelEventArgs e)
+    public bool Move(int delta)
     {
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || e.Delta == 0) return;
-        // A nested panel owns the wheel until it reaches its edge. Don't take
-        // input from editable controls, drop-downs, lists or sliders.
-        for (var node = e.OriginalSource as DependencyObject; node != null && node != viewer; node = Parent(node))
-        {
-            if (node is ComboBox or ListBox or Slider or System.Windows.Controls.Primitives.TextBoxBase ||
-                node is Sld && Sld.Wheel == 1) return;
-            if (node is ScrollViewer child && (e.Delta < 0
-                ? child.VerticalOffset < child.ScrollableHeight : child.VerticalOffset > 0)) return;
-        }
-        if (viewer.ScrollableHeight <= 0) return;
-        e.Handled = true;
-        double distance = -e.Delta / 120.0 * 96 * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 2 : 1);
+        double distance = -delta / 120.0 * 96 * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 2 : 1);
         // WPF merges consecutive scroll requests. VerticalOffset still describes
         // the previous layout, so accumulate on the last request until it lands.
         double current = pending ?? viewer.VerticalOffset;
+        if (distance > 0 ? current >= viewer.ScrollableHeight : current <= 0) return false;
         Apply(travel.Move(current, distance, viewer.ScrollableHeight, enabled()));
-        if (!travel.Moving) { Stop(); return; }
-        if (running) return;
+        if (!travel.Moving) { Stop(); return true; }
+        if (running) return true;
         running = true;
         active++;
         Ticker.Add(Step);
+        return true;
     }
-
-    static DependencyObject Parent(DependencyObject node) =>
-        node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
 
     void Apply(double position)
     {

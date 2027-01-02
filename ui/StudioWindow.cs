@@ -89,6 +89,7 @@ public sealed partial class StudioWindow : Window
         InitializeLimitNote();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
+        new WindowWheel(this, () => smooth && DecorativeActive);
         var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory,SwitchLastPage);
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
         pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus(); if(active==LogsPage)RefreshLogs();};
@@ -205,7 +206,6 @@ public sealed partial class StudioWindow : Window
         sidebarLayout.Children.Add(back);
 
         var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
-        new SmoothWheel(railScroll, () => smooth && DecorativeActive);
         railScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=Resources["LivingScroll"];
         var railInlay=living.QuietCurrent();
         railInlay.Height=0;

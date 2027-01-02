@@ -1,4 +1,5 @@
 # Windows PowerShell. A real WPF layout pass, no desktop input, focus or user files.
+# Each frame below advances only the tested wheel by a known time interval.
 [CmdletBinding()]
 param([string]$Assembly = "$PSScriptRoot/../ui/bin/Release/net48/ReflexCore.Studio.dll")
 $ErrorActionPreference = 'Stop'
@@ -36,10 +37,13 @@ try {
     $hostWindow.Show()
     $view.UpdateLayout()
     $animate = $false
-    $handler = $wheel.GetConstructors()[0].Invoke([object[]]@($view, [Func[bool]]{ $animate }))
+    $router = $studio.GetType('ReflexCore.Studio.WindowWheel', $true).GetConstructors()[0].Invoke(
+        [object[]]@($hostWindow, [Func[bool]]{ $animate }))
+    $forView = $router.GetType().GetMethod('For', [Reflection.BindingFlags]'NonPublic,Instance')
     1..8 | ForEach-Object { Send-Notch -120 }
     $view.UpdateLayout()
     $burst = $view.VerticalOffset
+    $handler = $forView.Invoke($router, [object[]]@($view))
     $view.ScrollToVerticalOffset(300)
     $view.UpdateLayout()
     $animate = $true
@@ -81,9 +85,30 @@ try {
         $eventArgs.RoutedEvent = [Windows.Input.Mouse]::PreviewMouseWheelEvent
         $nested.RaiseEvent($eventArgs)
         $view.UpdateLayout()
-        if ($eventArgs.Handled -ne $atEnd -or $view.VerticalOffset -ne (200 + 96 * [int]$atEnd)) {
+        if (!$eventArgs.Handled -or $view.VerticalOffset -ne (200 + 96 * [int]$atEnd) -or
+            (!$atEnd -and $nested.VerticalOffset -ne 96)) {
             throw 'Unexpected nested wheel ownership.'
         }
+    }
+    # A page can add controls after loading. They must retain their native
+    # wheel semantics even when they are nested in a long Studio page.
+    foreach ($control in @([Windows.Controls.TextBox]::new(), [Windows.Controls.Slider]::new(),
+        [Windows.Controls.ListBox]::new(), [Windows.Controls.ComboBox]::new())) {
+        $null = $stack.Children.Add($control)
+        $view.UpdateLayout()
+        $eventArgs = [Windows.Input.MouseWheelEventArgs]::new([Windows.Input.Mouse]::PrimaryDevice, 0, -120)
+        $eventArgs.RoutedEvent = [Windows.Input.Mouse]::PreviewMouseWheelEvent
+        $control.RaiseEvent($eventArgs)
+        $view.UpdateLayout()
+        if ($view.VerticalOffset -ne 296) { throw 'A child control moved its parent.' }
+    }
+    $animate = $true
+    Send-Notch -120
+    $view.UpdateLayout()
+    $hostWindow.Content = $null
+    $view.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.FrameworkElement]::UnloadedEvent))
+    if ((Advance-Wheel) -or $wheel.GetProperty('Busy').GetValue($null)) {
+        throw 'An unloaded page kept its wheel animation.'
     }
     "direct8=$burst smooth1=$onInput,$first,$end frames=$frames reverse=$turn,$opposite smooth8=$fast frames=$fastFrames external=$external"
     if ($burst -ne 768 -or $end -ne 396 -or $first -le 300 -or $frames -gt 12 -or
