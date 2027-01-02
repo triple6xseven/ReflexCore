@@ -39,6 +39,10 @@ The start of each new observation must follow the previous independent read on t
 
 ## Inspect an interrupted exercise
 
+When the exercise loses the reply for a pending step, it closes that decision as unknown and checks the application records once. A report with `interruption` identifies the affected step and the last earlier verified step whose record still matches. For example, a Windows Find checkbox can change before the new search starts. Replay reports the observed change, leaves the result unknown and exits with the original error. It sends nothing else.
+
+The same check runs on explicit inspection, including after a crash. It can describe newer evidence without changing the saved decision. In Studio, **Check result** checks the settings only. It cannot verify the number of search matches.
+
 After the exercise has exited, use the same developer build and the original study directory.
 
 ```powershell
@@ -91,7 +95,9 @@ Use Node.js 24 on a trusted local study from the current exercise. The optional 
 node .\tests\replay_apps\check-replay.mjs "$library\study" $out
 ```
 
-The checker opens SQLite read-only and recomputes the receipt, candidate, witness and capsule IDs independently of Rust. It compares the ordered application counters, the matching return session and any opted-in numeric examples. It rejects a return session for the other setting. It does not authenticate the author, replay inputs, check NTFS file identity or grant admission. Use `learning replay inspect` on the original files for the identity check.
+The checker opens SQLite read-only and recomputes the receipt, candidate, witness and capsule IDs independently of Rust. It checks both offered feature vectors for opted-in examples, the ordered application counters and the matching return session. It rejects a return session for the other setting. It does not authenticate the author, replay inputs, check NTFS file identity or grant admission. Use `learning replay inspect` on the original files for the identity check.
+
+To check the specific interruption between a filter notification and the second Windows search, append `--stopped-find` after the return directory. This requires one completed WPF step, one unknown Windows Find step, the original seven matches, one notification, no following steps, no completion and no samples. It rejects a completed return. The default check still requires the complete route.
 
 ## Use the lesson in a new process
 

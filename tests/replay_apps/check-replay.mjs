@@ -1,5 +1,5 @@
-// Independent, read-only check of a completed owned exercise. Run on a
-// trusted local study and its optional return session. No UI or network.
+// Independent, read-only check of a trusted local study and its optional
+// return session. An interrupted return requires an explicit expectation.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ function digest(kind, body) {
     return hash.digest('hex');
 }
 
-function check(path, original) {
+function check(path, original, stoppedFind = false) {
     const db = new DatabaseSync(join(path, 'experience.sqlite3'), { readOnly: true });
     const all = sql => db.prepare(sql).all();
     const single = table => {
@@ -30,7 +30,6 @@ function check(path, original) {
         assert.equal(all('PRAGMA foreign_key_check').length, 0);
         const policy = single('run_policy');
         const capsule = single('capsules');
-        const proof = single('completion');
         const kit = single('compatibility');
         const rule = JSON.parse(capsule.content);
         const steps = all('SELECT * FROM decisions ORDER BY generation');
@@ -40,11 +39,17 @@ function check(path, original) {
         assert.equal(JSON.parse(kit.record).evidence, 'scoped_candidates_v1');
         assert.equal(capsule.digest, digest('capsule', capsule.content));
         assert.equal(rule.compatibility, kit.digest);
-        assert.equal(proof.session, policy.session);
-        assert.equal(proof.capsule, capsule.digest);
-        assert.equal(proof.target, steps[original ? 0 : 3].effect);
-        assert.equal(proof.retention, steps.at(-2).effect);
-        assert.equal(proof.final_effect, steps.at(-1).effect);
+        if (stoppedFind) {
+            assert.ok(original && policy.source === 'recall_windows');
+            assert.equal(all('SELECT * FROM completion').length, 0);
+        } else {
+            const proof = single('completion');
+            assert.equal(proof.session, policy.session);
+            assert.equal(proof.capsule, capsule.digest);
+            assert.equal(proof.target, steps[original ? 0 : 3].effect);
+            assert.equal(proof.retention, steps.at(-2).effect);
+            assert.equal(proof.final_effect, steps.at(-1).effect);
+        }
         assert.equal(all('SELECT * FROM preview_registry').length, original ? 0 : 1);
         assert.equal(policy.admit_preview, original ? 0 : 1);
         assert.ok([0, 1].includes(policy.collect_samples));
@@ -72,13 +77,12 @@ function check(path, original) {
         const apps = original ? ['Wpf', ...(native ? ['WindowsFind'] : []), 'Forms', 'Wpf']
             : ['Forms', 'Forms', 'Forms', 'Wpf', 'Forms', 'Forms', 'Forms', 'Wpf', 'Wpf', 'Wpf', 'Forms', 'Wpf'];
         const outcomes = { Demonstrate: 'learned', Teach: 'learned', Stop: 'interrupted', Stale: 'stale', Revert: 'conflict' };
-        assert.equal(steps.length, route.length);
+        assert.equal(steps.length, stoppedFind ? 2 : route.length);
         const seen = new Set();
         const results = [];
         let last = -1;
         for (const [i, row] of steps.entries()) {
             const b = JSON.parse(row.before_json);
-            const a = JSON.parse(row.after_json);
             const s = b.scope;
             const key = digest('scope', JSON.stringify(s));
             assert.equal(row.generation, i + 1);
@@ -86,42 +90,59 @@ function check(path, original) {
             assert.equal(s.phase, route[i]);
             assert.equal(s.app, apps[i]);
             assert.equal(s.capsule, original || i >= 3 ? capsule.digest : null);
-            assert.equal(row.disposition, outcomes[s.phase] ?? 'verified');
             assert.equal(s.run, policy.run);
             assert.equal(s.session, policy.session);
             assert.equal(s.compatibility, kit.digest);
-            assert.deepEqual(s, a.scope);
             assert.equal(b.offer.scope, key);
             assert.equal(b.before.scope, key);
-            assert.equal(a.after.scope, key);
-            assert.equal(b.before.environment, a.after.environment);
-            assert.ok(last < b.before.tick && b.before.tick <= b.issued && b.issued < a.after.tick);
-            assert.ok(b.issued - b.before.tick < 1_500_000 && a.after.tick - b.issued <= 30_000_000);
-            last = a.after.tick;
+            assert.ok(last < b.before.tick && b.before.tick <= b.issued);
+            assert.ok(b.issued - b.before.tick < 1_500_000);
             assert.equal(row.selection, digest('selection', row.before_json));
-            assert.equal(a.selection, row.selection);
-            assert.equal(row.effect, digest('effect', row.after_json));
-            assert.equal(a.disposition, row.disposition);
             const observation = digest('read', JSON.stringify(b.before));
-            const witness = digest('read', JSON.stringify(a.after));
             assert.deepEqual(b.offer.options, [1, 2]);
             const ids = b.offer.options.map(id => digest('option', JSON.stringify([observation, id])));
-            for (const id of [key, observation, witness, ...ids]) {
+            for (const id of [key, observation, ...ids]) {
                 assert.ok(!seen.has(id));
                 seen.add(id);
             }
             const goal = s.phase === 'Teach' ? 3 - rule.goal : rule.goal;
-            assert.equal(a.selected, goal);
             assert.equal(s.goal, s.phase === 'Demonstrate' ? 0 : goal);
             assert.equal(b.offer.selected, s.goal);
             assert.equal(s.revision, row.disposition === 'learned' ? 0 : rule.revision);
             assert.equal(b.offer.revision, s.revision);
-            assert.equal(a.revision === rule.revision, s.phase !== 'Teach');
             const selected = b.offer.selected === 0 ? null : ids[goal - 1];
             const candidates = { observation, ids, selected };
             assert.deepEqual(b.candidates, candidates);
-            assert.deepEqual(a.provenance, { run: s.run, session: s.session, generation: i + 1, candidates, witness });
             const counts = JSON.parse(readFileSync(join(path, 'apps', key + '.json'), 'utf8').replace(/^\uFEFF/, ''));
+            if (stoppedFind && i === 1) {
+                assert.equal(row.disposition, 'unknown');
+                assert.equal(row.effect, null);
+                assert.equal(row.after_json, null);
+                assert.equal(s.collect, false);
+                assert.equal(b.observation, null);
+                const initial = { searches: 1, caseOn: 0, wordsOn: 0, matches: 7, count: 8,
+                    caseChanges: 0, wordsChanges: 0, first: -1, last: -1,
+                    hasDuplicate: 0, duplicateOn: 0, duplicateChanges: 0 };
+                assert.deepEqual(b.before.state, initial);
+                assert.deepEqual(counts, { ...initial, caseChanges: Number(goal === 1), wordsChanges: Number(goal === 2) });
+                continue;
+            }
+            const a = JSON.parse(row.after_json);
+            assert.equal(row.disposition, outcomes[s.phase] ?? 'verified');
+            assert.deepEqual(s, a.scope);
+            assert.equal(a.after.scope, key);
+            assert.equal(b.before.environment, a.after.environment);
+            assert.ok(b.issued < a.after.tick && a.after.tick - b.issued <= 30_000_000);
+            last = a.after.tick;
+            assert.equal(a.selection, row.selection);
+            assert.equal(row.effect, digest('effect', row.after_json));
+            assert.equal(a.disposition, row.disposition);
+            assert.equal(a.selected, goal);
+            assert.equal(a.revision === rule.revision, s.phase !== 'Teach');
+            const witness = digest('read', JSON.stringify(a.after));
+            assert.ok(!seen.has(witness));
+            seen.add(witness);
+            assert.deepEqual(a.provenance, { run: s.run, session: s.session, generation: i + 1, candidates, witness });
             for (const [field, value] of Object.entries(a.after.state)) {
                 if (field !== 'deactivations') assert.equal(counts[field], value);
             }
@@ -160,7 +181,12 @@ function check(path, original) {
                 const fresh = 1 - Math.fround((b.issued - b.before.tick) / 1_500_000);
                 const features = [1, 0, 0, Math.fround(fresh), 0.5, 0.5, 1, 0];
                 assert.deepEqual(sample.features.map(Math.fround), features);
-                assert.deepEqual(b.observation.candidates[goal - 1].features.map(Math.fround), features);
+                assert.equal(b.observation.candidates.length, 2);
+                for (const [index, option] of b.observation.candidates.entries()) {
+                    assert.equal(option.id, index + 1);
+                    assert.equal(option.legal, true);
+                    assert.deepEqual(option.features.map(Math.fround), [...features.slice(0, -1), Number(option.id !== goal)]);
+                }
                 const metrics = [(start.matches - counts.matches) / start.matches,
                     Math.fround(a.after.tick - b.issued) / 30_000_000, 0.5, 0].map(Math.fround);
                 assert.deepEqual(sample.metrics.map(Math.fround), metrics);
@@ -172,17 +198,21 @@ function check(path, original) {
         }
         const exact = rule.goal === 1;
         const final = ['TargetCheck', 45, exact ? 36 : 18];
-        assert.deepEqual(results, original
+        const expected = original
             ? [['ReopenTarget', 72, exact ? 24 : 48], ...(native ? [['NativeFind', 7, exact ? 3 : 4]] : []),
                 ['ReopenSource', 35, exact ? 21 : 14], final]
-            : [['Source', 70, exact ? 30 : 40], ['Adapt', 77, exact ? 55 : 33], ['Retain', 48, exact ? 24 : 32], final]);
-        console.log(JSON.stringify({ records: steps.length, samples: examples.length, results }));
+            : [['Source', 70, exact ? 30 : 40], ['Adapt', 77, exact ? 55 : 33], ['Retain', 48, exact ? 24 : 32], final];
+        assert.deepEqual(results, stoppedFind ? expected.slice(0, 1) : expected);
+        console.log(JSON.stringify({ records: steps.length, samples: examples.length, results,
+            interruption: stoppedFind ? 'toggle_without_search' : undefined }));
         return { session: policy.session, run: policy.run, id: capsule.digest };
     } finally {
         db.close();
     }
 }
 
-assert.ok([3, 4].includes(process.argv.length), 'Use check-replay.mjs <study> [return-study]');
+const stoppedFind = process.argv[4] === '--stopped-find';
+assert.ok(stoppedFind ? process.argv.length === 5 : [3, 4].includes(process.argv.length),
+    'Use check-replay.mjs <study> [return-study [--stopped-find]]');
 const original = check(process.argv[2]);
-if (process.argv[3]) check(process.argv[3], original);
+if (process.argv[3]) check(process.argv[3], original, stoppedFind);

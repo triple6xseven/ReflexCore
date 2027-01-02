@@ -9,7 +9,7 @@
       "statement": "For an owned search lesson, require the demonstrated revision, a scoped offer before dispatch, independent application counters, source retention and the final target check. A saved capsule grants no input authority.",
       "rationale": "Two Windows demonstrations produced four opted-in examples but one selected input pattern after excluding clock age. Distinguish deterministic reuse from prediction. After Stop, never resend an attempted action based on a later screen.",
       "reference": "docs/REPLAY-DECISIONS.md",
-      "commit": "e7965a3d97f4eabc7e79524ea8f6729e155671d8",
+      "commit": "00c3d1f1081e9bc863af03c5c00b218050a7eaf4",
       "dependencies": [
         "src/skill_registry/replay/registry.rs",
         "src/skill_registry/replay/decision.rs",

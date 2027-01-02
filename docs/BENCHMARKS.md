@@ -14,6 +14,12 @@ On one Windows PC at `e7965a3d`, a test operator using Computer Use demonstrated
 
 The [independent checker](../tests/replay_apps/check-replay.mjs) recomputed 32 records and rejected a return session paired with the other lesson. The last target repeats an earlier check. These counts establish deterministic reuse in this exercise. They do not measure prediction quality or success on arbitrary software. See the [procedure and negative attempts](REPLAY-DECISIONS.md).
 
+### Stop between two Windows searches
+
+At `00c3d1f1`, a fresh kit repeated the two demonstrations, the 12 control cases and both four-document returns. All eight original and eight return effects matched the application records. The registry still had two lessons and four examples after the returns. The new kit required its own demonstrations.
+
+In a separate return, Computer Use pressed Esc in Replay after the WPF result changed from 72 to 24 matches. The Windows notebook recorded one checkbox notification, one search and seven matches. No second search or later step was recorded. Replay reported step 1 verified and step 2 unknown. Inspection after exit and the independent checker agreed. The stopped session added no example or lesson. Its process exited with an error as expected. Two earlier attempts to interrupt the previous build with a moving Stop button missed the action window and finished normally. Neither counts as a successful interruption.
+
 ### One busy record
 
 The Windows Rust test held one source-retention file open without sharing, with one additional eligible lesson and one ineligible study. Six repeated catalog reads on each side of the change used the same synthetic setup and debug profile on a PC with 7.4 GiB usable RAM.
