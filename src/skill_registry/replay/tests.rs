@@ -562,6 +562,7 @@ fn recorded_in(mut root: Scratch, demonstration: Option<u8>) -> (Scratch, String
 fn registry_resolves_an_intent_only_from_retained_operator_lessons() {
     use super::registry::{next_path, Registry};
     use std::fs;
+    use std::os::windows::fs::OpenOptionsExt;
 
     let library = Scratch::new();
     let teach = |intent| {
@@ -582,6 +583,19 @@ fn registry_resolves_an_intent_only_from_retained_operator_lessons() {
     assert_eq!(registry().select(1, None).unwrap().0.id().unwrap(), case);
     assert_eq!(registry().select(2, None).unwrap().0.id().unwrap(), word);
     assert!(registry().select(2, Some(&case)).is_err());
+    // A teaching exercise may still have one record open. Only that
+    // lesson is unavailable. Reading the catalog never completes it.
+    let busy = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&a.1[10])
+        .unwrap();
+    let unavailable = registry().catalog().unwrap();
+    assert_eq!(unavailable["withheld"], 2);
+    assert_eq!(unavailable["lessons"].as_array().unwrap().len(), 1);
+    assert_eq!(unavailable["lessons"][0]["id"], word);
+    drop(busy);
+    assert_eq!(registry().select(1, None).unwrap().0.id().unwrap(), case);
     assert!(Registry::read(&library.0, "other")
         .unwrap()
         .select(2, None)

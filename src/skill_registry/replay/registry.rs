@@ -43,8 +43,13 @@ impl Registry {
         let mut lessons = Vec::new();
         let mut withheld = 0;
         for path in slots(&root.path) {
-            if !path.try_exists()? {
-                continue;
+            match path.try_exists() {
+                Ok(false) => continue,
+                Err(_) => {
+                    withheld += 1;
+                    continue;
+                }
+                Ok(true) => {}
             }
             match history::retained(&path, compatibility) {
                 Ok(lesson) => lessons.push(lesson),

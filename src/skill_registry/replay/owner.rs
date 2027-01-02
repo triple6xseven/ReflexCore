@@ -191,7 +191,7 @@ fn tick(start: Instant) -> u64 {
 pub(super) fn observe(apps: &Directory, scope: &str, start: Instant) -> Result<Read> {
     let path = apps.path.join(format!("{scope}.json"));
     let until = Instant::now() + Duration::from_millis(400);
-    let mut file = loop {
+    let file = loop {
         match local_files::open_for_readback(&path) {
             Ok(f) => break f,
             Err(e) if e.raw_os_error() == Some(32) && Instant::now() < until => {
@@ -200,6 +200,17 @@ pub(super) fn observe(apps: &Directory, scope: &str, start: Instant) -> Result<R
             Err(e) => return Err(e.into()),
         }
     };
+    decode(file, scope, start)
+}
+
+// A closed study has no producer to wait for. A busy witness withholds
+// this admission now. A later explicit lookup will check it again.
+pub(super) fn read_saved(apps: &Directory, scope: &str) -> Result<Read> {
+    let path = apps.path.join(format!("{scope}.json"));
+    decode(local_files::open_for_readback(&path)?, scope, Instant::now())
+}
+
+fn decode(mut file: File, scope: &str, start: Instant) -> Result<Read> {
     if !local_files::ordinary_single_link(&file)? || file.metadata()?.len() > 1024 {
         return Err("invalid search truth channel".into());
     }

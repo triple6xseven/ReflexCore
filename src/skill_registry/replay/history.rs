@@ -12,11 +12,7 @@ use crate::{
 };
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
-use std::{
-    io::Read,
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{io::Read, path::Path, time::Duration};
 
 fn schema(db: &Connection) -> rusqlite::Result<Vec<String>> {
     let mut statement =
@@ -264,7 +260,7 @@ fn snapshot(
                 let initial = reading.state;
                 let goal = context.goal;
                 interrupted = Some(
-                    match apps.and_then(|a| owner::observe(a, id, Instant::now()).ok()) {
+                    match apps.and_then(|a| owner::read_saved(a, id).ok()) {
                         Some(actual) if actual.environment == before["before"]["environment"] => {
                             after_stop(phase, goal, initial, actual.state)
                         }
@@ -326,7 +322,7 @@ fn snapshot(
                     effect,
                     capsule: context.capsule,
                 });
-                match apps.and_then(|a| owner::observe(a, id, Instant::now()).ok()) {
+                match apps.and_then(|a| owner::read_saved(a, id).ok()) {
                     None => {
                         changed += 1;
                         "unavailable"
