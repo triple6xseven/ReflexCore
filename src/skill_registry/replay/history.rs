@@ -29,13 +29,13 @@ struct History {
     report: Value,
     archive: Option<(ledger::Capsule, Vec<u8>)>,
     bound: usize,
-    confirmed_examples: usize,
+    experience: experience::Report,
 }
 
 pub(super) struct Retained {
     pub rule: ledger::Capsule,
     pub profile: Vec<u8>,
-    pub confirmed_examples: usize,
+    pub experience: experience::Report,
 }
 
 pub(super) fn retained(path: &Path, compatibility: &str) -> Result<Retained> {
@@ -49,7 +49,7 @@ pub(super) fn retained(path: &Path, compatibility: &str) -> Result<Retained> {
     Ok(Retained {
         rule,
         profile,
-        confirmed_examples: study.confirmed_examples,
+        experience: study.experience,
     })
 }
 
@@ -259,14 +259,12 @@ fn snapshot(
                 unresolved += 1;
                 let initial = reading.state;
                 let goal = context.goal;
-                interrupted = Some(
-                    match apps.and_then(|a| owner::read_saved(a, id).ok()) {
-                        Some(actual) if actual.environment == before["before"]["environment"] => {
-                            after_stop(phase, goal, initial, actual.state)
-                        }
-                        _ => "unavailable",
-                    },
-                );
+                interrupted = Some(match apps.and_then(|a| owner::read_saved(a, id).ok()) {
+                    Some(actual) if actual.environment == before["before"]["environment"] => {
+                        after_stop(phase, goal, initial, actual.state)
+                    }
+                    _ => "unavailable",
+                });
                 "unconfirmed"
             }
             (Some(effect), Some(body))
@@ -389,7 +387,6 @@ fn snapshot(
     let experience = audit.report(sealed, changed, unresolved);
     Ok(History {
         bound,
-        confirmed_examples: experience.confirmed_examples,
         report: json!({
             "schema":"reflexcore.replay.history.v1", "steps":steps, "completion_recorded":sealed,
             "reviewed_preview":preview, "lesson_store_matches":archive.is_some(),
@@ -398,6 +395,7 @@ fn snapshot(
             "verified_bindings":bound,
             "dispatch_authority":false,"model_updated":false
         }),
+        experience,
         archive,
     })
 }

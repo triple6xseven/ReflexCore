@@ -10,13 +10,24 @@ use serde_json::Value;
 
 #[derive(serde::Serialize)]
 pub(super) struct Report {
-    status: &'static str,
+    pub status: &'static str,
     opted_in: bool,
     pub confirmed_examples: usize,
     model_updated: bool,
+    #[serde(skip)]
+    identity: (String, String),
+}
+
+impl Report {
+    // Two studies that share either identity cannot be counted as two
+    // independent demonstrations. Keep the IDs out of the public summary.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.identity.0 == other.identity.0 || self.identity.1 == other.identity.1
+    }
 }
 
 pub(super) struct Audit {
+    identity: (String, String),
     opted_in: bool,
     rows: Vec<(String, String)>,
     matched: usize,
@@ -25,12 +36,20 @@ pub(super) struct Audit {
 
 impl Audit {
     pub fn new(db: &Connection) -> Result<Self> {
-        let enabled: i64 = db.query_row("SELECT collect_samples FROM run_policy", [], |row| {
-            row.get(0)
-        })?;
+        let (enabled, identity) = db.query_row(
+            "SELECT collect_samples, session, run FROM run_policy",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    (r.get::<_, String>(1)?, r.get::<_, String>(2)?),
+                ))
+            },
+        )?;
         let mut query = db.prepare("SELECT effect,sample_json FROM examples LIMIT 3")?;
         let mut rows = Vec::new();
-        let mut conflict = !matches!(enabled, 0 | 1);
+        let mut conflict =
+            !matches!(enabled, 0 | 1) || identity.0.is_empty() || identity.1.is_empty();
         for row in query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             match row {
                 Ok(pair) => rows.push(pair),
@@ -38,6 +57,7 @@ impl Audit {
             }
         }
         Ok(Self {
+            identity,
             opted_in: enabled == 1,
             rows,
             matched: 0,
@@ -83,6 +103,7 @@ impl Audit {
             "matched"
         };
         Report {
+            identity: self.identity,
             status: state,
             opted_in: self.opted_in,
             confirmed_examples: if state == "matched" { self.matched } else { 0 },

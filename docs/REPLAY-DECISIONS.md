@@ -62,7 +62,7 @@ New sessions bind each candidate to the original observation before the UI actor
 
 ## Pick a retained lesson by task
 
-The owned Windows build can keep several demonstrations beside one kit. Use a short, fresh local directory. Build once. This example starts with recording off.
+The owned Windows build can keep several demonstrations beside one kit. Use a short, fresh local directory. Build once. This example records the lesson with numeric sample collection off.
 
 ```powershell
 $owner = '.\target\debug\reflexcore.exe'
@@ -80,6 +80,10 @@ In the teaching window select **Run app checks**, wait for **Ready**, then click
 The scoped Skill Registry checks at most 24 fixed slots (`study`, then `lesson-01` through `lesson-23`). It has no separate mutable index. Every lookup requires the current package, the operator demonstration, four independently verified decisions, six negative controls, the encrypted Apps store and a complete receipt. Missing source retention hides that entry. Multiple eligible demonstrations of one setting require `--expect-capsule <id>` after the other flags. A failed or interrupted attempt keeps its directory. No command installs a skill, grants input access to the default runtime or scans other folders.
 
 ### Check a retained demonstration independently
+
+The registry reports experience separately for each lesson. `off` means collection was disabled. `conflict` withholds an altered or missing sample pair without erasing independently verified UI effects. Two retained lessons with a shared run or session ID both report `reused_identity` and contribute zero examples. A busy application file temporarily withholds its lesson. Read the registry again once that file is available.
+
+The total counts examples from retained, independently matched pairs. `distinct_chosen_inputs_excluding_age` compares the selected features with the same observation age. Both filters currently produce one such input. Even a large collection of these examples could not teach a model to distinguish the filters from these features alone. The transfer uses the demonstrated intent and the new UI preview. There is no model update.
 
 Use Node.js 24 on a trusted local study from the current exercise. The optional second argument is a return session for **that exact lesson**. For an example using the first library slot, run
 

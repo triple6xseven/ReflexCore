@@ -1,7 +1,7 @@
 //! A registry view, not a second authority for execution. Each entry must
 //! still have its source evidence at lookup. Never search operator folders
 //! or select a different demonstration merely because it was recorded later.
-use super::{history, ledger::Capsule};
+use super::{decision, history, ledger::Capsule};
 use crate::{local_files::Directory, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -61,18 +61,41 @@ impl Registry {
 
     pub fn catalog(&self) -> Result<Value> {
         let mut entries = Vec::new();
-        for entry in &self.lessons {
+        let mut contexts = Vec::new();
+        let mut examples = 0;
+        for (i, entry) in self.lessons.iter().enumerate() {
             let rule = &entry.rule;
+            let audit = &entry.experience;
+            let reused = self
+                .lessons
+                .iter()
+                .enumerate()
+                .any(|(j, other)| i != j && audit.overlaps(&other.experience));
+            let count = if reused { 0 } else { audit.confirmed_examples };
+            if count > 0 {
+                // Audit has checked both selected feature vectors against
+                // this function. Do not mistake clock jitter for new inputs.
+                let context = decision::features(0, rule.goal, rule.goal);
+                if !contexts.contains(&context) {
+                    contexts.push(context);
+                }
+                examples += count;
+            }
             entries.push(json!({
                 "id":rule.id()?, "goal":history::goal_name(rule.goal),
                 "revision":rule.revision,"status":"retained",
                 "requires_selection":self.lessons.iter().filter(|l| l.rule.goal == rule.goal).count()>1,
-                "confirmed_examples":entry.confirmed_examples,
+                "experience":if reused { "reused_identity" } else { audit.status },
+                "confirmed_examples":count,
             }));
         }
         Ok(json!({
             "schema":"reflexcore.registry.replay.retained.v1",
             "scope":"owned_windows", "lessons":entries, "withheld":self.withheld,
+            "experience":{
+                "confirmed_examples":examples,
+                "distinct_chosen_inputs_excluding_age":contexts.len(),
+            },
             "execution_authority":false,"model_updated":false
         }))
     }

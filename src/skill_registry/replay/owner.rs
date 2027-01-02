@@ -207,7 +207,11 @@ pub(super) fn observe(apps: &Directory, scope: &str, start: Instant) -> Result<R
 // this admission now. A later explicit lookup will check it again.
 pub(super) fn read_saved(apps: &Directory, scope: &str) -> Result<Read> {
     let path = apps.path.join(format!("{scope}.json"));
-    decode(local_files::open_for_readback(&path)?, scope, Instant::now())
+    decode(
+        local_files::open_for_readback(&path)?,
+        scope,
+        Instant::now(),
+    )
 }
 
 fn decode(mut file: File, scope: &str, start: Instant) -> Result<Read> {

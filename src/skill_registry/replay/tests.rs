@@ -488,10 +488,14 @@ impl Drop for Scratch {
 }
 
 fn recorded_study(demonstration: Option<u8>) -> (Scratch, String, String) {
-    recorded_in(Scratch::new(), demonstration)
+    recorded_in(Scratch::new(), demonstration, ("session", "run"))
 }
 
-fn recorded_in(mut root: Scratch, demonstration: Option<u8>) -> (Scratch, String, String) {
+fn recorded_in(
+    mut root: Scratch,
+    demonstration: Option<u8>,
+    identity: (&str, &str),
+) -> (Scratch, String, String) {
     use super::owner;
     use crate::{local_files::Directory, skill_transfer::canonical_digest};
     use std::{fs, time::Instant};
@@ -510,8 +514,8 @@ fn recorded_in(mut root: Scratch, demonstration: Option<u8>) -> (Scratch, String
     .unwrap();
     let mut ledger = Ledger::new(
         db,
-        "session".into(),
-        "run".into(),
+        identity.0.into(),
+        identity.1.into(),
         kit.clone(),
         Task::Qualify {
             goal: if demonstration.is_some() { 0 } else { 2 },
@@ -565,19 +569,25 @@ fn registry_resolves_an_intent_only_from_retained_operator_lessons() {
     use std::os::windows::fs::OpenOptionsExt;
 
     let library = Scratch::new();
-    let teach = |intent| {
+    let teach = |intent, identity| {
         let path = next_path(&library.0).unwrap();
         fs::create_dir(&path).unwrap();
-        recorded_in(Scratch(path, vec![]), intent)
+        recorded_in(Scratch(path, vec![]), intent, identity)
     };
-    let (a, kit, case) = teach(Some(1));
-    let (b, _, word) = teach(Some(2));
-    let (_supplied, _, _) = teach(None);
+    let (a, kit, case) = teach(Some(1), ("session-a", "run-a"));
+    let (b, _, word) = teach(Some(2), ("session-b", "run-b"));
+    let (_supplied, _, _) = teach(None, ("session-c", "run-c"));
     let registry = || Registry::read(&library.0, &kit).unwrap();
     let list = registry().catalog().unwrap();
     assert_eq!(list["lessons"].as_array().unwrap().len(), 2);
     assert_eq!(list["withheld"], 1);
     assert_eq!(list["lessons"][0]["confirmed_examples"], 2);
+    assert_eq!(list["experience"]["confirmed_examples"], 4);
+    assert_eq!(
+        list["experience"]["distinct_chosen_inputs_excluding_age"],
+        1
+    );
+    assert!(!list.to_string().contains("session-a"));
     assert_eq!(list["execution_authority"], false);
     assert!(!list.to_string().contains(library.0.to_str().unwrap()));
     assert_eq!(registry().select(1, None).unwrap().0.id().unwrap(), case);
@@ -594,6 +604,7 @@ fn registry_resolves_an_intent_only_from_retained_operator_lessons() {
     assert_eq!(unavailable["withheld"], 2);
     assert_eq!(unavailable["lessons"].as_array().unwrap().len(), 1);
     assert_eq!(unavailable["lessons"][0]["id"], word);
+    assert_eq!(unavailable["experience"]["confirmed_examples"], 2);
     drop(busy);
     assert_eq!(registry().select(1, None).unwrap().0.id().unwrap(), case);
     assert!(Registry::read(&library.0, "other")
@@ -601,7 +612,20 @@ fn registry_resolves_an_intent_only_from_retained_operator_lessons() {
         .select(2, None)
         .is_err());
 
-    let (_another, _, second) = teach(Some(1));
+    // Neither the old nor the new lesson gets extra experience credit on
+    // a collision, even across different filters and capsule IDs.
+    let (another, _, second) = teach(Some(1), ("session-a", "run-b"));
+    let collision = registry().catalog().unwrap();
+    assert_eq!(collision["experience"]["confirmed_examples"], 0);
+    assert_eq!(
+        collision["experience"]["distinct_chosen_inputs_excluding_age"],
+        0
+    );
+    assert!(collision["lessons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|l| l["experience"] == "reused_identity" && l["confirmed_examples"] == 0));
     assert!(registry().select(1, None).is_err());
     assert_eq!(
         registry().catalog().unwrap()["lessons"][0]["requires_selection"],
@@ -618,6 +642,18 @@ fn registry_resolves_an_intent_only_from_retained_operator_lessons() {
     assert_eq!(registry().select(1, None).unwrap().0.id().unwrap(), second);
     fs::write(b.0.join("apps/presets/replay-apps-v1.bin"), b"changed").unwrap();
     assert!(registry().select(2, None).is_err());
+    assert_eq!(
+        registry().catalog().unwrap()["experience"]["confirmed_examples"],
+        2
+    );
+    Connection::open(another.0.join("experience.sqlite3"))
+        .unwrap()
+        .execute("DELETE FROM examples", [])
+        .unwrap();
+    let changed = registry().catalog().unwrap();
+    assert_eq!(changed["lessons"][0]["experience"], "conflict");
+    assert_eq!(changed["experience"]["confirmed_examples"], 0);
+    assert_eq!(registry().select(1, None).unwrap().0.id().unwrap(), second);
 }
 
 #[test]
