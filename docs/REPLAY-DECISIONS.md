@@ -84,6 +84,30 @@ For a quick dialog check with a supplied gesture, run `tests/replay_apps/Test-Ap
 
 The original completion and the digest of its generated lesson file commit together. Inspection reports `lesson_store_matches` when the original application records and store still agree. Recall also checks package compatibility. Older sessions without that digest, supplied gestures and interrupted sessions cannot seed a recall. The new session cannot train, publish a second entry or teach itself another preference. The original store, installed Studio and operator files stay untouched.
 
+### Choose between saved lessons
+
+Keep the same kit and executable. Rebuilding can change their identity. To demonstrate a second filter, use the existing owner with a fresh directory. Pick a different setting when Replay is ready.
+
+```powershell
+$other = Join-Path $scratch ('other-' + [guid]::NewGuid().ToString('N'))
+& $owner learning replay qualify "$scratch\kit" $other demonstrate --allow-owned-input --admit-preview
+$inputs = @($other, $study)
+$library = & $owner learning replay choices "$scratch\kit" @inputs | ConvertFrom-Json
+$library.lessons | Format-Table input,goal,revision
+```
+
+`choices` checks up to 24 specified studies in the order given. It keeps the first compatible, independently confirmed demonstration of each filter. Repeated paths add no votes. An incompatible package, missing record, changed store or return run cannot displace an eligible lesson. The list contains one-based input positions and capsule IDs. It grants no input access and writes no index.
+
+For example, select the whole-word lesson by intent, even if a different filter was demonstrated more recently. The owner checks the selected capsule again before it creates the new session. Confirm the named setting in Replay.
+
+```powershell
+$selected = $library.lessons | Where-Object goal -eq 'whole_word'
+if (!$selected) { throw 'No compatible whole-word lesson' }
+$original = $inputs[$selected.input - 1]
+$output = Join-Path $scratch ('selected-' + [guid]::NewGuid().ToString('N'))
+& $owner learning replay recall "$scratch\kit" $output $original --allow-owned-input --windows-find --expect-capsule $selected.id
+```
+
 ## Observed results
 
 Two runs used real Windows controls and an operator click supplied through Computer Use. All documents and application counters came from the project fixtures. These numbers count matching lines before and after the choice.
@@ -116,5 +140,7 @@ Two new click demonstrations then tested the four-window route on one Windows PC
 | Match case | 72 → 24 | 7 → 3 | 35 → 21 | 45 → 36 |
 
 An independent reader checked the 32 records against the applications. Each native run had exactly two searches and one checkbox change. Earlier attempts exposed a hidden dialog during initialization and an incorrect main-window check on the owned dialog. Neither attempt confirmed a native change.
+
+The subsequent lesson picker check used two new demonstrations in one build. The picker kept both choices when given a repeated path, an incompatible study and an unfinished one. Swapping the expected IDs stopped both requests before creating a session. Two of three authorized four-window runs completed. One stopped before the second Windows search could be confirmed. Its first WPF result remained visible, the native result stayed unknown and neither became a demonstration. A fresh session later completed with the same original setting. No action was retried in the interrupted window.
 
 This tests two known operations in instrumented applications, including a real Windows control. The limited choice set and generated effects cannot establish performance in an unrelated application or game. See [the acquisition experiment](TRANSFER-ACQUISITION.md) for the separate synthetic comparison and [Oracle's evidence boundary](TRANSFER-ORACLE-BOUNDARY.md) for unresolved field requirements.

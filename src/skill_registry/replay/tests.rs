@@ -141,23 +141,28 @@ fn choice(scope: Scope) -> Choice {
     Choice::reserve(scope, offer, before, 11).unwrap()
 }
 
+fn demonstrated(choice: &Choice, selected: u8) -> (Reply, Read) {
+    let (mut reply, mut post) = state_after(choice);
+    reply.outcome = "learned".into();
+    reply.selected = selected;
+    if selected == 1 {
+        post.state = State {
+            case_on: 1,
+            case_changes: 1,
+            matches: 30,
+            ..initial()
+        };
+    }
+    (reply, post)
+}
+
 #[test]
 fn operator_choice_is_learned_only_from_the_observed_effect() {
     for selected in [1, 2] {
         let mut ledger = exercise(true, true, 0);
         let pending = choice(ledger.next_scope().unwrap().unwrap());
         assert_eq!(pending.scope.goal, 0);
-        let (mut reply, mut post) = state_after(&pending);
-        reply.outcome = "learned".into();
-        reply.selected = selected;
-        if selected == 1 {
-            post.state = State {
-                case_on: 1,
-                case_changes: 1,
-                matches: 30,
-                ..initial()
-            };
-        }
+        let (reply, post) = demonstrated(&pending, selected);
         ledger.reserve(&pending).unwrap();
         let result = pending.settle(reply, post, false).unwrap();
         assert!(result.sample(true).unwrap().is_none());
@@ -432,14 +437,14 @@ impl Drop for Scratch {
         for name in ["experience.sqlite3", "experience.sqlite3-journal"] {
             let _ = std::fs::remove_file(self.0.join(name));
         }
+        let _ = std::fs::remove_dir(self.0.join("apps/presets"));
         let _ = std::fs::remove_dir(self.0.join("apps"));
         let _ = std::fs::remove_dir(&self.0);
     }
 }
 
-#[test]
-fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
-    use super::{history, owner};
+fn recorded_study(demonstration: Option<u8>) -> (Scratch, String, String) {
+    use super::owner;
     use crate::{local_files::Directory, skill_transfer::canonical_digest};
     use std::{fs, time::Instant};
 
@@ -460,9 +465,9 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
         db,
         "session".into(),
         "run".into(),
-        kit,
+        kit.clone(),
         Task::Qualify {
-            goal: 2,
+            goal: if demonstration.is_some() { 0 } else { 2 },
             learn: true,
             admit: true,
             controls: true,
@@ -479,16 +484,67 @@ fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
             .environment;
         let pending = Choice::reserve(scope, offer, before.clone(), 11).unwrap();
         ledger.reserve(&pending).unwrap();
-        let (reply, mut after) = state_after(&pending);
+        let (reply, mut after) = if pending.scope.phase == Phase::Demonstrate {
+            demonstrated(&pending, demonstration.unwrap())
+        } else {
+            state_after(&pending)
+        };
         after.environment = before.environment;
         fs::write(&path, serde_json::to_vec(&after.state).unwrap()).unwrap();
         ledger
             .finish(pending.settle(reply, after, false).unwrap())
             .unwrap();
     }
-    ledger.seal(None).unwrap();
-    let id = ledger.report().unwrap()["capsule"].clone();
-    drop(ledger);
+    let store = demonstration.map(|_| {
+        fs::create_dir(apps.join("presets")).unwrap();
+        let path = apps.join("presets/replay-apps-v1.bin");
+        root.1.push(path.clone());
+        let buffer = b"test store for hash and identity checks only";
+        fs::write(path, buffer).unwrap();
+        crate::skill_transfer::sha256(buffer)
+    });
+    ledger.seal(store).unwrap();
+    let id = ledger.report().unwrap()["capsule"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    (root, kit, id)
+}
+
+#[test]
+fn choices_skip_ineligible_studies_and_bind_both_filters_to_the_selected_capsules() {
+    use super::history;
+    let (a, kit, case) = recorded_study(Some(1));
+    let (b, _, word) = recorded_study(Some(2));
+    let (c, _, _) = recorded_study(None);
+    let paths = [&c, &b, &b, &a].map(|s| s.0.to_str().unwrap());
+    let choices = history::choices(&paths, &kit).unwrap();
+    assert_eq!(choices["lessons"].as_array().unwrap().len(), 2);
+    assert_eq!(choices["lessons"][0]["input"], 2);
+    assert_eq!(choices["lessons"][0]["id"], word);
+    assert_eq!(choices["lessons"][1]["input"], 4);
+    assert_eq!(choices["lessons"][1]["id"], case);
+    assert!(!choices.to_string().contains(paths[1]));
+    assert!(history::for_recall(&b.0, &kit, Some(&word)).is_ok());
+    assert!(history::for_recall(&b.0, &kit, Some(&case)).is_err());
+    assert!(history::choices(&[paths[1]; 25], &kit).is_err());
+    assert_eq!(
+        history::choices(&paths, "old").unwrap()["lessons"],
+        serde_json::json!([])
+    );
+    std::fs::write(b.0.join("apps/presets/replay-apps-v1.bin"), b"changed").unwrap();
+    assert!(history::for_recall(&b.0, &kit, Some(&word)).is_err());
+    let next = history::choices(&paths, &kit).unwrap();
+    assert_eq!(next["lessons"].as_array().unwrap().len(), 1);
+    assert_eq!(next["lessons"][0]["id"], case);
+}
+
+#[test]
+fn history_checks_the_capsule_across_a_restart_and_rejects_reused_retention() {
+    use super::history;
+    use std::fs;
+    let (root, _, id) = recorded_study(None);
+    let file = root.0.join("experience.sqlite3");
     let result = history::inspect(&root.0).unwrap();
     assert_eq!(result["reviewed_preview"]["id"], id);
     assert_eq!(result["reviewed_preview"]["goal"], "whole_word");

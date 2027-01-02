@@ -1,5 +1,7 @@
 ## Unreleased
 
+- [Choose a demonstrated search setting](docs/REPLAY-DECISIONS.md#choose-between-saved-lessons) by intent. Replay checks that the original lesson still matches the selection and skips studies from incompatible builds.
+
 - Replay can check a saved filter in [Windows Find](docs/REPLAY-DECISIONS.md#include-windows-find) inside its test notebook. Two searches measure the effect before and after the change. The original demonstration and its training settings remain unchanged.
 
 - Replay history separates confirmed examples from UI results. Missing or changed training rows cannot count as a verified pair.

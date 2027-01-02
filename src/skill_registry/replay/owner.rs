@@ -30,7 +30,7 @@ const FILES: [&str; 5] = [
     "ReflexCore.Studio.dll",
     "Fonts/catalog.json",
 ];
-const USAGE: &str = "learning replay inspect <study> | recall <kit> <new directory> <original study> --allow-owned-input [--windows-find] | qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
+const USAGE: &str = "learning replay inspect <study> | choices <kit> <study>... | recall <kit> <new directory> <original study> --allow-owned-input [--windows-find] [--expect-capsule <id>] | qualify <kit> <new directory> <demonstrate|match-case|whole-word> --allow-owned-input [--learn] [--controls] [--admit-preview]";
 const PROFILE: &str = "replay-apps-v1.bin";
 
 pub(super) const KIT_TABLE: &str =
@@ -42,6 +42,13 @@ struct Kit {
     compatibility: serde_json::Value,
 }
 impl Kit {
+    fn id(&self) -> Result<String> {
+        Ok(canonical_digest(
+            "reflexcore.replay.compatibility.v1",
+            &self.compatibility,
+        )?)
+    }
+
     fn open(path: &Path) -> Result<Self> {
         let pins = option_env!("REFLEX_REPLAY_KIT_SHA256")
             .ok_or("no owned qualification kit in this build")?;
@@ -292,8 +299,17 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         println!("{}", super::history::inspect(Path::new(directory))?);
         return Ok(());
     }
+    if let ["choices", kit, studies @ ..] = args {
+        let kit = Kit::open(Path::new(kit))?;
+        println!("{}", super::history::choices(studies, &kit.id()?)?);
+        return Ok(());
+    }
     let [cmd, kit, directory, input, "--allow-owned-input", flags @ ..] = args else {
         return Err(USAGE.into());
+    };
+    let (flags, expected) = match flags {
+        [rest @ .., "--expect-capsule", id] if *cmd == "recall" => (rest, Some(*id)),
+        _ => (flags, None),
     };
     if flags.iter().any(|f| {
         !matches!(
@@ -308,10 +324,11 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         return Err(USAGE.into());
     }
     let kit = Kit::open(Path::new(kit))?;
-    let compatibility = canonical_digest("reflexcore.replay.compatibility.v1", &kit.compatibility)?;
+    let compatibility = kit.id()?;
     let (task, mode, archive) = match *cmd {
         "recall" => {
-            let (rule, bytes) = super::history::for_recall(Path::new(input), &compatibility)?;
+            let (rule, bytes) =
+                super::history::for_recall(Path::new(input), &compatibility, expected)?;
             let windows_find = flags.contains(&"--windows-find");
             let mode = match (rule.goal, windows_find) {
                 (1, false) => "--recall-case",

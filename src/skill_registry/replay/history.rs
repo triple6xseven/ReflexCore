@@ -34,11 +34,64 @@ struct History {
     archive: Option<(ledger::Capsule, Vec<u8>)>,
 }
 
-pub(super) fn for_recall(path: &Path, compatibility: &str) -> Result<(ledger::Capsule, Vec<u8>)> {
-    read(path)?
+// At most one entry per supported intent, in the caller's order. A later
+// recall, an older kit or an invalid journal must not hide an earlier lesson.
+// The library is a view over the original receipts, never a second store.
+pub(super) fn choices(studies: &[&str], compatibility: &str) -> Result<Value> {
+    if !(1..=24).contains(&studies.len()) {
+        return Err("select between one and 24 Replay studies".into());
+    }
+    let mut entries = Vec::new();
+    let mut seen = [false; 2];
+    for (index, study) in studies.iter().enumerate() {
+        let Ok((rule, _)) = for_recall(Path::new(study), compatibility, None) else {
+            continue;
+        };
+        let slot = match rule.goal {
+            1 => 0,
+            2 => 1,
+            _ => continue,
+        };
+        if !seen[slot] {
+            entries.push(json!({
+                "input":index + 1, "id":rule.id()?, "goal":goal_name(rule.goal),
+                "revision":rule.revision
+            }));
+            seen[slot] = true;
+            if seen == [true, true] {
+                break;
+            }
+        }
+    }
+    Ok(json!({
+        "schema":"reflexcore.replay.choices.v1", "lessons":entries,
+        "dispatch_authority":false, "model_updated":false
+    }))
+}
+
+fn goal_name(id: u8) -> &'static str {
+    if id == 1 {
+        "match_case"
+    } else {
+        "whole_word"
+    }
+}
+
+pub(super) fn for_recall(
+    path: &Path,
+    compatibility: &str,
+    expected: Option<&str>,
+) -> Result<(ledger::Capsule, Vec<u8>)> {
+    let matched = read(path)?
         .archive
         .filter(|(rule, _)| rule.compatibility == compatibility)
-        .ok_or_else(|| "no matching admitted operator lesson for this kit".into())
+        .ok_or("no matching admitted operator lesson for this kit")?;
+    if let Some(id) = expected {
+        if id != matched.0.id()? {
+            return Err("the selected Replay lesson changed".into());
+        }
+    }
+    Ok(matched)
 }
 
 fn read(path: &Path) -> Result<History> {
@@ -369,7 +422,7 @@ fn review(db: &Connection, facts: &[Fact]) -> Result<Option<(Value, ledger::Caps
         (
             json!({
                 "id":digest, "gesture":source,
-                "goal":if first.selected == 1 { "match_case" } else { "whole_word" },
+                "goal":goal_name(first.selected),
                 "revision":first.revision, "dispatch_authority":false
             }),
             capsule,
