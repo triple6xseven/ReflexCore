@@ -17,13 +17,8 @@ public sealed partial class StudioWindow
     {
         if (show && fieldLab == null)
         {
-            fieldLab = new ScrollViewer
-            {
-                Content = FieldLabCard(), Margin = new Thickness(14, 8, 14, 14),
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            };
-            fieldLab.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Resources["LivingScroll"];
+            fieldLab = new ScrollViewer { Margin = new Thickness(14, 8, 14, 14) };
+            ConfigureScroll(fieldLab, FieldLabCard());
             body.Children.Add(fieldLab);
         }
         if (fieldLab != null) fieldLab.Visibility = show ? Visibility.Visible : Visibility.Collapsed;

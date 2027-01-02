@@ -14,7 +14,7 @@ public sealed partial class StudioWindow
     void BuildAppearance()
     {
         var page=new StackPanel{Margin=new Thickness(22,18,22,26)};
-        appearance.Content=page;new SmoothWheel(appearance,()=>smooth && DecorativeActive,()=>210);
+        ConfigureScroll(appearance, page);
         var filters=new WrapPanel{Margin=new Thickness(0,0,0,12)};
         category.ItemsSource=new[]{"All themes","Studio","Retro","Dark","Light","With artwork"};
         category.SelectedIndex=0;category.MinWidth=140;System.Windows.Automation.AutomationProperties.SetName(category,"Theme category");
@@ -207,6 +207,11 @@ public sealed partial class StudioWindow
         foreach(var theme in Theme.All){ApplyTheme(theme,false);UpdateLayout();}
         VerifyTypography();
         if(typographySection.Children.Count==0)TypographySettings(typographySection);
+        // The hosted fixture builds the same navigation without opening the operator's library.
+        if (navLabels.Count(label => label.Text == "ReflexReplay") != 1 ||
+            navLabels.SkipWhile(label => label.Text != "Agent").Skip(1).FirstOrDefault()?.Text != "ReflexReplay" ||
+            (replayLauncher.Visibility == Visibility.Visible) != (replay != null))
+            throw new InvalidOperationException("ReflexReplay is missing from Workspace");
         SelectPage(6);UpdateLayout();
         if(typographySection.Children.Count!=1)throw new InvalidOperationException("Typography gallery did not initialize");
         var settings=typeSettings;

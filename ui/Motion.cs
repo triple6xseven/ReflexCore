@@ -9,7 +9,36 @@ using Forms = System.Windows.Forms;
 
 namespace ReflexCore.Studio;
 
-// The same damped spring as the zxcLagLab WPF gallery, applied to native pages.
+// Apply part of the movement on input. Only the last 60 units can trail the
+// pointer, even during a burst. Reversing never continues the old motion.
+sealed class WheelTravel
+{
+    const double Duration = .12;
+    double target, start, elapsed = Duration;
+    public bool Moving => elapsed < Duration;
+
+    public void Cancel() => elapsed = Duration;
+
+    public double Move(double offset, double distance, double limit, bool smooth)
+    {
+        bool continuing = Moving && (target - offset) * distance > 0;
+        target = Bounds.Clamp((continuing ? target : offset) + distance, 0, limit);
+        double delta = target - offset;
+        double tail = smooth ? Math.Min(Math.Abs(delta) * .65, 60) : 0;
+        elapsed = tail >= .5 ? 0 : Duration;
+        start = Moving ? target - Math.Sign(delta) * tail : target;
+        return start;
+    }
+
+    public double Advance(double seconds, double limit)
+    {
+        elapsed = Math.Min(Duration, elapsed + seconds);
+        double remaining = 1 - elapsed / Duration;
+        double position = target + (start - target) * remaining * remaining;
+        if (position >= limit) { Cancel(); return limit; }
+        return position;
+    }
+}
 sealed class HostedWheel : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -18,8 +47,7 @@ sealed class HostedWheel : IDisposable
     readonly Forms.Control root;
     readonly Func<bool> enabled;
     Forms.ScrollableControl active;
-    double position, target, velocity;
-    bool running;
+    readonly WheelTravel travel = new();
     int appliedOffset;
     readonly Action<int> navigate;
     readonly Func<bool> switchLastPage;
@@ -49,7 +77,7 @@ sealed class HostedWheel : IDisposable
                 }
             return;
         }
-        if(!enabled()||message.message!=0x020a)return;
+        if(message.message!=0x020a || !enabled())return;
         long keys=message.wParam.ToInt64();
         if((keys&8)!=0)return;
         Forms.ScrollableControl recipient=null;
@@ -58,104 +86,121 @@ sealed class HostedWheel : IDisposable
         for(var control=Forms.Control.FromChildHandle(hwnd);control!=null;control=control.Parent)
         {
             if(control is Forms.ComboBox || control is Forms.UpDownBase || control is Forms.ListView ||
-                control is Forms.ListBox || control is Forms.DataGridView)return;
+                control is Forms.ListBox || control is Forms.DataGridView || control is Forms.TextBoxBase { Multiline: true })return;
             if(recipient==null && control is Forms.ScrollableControl scroll && scroll.AutoScroll && scroll.VerticalScroll.Visible)
                 recipient=scroll;
             if(control!=root)continue;
             if(recipient==null)return;
-            if(active!=recipient || !running || -recipient.AutoScrollPosition.Y!=appliedOffset)
-            {
-                active=recipient;
-                position=target=appliedOffset=-recipient.AutoScrollPosition.Y;velocity=0;
-            }
-            int delta=unchecked((short)(keys>>16));
-            target=Bounds.Clamp(target-delta/120.0*96*((keys&4)!=0?2:1),0,Limit());
-            handled=true;
-            if(!running){running=true;Ticker.Add(Step);}
+            int offset = -recipient.AutoScrollPosition.Y;
+            if (active != recipient || offset != appliedOffset) travel.Cancel();
+            active = recipient;
+            appliedOffset = offset;
+            int delta = unchecked((short)(keys >> 16));
+            double distance = -delta / 120.0 * 96 * ((keys & 4) != 0 ? 2 : 1);
+            handled = true;
+            Apply(travel.Move(offset, distance, Limit(), true));
+            if (travel.Moving) Ticker.Add(Step);
             return;
         }
     }
-    int Limit()=>Math.Max(0,active.VerticalScroll.Maximum-active.VerticalScroll.LargeChange+1);
+
+    int Limit() => Math.Max(0, active.VerticalScroll.Maximum - active.VerticalScroll.LargeChange + 1);
+
+    void Apply(double position)
+    {
+        int next = (int)Math.Round(position);
+        if (next == appliedOffset) return;
+        active.AutoScrollPosition = new System.Drawing.Point(-active.AutoScrollPosition.X, next);
+        appliedOffset = -active.AutoScrollPosition.Y;
+    }
+
     bool Step(double dt)
     {
-        if(active==null || active.IsDisposed || !active.Visible || !enabled() ||
-            -active.AutoScrollPosition.Y!=appliedOffset){running=false;return false;}
-        target=Bounds.Clamp(target,0,Limit());
-        (position,velocity)=Motion.Advance(position,velocity,target,dt,210);
-        running=Math.Abs(position-target)>.35 || Math.Abs(velocity)>2;
-        int next=(int)Math.Round(running?Bounds.Clamp(position,0,Limit()):target);
-        if(next!=appliedOffset)active.AutoScrollPosition=new System.Drawing.Point(-active.AutoScrollPosition.X,next);
-        appliedOffset=-active.AutoScrollPosition.Y;
-        return running;
+        if (active == null || active.IsDisposed || !active.Visible || !enabled() ||
+            -active.AutoScrollPosition.Y != appliedOffset) travel.Cancel();
+        if (travel.Moving) Apply(travel.Advance(dt, Limit()));
+        return travel.Moving;
     }
-    public void Dispose(){ComponentDispatcher.ThreadFilterMessage-=Wheel;active=null;}
-}
 
-static class Motion
-{
-    public static (double position, double velocity) Advance(double position, double velocity, double target, double dt, double durationMs)
-    {
-        double w = 6 / Math.Max(0.1, durationMs / 1000), delta = position - target, c = velocity + w * delta, e = Math.Exp(-w * Math.Max(0, dt));
-        double next = target + (delta + c * dt) * e, v = (velocity - w * c * dt) * e;
-        if ((target - position) * (target - next) < 0) return (target, 0);
-        return (next, v);
-    }
+    public void Dispose() { ComponentDispatcher.ThreadFilterMessage -= Wheel; active = null; }
 }
 
 sealed class SmoothWheel
 {
     readonly ScrollViewer viewer;
     readonly Func<bool> enabled;
-    readonly Func<double> duration;
-    double target, position, velocity, requestedOffset;
-    bool running, applying;
-    public static bool Busy { get; private set; }
+    readonly WheelTravel travel = new();
     static int active;
-    public SmoothWheel(ScrollViewer viewer, Func<bool> enabled, Func<double> duration)
+    public static bool Busy => active != 0;
+    bool running;
+    double? pending;
+
+    public SmoothWheel(ScrollViewer viewer, Func<bool> enabled)
     {
-        this.viewer = viewer; this.enabled = enabled; this.duration = duration;
+        this.viewer = viewer;
+        this.enabled = enabled;
         viewer.PreviewMouseWheel += Wheel;
-        viewer.ScrollChanged += (_, e) => { if (!running || applying) return; if (Math.Abs(e.VerticalChange) > 0.01 && Math.Abs(viewer.VerticalOffset - position) > 2) Stop(); };
-        viewer.Unloaded += (_, _) => Stop();
+        viewer.ScrollChanged += (_, e) =>
+        {
+            if (e.OriginalSource != viewer || e.VerticalChange == 0) return;
+            // Another owner (thumb, keyboard, navigation) takes precedence.
+            if (!pending.HasValue || Math.Abs(viewer.VerticalOffset - pending.Value) > .5) Stop();
+            pending = null;
+        };
+        viewer.Unloaded += (_, _) => { pending = null; Stop(); };
     }
-    void Stop() { if (!running) return; running = false; velocity = 0; active = Math.Max(0, active - 1); Busy = active > 0; }
+
+    void Stop()
+    {
+        travel.Cancel();
+        if (!running) return;
+        running = false;
+        active--;
+    }
+
     void Wheel(object sender, MouseWheelEventArgs e)
     {
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
-        // Leave drop-downs, lists, sliders and nested scrolling surfaces in charge of their own input.
-        for (DependencyObject node = e.OriginalSource as DependencyObject; node != null && node != viewer; node = Parent(node))
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || e.Delta == 0) return;
+        // A nested panel owns the wheel until it reaches its edge. Don't take
+        // input from editable controls, drop-downs, lists or sliders.
+        for (var node = e.OriginalSource as DependencyObject; node != null && node != viewer; node = Parent(node))
         {
-            if (node is ComboBox or ListBox or Slider or ScrollViewer || node is Sld && Sld.Wheel == 1) return;
+            if (node is ComboBox or ListBox or Slider or System.Windows.Controls.Primitives.TextBoxBase ||
+                node is Sld && Sld.Wheel == 1) return;
+            if (node is ScrollViewer child && (e.Delta < 0
+                ? child.VerticalOffset < child.ScrollableHeight : child.VerticalOffset > 0)) return;
         }
         if (viewer.ScrollableHeight <= 0) return;
-        double movement = e.Delta / 120.0 * 96 * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 2 : 1);
         e.Handled = true;
-        if (!enabled())
-        {
-            Stop();
-            viewer.ScrollToVerticalOffset(Bounds.Clamp(viewer.VerticalOffset - movement, 0, viewer.ScrollableHeight));
-            return;
-        }
-        if (!running) { requestedOffset = position = viewer.VerticalOffset; target = position; velocity = 0; }
-        target = Bounds.Clamp(target - movement, 0, viewer.ScrollableHeight);
-        if (running) return; running = true; active++; Busy = true; Ticker.Add(Step);
+        double distance = -e.Delta / 120.0 * 96 * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 2 : 1);
+        // WPF merges consecutive scroll requests. VerticalOffset still describes
+        // the previous layout, so accumulate on the last request until it lands.
+        double current = pending ?? viewer.VerticalOffset;
+        Apply(travel.Move(current, distance, viewer.ScrollableHeight, enabled()));
+        if (!travel.Moving) { Stop(); return; }
+        if (running) return;
+        running = true;
+        active++;
+        Ticker.Add(Step);
     }
-    static DependencyObject Parent(DependencyObject node) => node is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+
+    static DependencyObject Parent(DependencyObject node) =>
+        node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+
+    void Apply(double position)
+    {
+        if (position == (pending ?? viewer.VerticalOffset)) return;
+        pending = position;
+        viewer.ScrollToVerticalOffset(position);
+    }
+
     bool Step(double dt)
     {
         if (!running) return false;
         if (!enabled() || !viewer.IsVisible) { Stop(); return false; }
-        target = Bounds.Clamp(target, 0, viewer.ScrollableHeight);
-        (position, velocity) = Motion.Advance(position, velocity, target, dt, duration());
-        bool settled = Math.Abs(target - position) < 0.15 && Math.Abs(velocity) < 2;
-        if (settled) { position = target; Stop(); }
-        // ScrollViewer queues layout work. Skip movement smaller than half a device pixel,
-        // but always apply the exact target at the end.
-        if (settled || Math.Abs(position - requestedOffset) * VisualTreeHelper.GetDpi(viewer).DpiScaleY >= .5)
-        {
-            requestedOffset = position;
-            applying = true; viewer.ScrollToVerticalOffset(position); applying = false;
-        }
+        double next = travel.Advance(dt, viewer.ScrollableHeight);
+        if (!travel.Moving || Math.Abs(next - (pending ?? viewer.VerticalOffset)) >= .5) Apply(next);
+        if (!travel.Moving) Stop();
         return running;
     }
 }

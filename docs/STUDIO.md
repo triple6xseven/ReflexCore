@@ -1,5 +1,9 @@
 # ReflexCore Studio
 
+In the current desktop source build, choose **Workspace → [ReflexReplay](REFLEXREPLAY.md)** under **Agent**. You can return to the same recording, task or app lesson without changing the Studio page. In Windows Build 35 open **Overview → ReflexReplay**.
+
+**Appearance → Smooth scrolling** controls the short glide after wheel input. Both settings keep quick turns of the wheel. An inner panel scrolls first until it reaches the edge. Lists, sliders and text editors keep their own wheel controls.
+
 On an enrolled private lab PC, **Runtime → [Strategy Games](PROJECT-ORACLE.md#strategy-games)** opens a field scan, one-attempt controls and local score history. With the matching controller, the current attempt [explains whether the hero joined](PROJECT-ORACLE.md#when-does-the-hero-join) and [where each archer went](PROJECT-ORACLE.md#why-did-the-archers-change-direction) even with **Live view** closed. The Game X adapter is excluded from public downloads.
 
 ## Keep a Codex reset note

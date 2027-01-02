@@ -319,14 +319,16 @@ public sealed partial class StudioWindow
                 return;
             }
             var shell = new StackPanel { Margin = new Thickness(18, 14, 18, 18) };
+            var scroll = new ScrollViewer();
             panel = new Window
             {
                 Owner = studio, Title = "ReflexReplay", Icon = studio.Icon,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Width = 654, Height = Math.Min(724, SystemParameters.WorkArea.Height - 24),
                 MinWidth = 540, MinHeight = 380, ShowInTaskbar = false,
-                Content = new ScrollViewer { Content = shell, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+                Content = scroll
             };
+            studio.ConfigureScroll(scroll, shell, panel);
             panel.Resources.MergedDictionaries.Add(studio.Resources);
             panel.SetResourceReference(BackgroundProperty, "LivingPanel");
             panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; Stop(); taskPanel = null; ForgetView(); ClearTransfer(true); ForgetFiles(); };

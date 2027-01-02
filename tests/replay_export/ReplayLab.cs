@@ -51,8 +51,15 @@ internal sealed partial class ReplayLab
     void Open()
     {
         shell.Show();
-        Call(shell, "ShowReplay");
+        var launcher = (System.Windows.Controls.Button)Get(shell, "replayLauncher");
+        if (!launcher.IsVisible || !launcher.IsEnabled) throw new InvalidDataException("workspace_launcher");
+        object page = Get(shell, "active");
+        void OpenReplay() => launcher.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        OpenReplay();
         var panel = (Window)Get(desk, "panel");
+        OpenReplay();
+        if (!panel.IsVisible || Get(desk, "panel") != panel || !Equals(page, Get(shell, "active")))
+            throw new InvalidDataException("workspace_reopen");
         // Give assistive clients an addressable top-level test window. No
         // change to the panel's commands, recording hook or foreground rules.
         panel.Owner = null;

@@ -203,6 +203,7 @@ jobs:
           ./tasks/Test-StudioFileOperations.ps1
           ./tasks/Test-WidgetWriters.ps1
           ./tasks/Test-ReflexReplay.ps1
+          ./tasks/Test-StudioScroll.ps1
           ./tests/replay_export/Test-Checks.ps1 -Assembly ./ui/bin/Release/net48/ReflexCore.Studio.dll -ScratchParent (Join-Path $env:LOCALAPPDATA 'Temp')
           ./tests/replay_export/Test-FileTasks.ps1 -Assembly ./ui/bin/Release/net48/ReflexCore.Studio.dll -ScratchParent (Join-Path $env:LOCALAPPDATA 'Temp')
           ./tasks/Test-StudioTaskbar.ps1

@@ -56,15 +56,14 @@ internal sealed partial class ReplayLab
 
     // IDOK on this owned, modeless FindText dialog requests a search.
     // The host receives its flags via FINDMSGSTRING. Replay never supplies counts.
-    async Task FindNext(object window, int previous)
+    async Task FindNext(object window, int previous, uint input)
     {
         Require(nativeDialog && !fixture.HasExited && ReferenceEquals(window, AppWindowFor(fixture)) &&
             ReferenceEquals(window, AppWindows.SelectedItem) && State()["searches"] == previous &&
             ((Window)Get(desk, "panel")).IsVisible, "find_not_ready");
         var dialog = (IntPtr)Property(window, "Window");
         int pid = fixture.Id;
-        var input = InputMark();
-        await Task.Run(() =>
+        string focus = await Task.Run(() =>
         {
             var root = AutomationElement.FromHandle(dialog);
             var buttons = root.FindAll(TreeScope.Children, new AndCondition(
@@ -76,11 +75,18 @@ internal sealed partial class ReplayLab
             var action = (InvokePattern)buttons[0].GetCurrentPattern(InvokePattern.Pattern);
             Require(!fixture.HasExited && fixture.MainWindowHandle != IntPtr.Zero && GetWindow(dialog, 4) == fixture.MainWindowHandle &&
                 Method("ReplayTarget", "RefreshChoice", window) != null, "find_window_changed");
-            Require((bool)Method("ControlWindow", "Foreground", window), "find_focus_changed");
+            // Use Replay's exact selected-root rule. A provider can focus the
+            // checkbox HWND, but the owner window and its other dialogs are out.
+            var front = (IntPtr)StudioType("ReplayTarget").GetProperty("Front", Static).GetValue(null);
+            if (!(bool)Method("ReplayTarget", "AppFocus", window, front))
+                throw new InvalidDataException(front == fixture.MainWindowHandle ? "find_focus_owner" :
+                    front == IntPtr.Zero ? "find_focus_none" : "find_focus_changed");
             Require(!(bool)StudioType("ControlWindow").GetProperty("Escape", Static).GetValue(null), "find_stopped");
             Require(InputMark() == input, "find_input_changed");
             action.Invoke();
+            return front == dialog ? "dialog" : "child";
         });
+        Note("find_focus_" + focus);
         await WaitFor(() => State()["searches"] > previous, "find_timeout", 3000);
         Require(State()["searches"] == previous + 1, "find_repeated");
     }
@@ -93,24 +99,39 @@ internal sealed partial class ReplayLab
             "find_notification_mismatch");
     }
 
+    async Task ApplyAndSearch(object window, int goal)
+    {
+        uint input = InputMark();
+        await Apply(true);
+        CheckFindNotification(goal);
+        Require(State()["matches"] == 7, "premature_search_result");
+        Note("PASS filter_change_before_result");
+        await FindNext(window, 1, input);
+    }
+
     async Task WindowsFindCase()
     {
-        await Choose(true);
-        await Teach("caseFlag", true, "Match case");
-        await Choose(true, "native");
-        var window = AppWindows.SelectedItem;
-        await FindNext(window, 0);
-        Require(State()["matches"] == 7, "unexpected_find_baseline");
-        await Preview();
-        await Apply(true);
-        CheckFindNotification(1);
-        Require(State()["matches"] == 7, "premature_search_result");
-        Note("PASS case_windows_change_before_result");
-        await FindNext(window, 1);
-        var result = State();
-        Require(result["matches"] == 3 && result["caseChanges"] == 1 && result["wordsChanges"] == 0,
-            "unexpected_find_result");
-        Note("PASS case_windows_find");
+        foreach (int goal in new[] { 1, 2 })
+        {
+            await Choose(true);
+            if (goal == 1) await Teach("caseFlag", true, "Match case");
+            else await Teach("wordFlag", true, "Whole word");
+            await Choose(true, "native");
+            var window = AppWindows.SelectedItem;
+            var dialog = (IntPtr)Property(window, "Window");
+            bool InDialog(IntPtr handle) => (bool)Method("ReplayTarget", "AppFocus", window, handle);
+            Require(InDialog(dialog) && InDialog(GetWindow(dialog, 5)) && !InDialog(fixture.MainWindowHandle)
+                && !InDialog(IntPtr.Zero), "find_focus_boundary");
+            await FindNext(window, 0, InputMark());
+            Require(State()["matches"] == 7, "unexpected_find_baseline");
+            await Preview();
+            await ApplyAndSearch(window, goal);
+            var result = State();
+            Require(result["matches"] == (goal == 1 ? 3 : 4) &&
+                result["caseChanges"] == (goal == 1 ? 1 : 0) && result["wordsChanges"] == (goal == 2 ? 1 : 0),
+                "unexpected_find_result");
+            Note(goal == 1 ? "PASS case_windows_find" : "PASS word_windows_find");
+        }
     }
 
     async Task Decisions(int recall, bool windowsFind)
@@ -153,7 +174,7 @@ internal sealed partial class ReplayLab
             else
             {
                 picker.SelectedItem = picker.Items.Cast<object>().Single(l => (long)Property(l, "Revision") == revision);
-                if (kind == "native") await FindNext(window, 0);
+                if (kind == "native") await FindNext(window, 0, InputMark());
                 await Preview();
                 preview = Get(Apps, "appPreview");
                 var plan = Get(preview, "Plan");
@@ -208,12 +229,8 @@ internal sealed partial class ReplayLab
             }
             else if (kind is "replay" or "adapt" or "retain" or "challenge" or "recall" or "native")
             {
-                await Apply(true);
-                if (kind == "native")
-                {
-                    CheckFindNotification(goal);
-                    await FindNext(window, 1);
-                }
+                if (kind == "native") await ApplyAndSearch(window, goal);
+                else await Apply(true);
                 outcome = "verified";
             }
             else

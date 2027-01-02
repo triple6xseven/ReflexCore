@@ -1,5 +1,19 @@
 # Windows acceptance measurements
 
+## Studio wheel input
+
+The [Windows check](../tasks/Test-StudioScroll.ps1) raises wheel events in a WPF window and applies the layout after a burst. It supplies a fixed 1/60 s step to the animation. Both runs used the same PC and Release configuration. The baseline used the same sequence with the older constructor. No system mouse input, elapsed latency or frame rate was measured.
+
+| Input | Previous Studio | Updated Studio |
+| --- | ---: | ---: |
+| Eight direct notches before layout, expected 768 units | 96 | 768 |
+| Frames to finish one smooth notch | 20 | 8 |
+| Frames to finish eight smooth notches | 25 | 8 |
+| First frame after reversing, rounded | 404 → 412 | 448 → 396 |
+| External scroll to 200 during motion | 200 | 200 |
+
+Both smooth bursts ended at 1,068 from a starting offset of 300. The updated check also covers four quarter-notches, a 200 ms step and a nested panel reaching its end. These results cover wheel handling and WPF layout only. Page content, display scaling and rendering load can still affect perceived speed.
+
 ## Delayed observations
 
 In a fresh Windows profile for Replay, one drag on line 6 taught the last size for **Q-75**. For **B-43**, Replay found the value in the other column on line 7. After approval, Paint showed **648 × 324 → 324 × 162**. A file with two codes produced no preview. With **RX-913** selected, **Tasks → Next size** used line 8 without another window choice. Paint showed **162 × 81** after a second approval. Both changes were undone. The exercise used a blank canvas.

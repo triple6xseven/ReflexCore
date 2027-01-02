@@ -352,18 +352,17 @@ public sealed partial class StudioWindow
         parent.Children.Add(child);
     }
 
-    readonly HashSet<ScrollViewer> wheelViewers=new();
+    // Transient inspectors and Replay windows must be collectible when closed.
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<ScrollViewer, SmoothWheel> wheelViewers = new();
 
-    void ConfigureScroll(ScrollViewer target, UIElement content)
+    void ConfigureScroll(ScrollViewer target, UIElement content, Window owner = null)
     {
         target.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Resources["LivingScroll"];
         target.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         target.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         target.Content = content;
-        if(!wheelViewers.Contains(target)){
-            wheelViewers.Add(target);
-            new SmoothWheel(target, () => smooth && DecorativeActive, () => 210);
-        }
+        wheelViewers.GetValue(target, view => new SmoothWheel(view, () =>
+            smooth && (owner == null ? DecorativeActive : DecorativeMotion && owner.IsActive && owner.IsVisible)));
     }
 
     void RunWorkflow(string command) => Dispatch(() => actions?.Workflow?.Invoke(command));

@@ -74,6 +74,7 @@ class Sld : Grid {
     void Kick() { if (!run) { run = true; Ticker.Add(Step); } }
 
     bool Step(double dt) {
+        dt = Math.Min(.05, dt); // Bound the integration step for the slider spring.
         const double k = 260, c = 15;
         double a = k * (tgt - vis) - c * vel;
         vel += a * dt; vis += vel * dt;

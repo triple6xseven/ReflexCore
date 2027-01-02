@@ -205,6 +205,7 @@ public sealed partial class StudioWindow : Window
         sidebarLayout.Children.Add(back);
 
         var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
+        new SmoothWheel(railScroll, () => smooth && DecorativeActive);
         railScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=Resources["LivingScroll"];
         var railInlay=living.QuietCurrent();
         railInlay.Height=0;
@@ -228,6 +229,30 @@ public sealed partial class StudioWindow : Window
         navSurface.Loaded+=(_,_)=>MoveNavMarker(false);
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
+        Button NavigationRow(string name, string glyph, Action open)
+        {
+            var row = new DockPanel { LastChildFill = true };
+            var icon = Label(glyph, 16);
+            icon.FontFamily = new FontFamily("Segoe MDL2 Assets");
+            icon.Width = 34;
+            row.Children.Add(icon);
+            var caption = Label(name, 13);
+            caption.TextWrapping = TextWrapping.Wrap;
+            row.Children.Add(caption);
+            navLabels.Add(caption);
+            var button = new Button
+            {
+                Template = tpl, Content = row, ToolTip = name, Cursor = Cursors.Hand,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(12, 6, 8, 6), Margin = new Thickness(0, 0, 0, 3)
+            };
+            button.SetResourceReference(Control.BackgroundProperty, "TransparentBrush");
+            button.SetResourceReference(Control.BorderBrushProperty, "TransparentBrush");
+            AutomationProperties.SetName(button, name);
+            button.Click += (_, _) => open();
+            nav.Children.Add(button);
+            return button;
+        }
 
         foreach (int index in new[]{ OverviewPage,0,FileIntelligencePage,QueuePage,SkillsPage,1,OraclePage,GameXPage,3,4,5,2,LogsPage,7,6 }) {
             if(index==FileIntelligencePage && actions?.FileIndex==null)continue;
@@ -236,13 +261,15 @@ public sealed partial class StudioWindow : Window
                 var label=Label(group,10,"Sub"); label.Margin=new Thickness(12,10,0,7);
                 nav.Children.Add(label); navGroups.Add(label);
             }
-            int page=index;
-            var row=new DockPanel{LastChildFill=true};
-            var icon=Label(glyphs[index],16);icon.FontFamily=new FontFamily("Segoe MDL2 Assets");icon.Width=34;row.Children.Add(icon);
-            var caption=Label(names[index],13);caption.TextWrapping=TextWrapping.Wrap;row.Children.Add(caption);navLabels.Add(caption);
-            var button=new Button{Template=tpl,Content=row,ToolTip=names[index],HorizontalContentAlignment=HorizontalAlignment.Stretch,
-                Padding=new Thickness(12,7,8,7),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
-            AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
+            var button = NavigationRow(names[index], glyphs[index], () => SelectPage(index));
+            button.Tag = index;
+            navButtons.Add(button);
+            // Replay is a companion window. Opening it must preserve the page and history.
+            if (index == 0)
+            {
+                replayLauncher = NavigationRow("ReflexReplay", "\uE72C", ShowReplay);
+                replayLauncher.Visibility = Visibility.Collapsed;
+            }
         }
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};

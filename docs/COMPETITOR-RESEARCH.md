@@ -1,5 +1,9 @@
 # Upstream engineering decisions
 
+## Keep wheel input between layout passes
+
+[WPF](https://github.com/dotnet/wpf/blob/ed59e16a27cee51eea0d10171abaa20101fd8d4f/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Controls/ScrollViewer.cs#L2150-L2170) can replace a pending offset request with a later one. [Avalonia](https://github.com/AvaloniaUI/Avalonia/blob/213e7a9b9de7da8161ae0c8459d2ea7c0a79b055/src/Avalonia.Controls/Presenters/ScrollContentPresenter.cs#L753-L797) checks whether an inner presenter moved before it takes the wheel event. [Studio](../ui/Motion.cs) keeps the last requested offset until WPF reports the new position. The outer page can take over at a panel edge. A turn in the opposite direction discards the glide. The [layout check](BENCHMARKS.md#studio-wheel-input) exercises both smooth and direct scrolling.
+
 ## Wait for an observable result
 
 [Playwright](https://github.com/microsoft/playwright/blob/7be01948d35d03e7a57e677231d6d8d786a8a07b/packages/playwright-core/src/server/frames.ts#L1426-L1469) checks an expectation immediately, then spaces out later observations. [FlaUI](https://github.com/FlaUI/FlaUI/blob/fd7cc64ab01908a0ae4cc7d05e704caa34f98d16/src/FlaUI.Core/Tools/Retry.cs#L39-L84) distinguishes timeout from the last value read. [Replay](../ui/ReplayAppRun.cs) uses its existing window timer to recheck only the exact old value during a short grace period. A conflicting size or a changed document stops the task. Two fresh matching readings are still required. [Checks and limits](BENCHMARKS.md#delayed-observations).

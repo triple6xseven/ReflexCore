@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Open [ReflexReplay](docs/REFLEXREPLAY.md) from **Workspace**, just below **Agent**. Reopen the same window and keep the current Studio page.
+- [Studio scrolling](docs/BENCHMARKS.md#studio-wheel-input) now keeps rapid wheel input between layout passes, changes direction immediately and lets the outer page scroll at a panel edge.
+
 - [Inspect an interrupted Replay exercise](docs/REPLAY-DECISIONS.md#inspect-an-interrupted-exercise) to tell a Windows Find checkbox change from a completed search. Partial results stay out of learning.
 
 - [Choose a demonstrated search setting](docs/REPLAY-DECISIONS.md#choose-between-saved-lessons) by intent. Replay checks that the original lesson still matches the selection and skips studies from incompatible builds.

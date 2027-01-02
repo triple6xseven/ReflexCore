@@ -32,7 +32,7 @@ static class Ticker {
         if (ticking) return;
         ticking = true;
         long n = Stopwatch.GetTimestamp();
-        double dt = Math.Min(0.05, (n - last) / (double)Stopwatch.Frequency); last = n;
+        double dt = (n - last) / (double)Stopwatch.Frequency; last = n;
         try {
             for(int i=Items.Count-1;i>=0;i--) {
                 var callback=Items[i];

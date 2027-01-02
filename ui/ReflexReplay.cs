@@ -15,6 +15,7 @@ namespace ReflexCore.Studio;
 public sealed partial class StudioWindow
 {
     ReplayDesk replay;
+    System.Windows.Controls.Button replayLauncher;
 
     void ShowReplay()
     {
@@ -81,6 +82,7 @@ public sealed partial class StudioWindow
             timer.Tick += Tick;
             if (!Bind(library.Shortcuts, library.Keys))
                 status = "A shortcut is in use. Replay shortcuts are off until you apply a different set.";
+            studio.replayLauncher.Visibility = Visibility.Visible;
         }
 
         bool Commit(Action change, Action revert)

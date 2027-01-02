@@ -1,12 +1,14 @@
 # ReflexReplay
 
-**Developer exercise** · [Show a search filter once](REPLAY-DECISIONS.md) and check what transfers when the language, control order and search results change. This requires the branch source.
+**Current source build** · Open **Workspace → ReflexReplay** just below **Agent**. The first click opens one Replay window. Clicking again brings that window back without leaving your current page. Start in **Tasks** for a request, **Apps** for a window lesson or **Record & check** for a preset.
 
-**[Windows Build 35](WINDOWS-DOWNLOADS.md)** includes recording, playback and optional result checks. Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**. [Comparing exports](#compare-exports-from-different-apps) and [teaching Export](#teach-export-in-two-test-apps) require a build from this branch.
+**Developer exercise** · [Show a search filter once](REPLAY-DECISIONS.md) and check what transfers when the language, control order and search results change. This runs separately with the test applications.
+
+**[Windows Build 35](WINDOWS-DOWNLOADS.md)** includes recording, playback and optional result checks. Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**. [Comparing exports](#compare-exports-from-different-apps) and [teaching Export](#teach-export-in-two-test-apps) require a current source build.
 
 ## Search an open document
 
-In the Windows draft, try **Show last “RETRY”**, **Найди первое «сбой»** or **Посчитай «заказ»** in Overview or Replay → Tasks. Select one open editor. Replay counts literal matches in its active document. If you have taught **Match case** or **Whole word** in other windows, it applies those settings to the search. Both start off. Conflicting lessons require a correction.
+Try **Show last “RETRY”**, **Найди первое «сбой»** or **Посчитай «заказ»** in Overview or Replay → Tasks. Select one open editor. Replay counts literal matches in its active document. If you have taught **Match case** or **Whole word** in other windows, it applies those settings to the search. Both start off. Conflicting lessons require a correction.
 
 Review the line and settings. **Show match** selects the text and brings it into view. The preview expires after one minute. Count requests, missing matches and an already visible selection need no input. This requires a visible, supported RichEdit or RichTextBox document of up to 131,072 UTF-16 units. The search term can contain 1 to 96 characters. Replay keeps document text in memory, leaves the clipboard alone and saves no query in its lessons. [Try it in Windows Notepad](../tests/replay_apps/README.md#search-in-windows-notepad).
 
@@ -24,7 +26,7 @@ Changing the input before the gesture cancels the lesson. Use **Check again** to
 
 ### Find a value from another app
 
-Leave a result visible in Windows Calculator. Ask **Find calculator result** or **Найди результат калькулятора**. Choose the editor to search. Replay can use a single open Calculator automatically. If there are several, choose the source first. The draft supports English and Russian display labels and nonnegative integers of up to 16 digits without separators.
+Leave a result visible in Windows Calculator. Ask **Find calculator result** or **Найди результат калькулятора**. Choose the editor to search. Replay can use a single open Calculator automatically. If there are several, choose the source first. Replay supports English and Russian display labels and nonnegative integers of up to 16 digits without separators.
 
 For text, select a short visible phrase in another editor, ask **Find selection** or **Найди выделенное**, then choose the source and destination windows. Use **Count selection** or **Посчитай выделенное** to leave the destination untouched. The same search lessons apply. No clipboard access is needed.
 
@@ -50,7 +52,7 @@ Use **Check again** for another code or **New source…** to switch between Expl
 
 ### Find a status by file code
 
-In the branch preview, select a single item such as `Batch B-43.txt` in Explorer. Open a two-column status log in a separate text editor. In **Tasks**, choose **File status** or enter **Статус файла**. Pick Explorer, then the log. Replay uses the displayed name only. The status comes from your log.
+Select a single item such as `Batch B-43.txt` in Explorer. Open a two-column status log in a separate text editor. In **Tasks**, choose **File status** or enter **Статус файла**. Pick Explorer, then the log. Replay uses the displayed name only. The status comes from your log.
 
 - If the code appears once, review the line and choose **Show status**. A line such as `shipped | B-43` selects **shipped**. Either column order works. Use one pipe, semicolon or tab between the fields.
 - For repeated codes, Replay can reuse the [order taught in an editor](#teach-an-exact-code). With no order yet, choose **Teach code order**. After **Ready**, drag over the full status beside the first or last exact code. Wait for **Learned**. **Correct match** can reverse the order. **Forget codes** removes this preference.
@@ -121,7 +123,7 @@ If **New source…** sees part of a number, a missing selection or a file name w
 
 ### Resize by file code
 
-In the Windows draft, select one file such as `Q-75.txt` in Explorer. Open a size list in Notepad and a separate image in Paint. The file name supplies a code. Replay leaves the file itself alone. **Resize once** changes the whole image already open in Paint.
+Select one file such as `Q-75.txt` in Explorer. Open a size list in Notepad and a separate image in Paint. The file name supplies a code. Replay leaves the file itself alone. **Resize once** changes the whole image already open in Paint.
 
 1. Use one code and one size per line, for example `162 × 81 px | Q-75`. The two columns can trade places. Use one pipe, semicolon or tab between them.
 2. Click **Tasks → Size by file** or enter **Размер по файлу**. Pick Paint if asked, then choose the folder window and the editor containing the list.
@@ -215,7 +217,7 @@ Suppose one journal lists payments with batch numbers and another lists shipment
 
 Ask **Trace calculator result** or **Свяжи результат калькулятора**. Choose the payment journal, then the shipment log in another editor window. Replay reads the amount in Calculator, uses your search options to find a payment, takes the batch code from that line and looks for the exact code in the shipment log. It shows the two line numbers. **Show match** selects only the final code. You can also start with **Trace “paid”** or **Проследи выделенное**.
 
-The draft recognises ID, Order, Ticket, Batch, Invoice and Build with common Russian equivalents. Codes have 1–32 ASCII letters, digits, hyphens or underscores, contain a digit and start and end with a letter or digit. Put references on one line of up to 1,024 characters. Separate fields with spaces, tabs, pipes or semicolons. Missing or repeated labels stop the lookup. The final code is case sensitive. [Try the three-window exercise](../tests/replay_apps/README.md#trace-a-reference).
+Replay recognises ID, Order, Ticket, Batch, Invoice and Build with common Russian equivalents. Codes have 1–32 ASCII letters, digits, hyphens or underscores, contain a digit and start and end with a letter or digit. Put references on one line of up to 1,024 characters. Separate fields with spaces, tabs, pipes or semicolons. Missing or repeated labels stop the lookup. The final code is case sensitive. [Try the three-window exercise](../tests/replay_apps/README.md#trace-a-reference).
 
 ## Keep a result beside its source
 
@@ -229,7 +231,7 @@ For two other applications, choose the window to move and the saved position in 
 
 ## Teach an action in one app and use it in another
 
-**Windows draft.** In **ReflexReplay → Apps**, show Replay what you want to change in a window. For example, two editors can both search for whole words even if the option is in a different place and uses another language. [Try two sample notebooks](../tests/replay_apps/README.md) with local test data.
+In **ReflexReplay → Apps**, show Replay what you want to change in a window. For example, two editors can both search for whole words even if the option is in a different place and uses another language. [Try two sample notebooks](../tests/replay_apps/README.md) with local test data.
 
 Already taught Replay a skill? Enter **Suggest an app skill** or **Подбери навык** in Overview or Replay → Tasks. Select a window to preview a suggestion. The request starts with no selected window, even if you just used one. Press **Esc** to cancel. A preview never changes the app. [Try the command](../tests/replay_apps/README.md#ask-for-a-suggestion).
 
@@ -281,7 +283,7 @@ Windows needs to expose a unique supported control. Custom canvases, duplicate l
 
 ## Tasks (preview)
 
-**Available in the draft branch, separate from Build 35.** Type a request in **Overview** or **Agent** and press **Enter**. In the isolated preview, use **ReflexReplay → Tasks**. It opens first if there are no recordings. Switch to **Record & check** for the recorder and export rules.
+**Source build only.** Type a request in **Overview** or **Agent** and press **Enter**. In the isolated preview, use **ReflexReplay → Tasks**. It opens first if there are no recordings. Switch to **Record & check** for the recorder and export rules.
 
 | Try this | What you can do next |
 |---|---|
@@ -413,7 +415,7 @@ Use **Play + check** to catch regressions in a repeatable desktop task, such as 
 3. Reset the application to a visibly different starting state. Select **Play + check**, then switch to the same window. Replay checks the starting view and sends the take once. Watch the frame age and the countdown. A visual match needs at least three fresh matching frames spanning 1.25 seconds. A changed view or a gap starts the count over. An uncertain result never triggers another click.
 4. Read the visual and file results separately. An app can display the right confirmation while writing an incomplete file. A file can match even when a clock, animation or focus highlight changes the window. **Worked** and **Missed** remain your decisions.
 
-**On this branch**, Replay watches for 5.5 seconds after playback even when you only check the screen. A brief success banner can disappear before that deadline. Replay reports the latest stable view if it still has a fresh sample. A stopped capture or missing frame can leave the result unverified. If you also select a file, Replay checks it during the same window. Build 35 can report two matches that occurred at different times.
+**In current source builds**, Replay watches for 5.5 seconds after playback even when you only check the screen. A brief success banner can disappear before that deadline. Replay reports the latest stable view if it still has a fresh sample. A stopped capture or missing frame can leave the result unverified. If you also select a file, Replay checks it during the same window. Build 35 can report two matches that occurred at different times.
 
 | What Replay reports | What you can conclude |
 | --- | --- |
