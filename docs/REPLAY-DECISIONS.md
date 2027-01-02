@@ -79,6 +79,16 @@ In the teaching window select **Run app checks**, wait for **Ready**, then click
 
 The scoped Skill Registry checks at most 24 fixed slots (`study`, then `lesson-01` through `lesson-23`). It has no separate mutable index. Every lookup requires the current package, the operator demonstration, four independently verified decisions, six negative controls, the encrypted Apps store and a complete receipt. Missing source retention hides that entry. Multiple eligible demonstrations of one setting require `--expect-capsule <id>` after the other flags. A failed or interrupted attempt keeps its directory. No command installs a skill, grants input access to the default runtime or scans other folders.
 
+### Check a retained demonstration independently
+
+Use Node.js 24 on a trusted local study from the current exercise. The optional second argument is a return session for **that exact lesson**. For an example using the first library slot, run
+
+```powershell
+node .\tests\replay_apps\check-replay.mjs "$library\study" $out
+```
+
+The checker opens SQLite read-only and recomputes the receipt, candidate, witness and capsule IDs independently of Rust. It compares the ordered application counters, the matching return session and any opted-in numeric examples. It rejects a return session for the other setting. It does not authenticate the author, replay inputs, check NTFS file identity or grant admission. Use `learning replay inspect` on the original files for the identity check.
+
 ## Use the lesson in a new process
 
 Start with a successful **operator click** and `-AdmitPreview` as shown above. Close the first exercise. Keep the same Windows account, executable and kit. Choose a new output directory each time.

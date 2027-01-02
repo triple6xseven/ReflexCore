@@ -1,0 +1,188 @@
+// Independent, read-only check of a completed owned exercise. Run on a
+// trusted local study and its optional return session. No UI or network.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+function digest(kind, body) {
+    const hash = createHash('sha256');
+    for (const part of [`reflexcore.replay.${kind}.v1`, body]) {
+        const size = Buffer.alloc(8);
+        size.writeBigUInt64LE(BigInt(Buffer.byteLength(part)));
+        hash.update(size).update(part);
+    }
+    return hash.digest('hex');
+}
+
+function check(path, original) {
+    const db = new DatabaseSync(join(path, 'experience.sqlite3'), { readOnly: true });
+    const all = sql => db.prepare(sql).all();
+    const single = table => {
+        const rows = all(`SELECT * FROM ${table}`);
+        assert.equal(rows.length, 1);
+        return rows[0];
+    };
+    try {
+        db.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON');
+        assert.equal(all('PRAGMA integrity_check')[0].integrity_check, 'ok');
+        assert.equal(all('PRAGMA foreign_key_check').length, 0);
+        const policy = single('run_policy');
+        const capsule = single('capsules');
+        const proof = single('completion');
+        const kit = single('compatibility');
+        const rule = JSON.parse(capsule.content);
+        const steps = all('SELECT * FROM decisions ORDER BY generation');
+        const examples = all('SELECT * FROM examples');
+        assert.equal(kit.digest, digest('compatibility', kit.record));
+        assert.equal(policy.compatibility, kit.digest);
+        assert.equal(JSON.parse(kit.record).evidence, 'scoped_candidates_v1');
+        assert.equal(capsule.digest, digest('capsule', capsule.content));
+        assert.equal(rule.compatibility, kit.digest);
+        assert.equal(proof.session, policy.session);
+        assert.equal(proof.capsule, capsule.digest);
+        assert.equal(proof.target, steps[original ? 0 : 3].effect);
+        assert.equal(proof.retention, steps.at(-2).effect);
+        assert.equal(proof.final_effect, steps.at(-1).effect);
+        assert.equal(all('SELECT * FROM preview_registry').length, original ? 0 : 1);
+        assert.equal(policy.admit_preview, original ? 0 : 1);
+        assert.ok([0, 1].includes(policy.collect_samples));
+        assert.equal(examples.length, 2 * policy.collect_samples);
+        assert.ok(rule.goal === 1 || rule.goal === 2);
+        const native = policy.source === 'recall_windows';
+        if (original) {
+            assert.notEqual(policy.session, original.session);
+            assert.notEqual(policy.run, original.run);
+            assert.equal(capsule.digest, original.id);
+            assert.ok(native || policy.source === 'recall');
+            assert.equal(policy.collect_samples, 0);
+        } else {
+            assert.equal(policy.source, 'replay_hook');
+            assert.equal(rule.lesson, steps[0].effect);
+            assert.equal(rule.source, steps[2].effect);
+            const archive = readFileSync(join(path, 'apps', 'presets', 'replay-apps-v1.bin'));
+            assert.equal(single('lesson_store').sha256, createHash('sha256').update(archive).digest('hex'));
+        }
+
+        const controls = ['Stop', 'Stale', 'Revert'];
+        const route = original
+            ? ['ReopenTarget', ...(native ? ['NativeFind'] : []), 'ReopenSource', 'TargetCheck']
+            : ['Demonstrate', 'Teach', 'Source', 'Adapt', ...controls, ...controls, 'Retain', 'TargetCheck'];
+        const apps = original ? ['Wpf', ...(native ? ['WindowsFind'] : []), 'Forms', 'Wpf']
+            : ['Forms', 'Forms', 'Forms', 'Wpf', 'Forms', 'Forms', 'Forms', 'Wpf', 'Wpf', 'Wpf', 'Forms', 'Wpf'];
+        const outcomes = { Demonstrate: 'learned', Teach: 'learned', Stop: 'interrupted', Stale: 'stale', Revert: 'conflict' };
+        assert.equal(steps.length, route.length);
+        const seen = new Set();
+        const results = [];
+        let last = -1;
+        for (const [i, row] of steps.entries()) {
+            const b = JSON.parse(row.before_json);
+            const a = JSON.parse(row.after_json);
+            const s = b.scope;
+            const key = digest('scope', JSON.stringify(s));
+            assert.equal(row.generation, i + 1);
+            assert.equal(s.generation, row.generation);
+            assert.equal(s.phase, route[i]);
+            assert.equal(s.app, apps[i]);
+            assert.equal(s.capsule, original || i >= 3 ? capsule.digest : null);
+            assert.equal(row.disposition, outcomes[s.phase] ?? 'verified');
+            assert.equal(s.run, policy.run);
+            assert.equal(s.session, policy.session);
+            assert.equal(s.compatibility, kit.digest);
+            assert.deepEqual(s, a.scope);
+            assert.equal(b.offer.scope, key);
+            assert.equal(b.before.scope, key);
+            assert.equal(a.after.scope, key);
+            assert.equal(b.before.environment, a.after.environment);
+            assert.ok(last < b.before.tick && b.before.tick <= b.issued && b.issued < a.after.tick);
+            assert.ok(b.issued - b.before.tick < 1_500_000 && a.after.tick - b.issued <= 30_000_000);
+            last = a.after.tick;
+            assert.equal(row.selection, digest('selection', row.before_json));
+            assert.equal(a.selection, row.selection);
+            assert.equal(row.effect, digest('effect', row.after_json));
+            assert.equal(a.disposition, row.disposition);
+            const observation = digest('read', JSON.stringify(b.before));
+            const witness = digest('read', JSON.stringify(a.after));
+            assert.deepEqual(b.offer.options, [1, 2]);
+            const ids = b.offer.options.map(id => digest('option', JSON.stringify([observation, id])));
+            for (const id of [key, observation, witness, ...ids]) {
+                assert.ok(!seen.has(id));
+                seen.add(id);
+            }
+            const goal = s.phase === 'Teach' ? 3 - rule.goal : rule.goal;
+            assert.equal(a.selected, goal);
+            assert.equal(s.goal, s.phase === 'Demonstrate' ? 0 : goal);
+            assert.equal(b.offer.selected, s.goal);
+            assert.equal(s.revision, row.disposition === 'learned' ? 0 : rule.revision);
+            assert.equal(b.offer.revision, s.revision);
+            assert.equal(a.revision === rule.revision, s.phase !== 'Teach');
+            const selected = b.offer.selected === 0 ? null : ids[goal - 1];
+            const candidates = { observation, ids, selected };
+            assert.deepEqual(b.candidates, candidates);
+            assert.deepEqual(a.provenance, { run: s.run, session: s.session, generation: i + 1, candidates, witness });
+            const counts = JSON.parse(readFileSync(join(path, 'apps', key + '.json'), 'utf8').replace(/^\uFEFF/, ''));
+            for (const [field, value] of Object.entries(a.after.state)) {
+                if (field !== 'deactivations') assert.equal(counts[field], value);
+            }
+            const start = b.before.state;
+            const changes = s.phase === 'Stale' ? 0 : s.phase === 'Revert' ? 2 : 1;
+            for (const [prefix, option] of [['case', 1], ['words', 2], ['duplicate', 0]]) {
+                assert.equal(start[prefix + 'Changes'], 0);
+                assert.equal(start[prefix + 'On'], 0);
+                assert.equal(counts[prefix + 'Changes'], option === goal ? changes : 0);
+                assert.equal(counts[prefix + 'On'], Number(option === goal && changes === 1));
+            }
+            assert.equal(start.hasDuplicate, 0);
+            assert.equal(counts.hasDuplicate, Number(s.phase === 'Stale'));
+            assert.equal(start.searches, s.phase === 'NativeFind' ? 1 : undefined);
+            assert.equal(counts.searches, s.phase === 'NativeFind' ? 2 : undefined);
+            if (row.disposition !== 'verified') {
+                assert.equal(start.matches, 70);
+                assert.equal(counts.matches, changes === 1 ? (goal === 1 ? 30 : 40) : 70);
+            }
+            if (row.disposition === 'verified') {
+                results.push([s.phase, b.before.state.matches, counts.matches]);
+            }
+            assert.equal(s.collect, !!policy.collect_samples && ['Source', 'Adapt'].includes(s.phase));
+            if (s.collect) {
+                const sample = JSON.parse(examples.find(e => e.effect === row.effect).sample_json);
+                assert.equal(sample.schema, 'reflexcore.replay.sample.v2');
+                assert.equal(sample.compatibility, kit.digest);
+                assert.equal(sample.panel, s.phase === 'Source' ? 'SourceTrain' : 'TargetAdapt');
+                assert.equal(b.observation.id, i + 1);
+                assert.equal(b.observation.panel, sample.panel);
+                assert.deepEqual(a.episode.observation, b.observation);
+                assert.equal(a.episode.chosen_id, goal);
+                assert.deepEqual(sample.provenance, a.provenance);
+                assert.equal(sample.selection, row.selection);
+                assert.equal(sample.effect, row.effect);
+                const fresh = 1 - Math.fround((b.issued - b.before.tick) / 1_500_000);
+                const features = [1, 0, 0, Math.fround(fresh), 0.5, 0.5, 1, 0];
+                assert.deepEqual(sample.features.map(Math.fround), features);
+                assert.deepEqual(b.observation.candidates[goal - 1].features.map(Math.fround), features);
+                const metrics = [(start.matches - counts.matches) / start.matches,
+                    Math.fround(a.after.tick - b.issued) / 30_000_000, 0.5, 0].map(Math.fround);
+                assert.deepEqual(sample.metrics.map(Math.fround), metrics);
+                assert.deepEqual(a.episode.witness.Verified.metrics.map(Math.fround), metrics);
+            } else {
+                assert.equal(b.observation, null);
+                assert.equal(a.episode, null);
+            }
+        }
+        const exact = rule.goal === 1;
+        const final = ['TargetCheck', 45, exact ? 36 : 18];
+        assert.deepEqual(results, original
+            ? [['ReopenTarget', 72, exact ? 24 : 48], ...(native ? [['NativeFind', 7, exact ? 3 : 4]] : []),
+                ['ReopenSource', 35, exact ? 21 : 14], final]
+            : [['Source', 70, exact ? 30 : 40], ['Adapt', 77, exact ? 55 : 33], ['Retain', 48, exact ? 24 : 32], final]);
+        console.log(JSON.stringify({ records: steps.length, samples: examples.length, results }));
+        return { session: policy.session, run: policy.run, id: capsule.digest };
+    } finally {
+        db.close();
+    }
+}
+
+assert.ok([3, 4].includes(process.argv.length), 'Use check-replay.mjs <study> [return-study]');
+const original = check(process.argv[2]);
+if (process.argv[3]) check(process.argv[3], original);
